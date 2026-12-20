@@ -12,6 +12,11 @@ import {
   GEMINI_MODEL,
   runDataAgent,
 } from './server/geminiAgent.ts';
+import {
+  AnalysisTrace,
+  executeMultiAgentAnalysis,
+  ORCHESTRATOR_MODEL,
+} from './server/orchestrator.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +29,7 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
 const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
 const ANALYTICS_TOOLS_SCRIPT = path.resolve(__dirname, 'python', 'analytics_tools.py');
+const SQL_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'sql_engine.py');
 const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -656,6 +662,8 @@ interface StoredChatMessage {
   datasetName?: string;
   attachments?: unknown[];
   toolTrace?: unknown[];
+  traceId?: string;
+  agentsUsed?: string[];
   model?: string;
   durationMs?: number;
 }
@@ -899,6 +907,337 @@ api.post('/chat', async (req: SessionRequest, res) => {
       userMessage,
       assistantMessage,
     });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+
+/* ---------- Arquitetura Multiagente (Orquestrador + SQL + Python + Visualização + Analista) ---------- */
+function getTracesFilePath(sessionId: string): string {
+  const sessionDir = resolveSessionDir(sessionId);
+  return path.join(sessionDir, 'traces.json');
+}
+
+function readSessionTraces(sessionId: string): AnalysisTrace[] {
+  const filePath = getTracesFilePath(sessionId);
+  if (!fs.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return Array.isArray(parsed) ? (parsed as AnalysisTrace[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSessionTraces(sessionId: string, traces: AnalysisTrace[]): void {
+  const filePath = getTracesFilePath(sessionId);
+  fs.writeFileSync(filePath, JSON.stringify(traces.slice(0, 40), null, 2), 'utf-8');
+}
+
+function traceToAttachments(trace: AnalysisTrace): unknown[] {
+  const attachments: unknown[] = [];
+  if (trace.metrics && trace.metrics.length > 0) {
+    attachments.push({
+      type: 'metrics',
+      metrics: trace.metrics.map((m) => ({ label: m.label, value: m.value })),
+    });
+  }
+  if (trace.chart && trace.chart.data.length > 0) {
+    attachments.push({
+      type: 'chart',
+      title: trace.chart.title,
+      chartType: trace.chart.chartType,
+      seriesLabels: { primary: trace.chart.primaryLabel },
+      chartData: trace.chart.data,
+    });
+  }
+  if (trace.table && trace.table.rows.length > 0) {
+    attachments.push({
+      type: 'table',
+      title: trace.table.title,
+      columns: trace.table.columns,
+      rows: trace.table.rows,
+    });
+  }
+  if (trace.sqlResult && trace.sqlResult.sql) {
+    attachments.push({
+      type: 'code',
+      title: trace.sqlResult.error ? 'Consulta SQL (com erro)' : 'Consulta SQL executada',
+      language: 'sql',
+      code: trace.sqlResult.sql,
+    });
+  }
+  return attachments;
+}
+
+function loadSessionDatasetForAgent(
+  sessionId: string,
+  requestedDatasetId: string
+): {
+  datasetMeta: {
+    id: string;
+    name: string;
+    originalFileName: string;
+    sizeLabel: string;
+    geminiContext: Record<string, unknown>;
+  } | null;
+  currentCsvPath: string | null;
+} {
+  if (!requestedDatasetId) {
+    return { datasetMeta: null, currentCsvPath: null };
+  }
+  if (!SAFE_ID_RE.test(requestedDatasetId)) {
+    throw new Error('Identificador de base inválido.');
+  }
+  const dir = resolveDatasetDir(sessionId, requestedDatasetId);
+  const meta = readDatasetMeta(dir);
+  if (!meta || meta.sessionId !== sessionId) {
+    return { datasetMeta: null, currentCsvPath: null };
+  }
+  return {
+    datasetMeta: {
+      id: meta.id,
+      name: meta.name,
+      originalFileName: meta.originalFileName,
+      sizeLabel: meta.sizeLabel,
+      geminiContext: ((meta.profile as Record<string, unknown>).geminiContext || {}) as Record<string, unknown>,
+    },
+    currentCsvPath: path.join(dir, 'current.csv'),
+  };
+}
+
+api.get('/agents/status', (_req, res) => {
+  res.json({
+    ok: true,
+    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    model: ORCHESTRATOR_MODEL,
+    agents: [
+      'Agente Orquestrador',
+      'Agente SQL',
+      'Agente Python',
+      'Agente Visualização',
+      'Agente Analista',
+    ],
+  });
+});
+
+api.get('/agents/traces', (req: SessionRequest, res) => {
+  try {
+    const traces = readSessionTraces(req.sessionId!);
+    traces.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    res.json({ ok: true, traces });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao listar execuções.' });
+  }
+});
+
+api.get('/agents/traces/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de execução inválido.' });
+      return;
+    }
+    const traces = readSessionTraces(req.sessionId!);
+    const found = traces.find((t) => t.id === req.params.id);
+    if (!found) {
+      res.status(404).json({ ok: false, error: 'Execução de análise não encontrada.' });
+      return;
+    }
+    res.json({ ok: true, trace: found });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao consultar execução.' });
+  }
+});
+
+api.delete('/agents/traces/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de execução inválido.' });
+      return;
+    }
+    const traces = readSessionTraces(req.sessionId!);
+    writeSessionTraces(
+      req.sessionId!,
+      traces.filter((t) => t.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao excluir execução.' });
+  }
+});
+
+api.post('/agents/run', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+  const requestedDatasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+  const requestedChatId = typeof req.body?.chatSessionId === 'string' ? req.body.chatSessionId.trim() : '';
+  const extraGuidance =
+    typeof req.body?.extraGuidance === 'string' ? req.body.extraGuidance.trim().slice(0, 600) : undefined;
+  const syncChat = req.body?.syncChat !== false && Boolean(requestedChatId || req.body?.syncChat === true);
+
+  if (!question) {
+    res.status(400).json({ ok: false, error: 'Digite uma pergunta para iniciar a análise multiagente.' });
+    return;
+  }
+  if (question.length > 4000) {
+    res.status(400).json({ ok: false, error: 'A pergunta excede o limite de 4.000 caracteres.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({
+      ok: false,
+      error: limitCheck.error,
+      retryAfterSeconds: limitCheck.retryAfter,
+    });
+    return;
+  }
+
+  chatActiveRequests.add(sessionId);
+  try {
+    const { datasetMeta, currentCsvPath } = loadSessionDatasetForAgent(sessionId, requestedDatasetId);
+    const sessions = readSessionChats(sessionId);
+    let chatSession = requestedChatId ? sessions.find((s) => s.id === requestedChatId) : undefined;
+    const historyForAgent = chatSession
+      ? chatSession.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }))
+      : [];
+
+    const trace = await executeMultiAgentAnalysis({
+      question,
+      history: historyForAgent,
+      datasetMeta,
+      currentCsvPath,
+      sqlScriptPath: SQL_ENGINE_SCRIPT,
+      analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
+      extraGuidance,
+    });
+
+    const traces = readSessionTraces(sessionId);
+    writeSessionTraces(sessionId, [trace, ...traces.filter((t) => t.id !== trace.id)]);
+
+    if (syncChat) {
+      if (!chatSession) {
+        chatSession = {
+          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto.randomBytes(8).toString('hex')}`,
+          title: question.length > 46 ? `${question.slice(0, 46)}...` : question,
+          datasetId: datasetMeta?.id,
+          updatedAt: new Date().toISOString(),
+          messages: [],
+        };
+      }
+
+      const agentsUsed = Array.from(
+        new Set(
+          trace.steps
+            .filter((s) => s.status !== 'skipped')
+            .map((s) => s.agentName)
+        )
+      );
+      const toolTrace = trace.steps
+        .filter((s) => s.status !== 'skipped')
+        .map((s) => ({
+          tool: s.toolsUsed[0] || s.agent,
+          arguments: (s.inputPreview as Record<string, unknown>) || {},
+          ok: s.status !== 'failed',
+          summary: `${s.agentName}: ${s.summary}`,
+        }));
+
+      const userMessage: StoredChatMessage = {
+        id: `msg_${crypto.randomBytes(6).toString('hex')}`,
+        role: 'user',
+        content: question,
+        timestamp: new Date().toISOString(),
+        datasetId: datasetMeta?.id,
+        datasetName: datasetMeta?.name,
+      };
+      const assistantMessage: StoredChatMessage = {
+        id: `msg_${crypto.randomBytes(6).toString('hex')}`,
+        role: 'assistant',
+        content: trace.finalAnswer,
+        timestamp: trace.createdAt,
+        datasetId: datasetMeta?.id,
+        datasetName: datasetMeta?.name,
+        attachments: traceToAttachments(trace),
+        toolTrace,
+        traceId: trace.id,
+        agentsUsed,
+        model: trace.model,
+        durationMs: trace.totalDurationMs,
+      };
+
+      if (chatSession.messages.length === 0) {
+        chatSession.title = question.length > 46 ? `${question.slice(0, 46)}...` : question;
+      }
+      chatSession.datasetId = datasetMeta?.id ?? chatSession.datasetId;
+      chatSession.updatedAt = assistantMessage.timestamp;
+      chatSession.messages = [...chatSession.messages, userMessage, assistantMessage].slice(-60);
+
+      writeSessionChats(sessionId, [chatSession, ...sessions.filter((s) => s.id !== chatSession!.id)]);
+      res.json({ ok: true, trace, session: chatSession, userMessage, assistantMessage });
+      return;
+    }
+
+    res.json({ ok: true, trace });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+
+api.post('/agents/traces/:id/retry', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  if (!SAFE_ID_RE.test(req.params.id)) {
+    res.status(400).json({ ok: false, error: 'Identificador de execução inválido.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({
+      ok: false,
+      error: limitCheck.error,
+      retryAfterSeconds: limitCheck.retryAfter,
+    });
+    return;
+  }
+
+  const existingTraces = readSessionTraces(sessionId);
+  const original = existingTraces.find((t) => t.id === req.params.id);
+  if (!original) {
+    res.status(404).json({ ok: false, error: 'Execução original não encontrada.' });
+    return;
+  }
+
+  const extraGuidance =
+    typeof req.body?.extraGuidance === 'string' && req.body.extraGuidance.trim()
+      ? req.body.extraGuidance.trim().slice(0, 600)
+      : `Nova execução solicitada pelo usuário após revisão da análise anterior (${original.id}). Revise possíveis inconsistências e valide os cálculos.`;
+
+  chatActiveRequests.add(sessionId);
+  try {
+    const { datasetMeta, currentCsvPath } = loadSessionDatasetForAgent(
+      sessionId,
+      original.datasetId || ''
+    );
+
+    const trace = await executeMultiAgentAnalysis({
+      question: original.question,
+      history: [],
+      datasetMeta,
+      currentCsvPath,
+      sqlScriptPath: SQL_ENGINE_SCRIPT,
+      analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
+      extraGuidance,
+    });
+
+    writeSessionTraces(sessionId, [trace, ...existingTraces.filter((t) => t.id !== trace.id)]);
+    res.json({ ok: true, trace });
   } catch (err) {
     const formatted = formatGeminiError(err);
     res.status(formatted.status).json({ ok: false, error: formatted.message });

@@ -5,6 +5,7 @@ export type NavRoute =
   | 'explorer'
   | 'database'
   | 'chat'
+  | 'process'
   | 'sql'
   | 'python'
   | 'dashboards'
@@ -243,7 +244,7 @@ export interface ChatAttachment {
   title?: string;
   language?: 'sql' | 'python';
   code?: string;
-  chartType?: 'bar' | 'area';
+  chartType?: 'bar' | 'area' | 'pie';
   chartData?: ChartPoint[];
   seriesLabels?: { primary: string; secondary?: string };
   columns?: string[];
@@ -267,6 +268,8 @@ export interface ChatMessage {
   datasetName?: string;
   attachments?: ChatAttachment[];
   toolTrace?: ToolTraceItem[];
+  traceId?: string;
+  agentsUsed?: string[];
   model?: string;
   durationMs?: number;
   error?: string;
@@ -383,4 +386,122 @@ export interface ApiResult<T> {
   data?: T;
   error?: string;
   durationMs: number;
+}
+
+/* ---------- Arquitetura Multiagente ---------- */
+export type AgentRoleId =
+  | 'orchestrator'
+  | 'sql_agent'
+  | 'python_agent'
+  | 'viz_agent'
+  | 'analyst_agent';
+
+export type StepStatus = 'completed' | 'retried' | 'skipped' | 'failed';
+
+export interface AgentLogEntry {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'success' | 'warn' | 'error';
+  agent: AgentRoleId;
+  message: string;
+}
+
+export interface AgentStepRecord {
+  id: string;
+  agent: AgentRoleId;
+  agentName: string;
+  title: string;
+  status: StepStatus;
+  durationMs: number;
+  toolsUsed: string[];
+  summary: string;
+  inputPreview?: unknown;
+  outputPreview?: unknown;
+  error?: string;
+}
+
+export interface ExecutionPlan {
+  intent: string;
+  rationale: string;
+  requiresSql: boolean;
+  sqlGoal?: string;
+  requiresPython: boolean;
+  pythonTool?: string;
+  pythonGoal?: string;
+  pythonArgs?: Record<string, unknown>;
+  requiresVisualization: boolean;
+  vizGoal?: string;
+  preferredChartType?: 'bar' | 'area' | 'pie';
+  missingDataWarning?: string;
+}
+
+export interface SqlAgentOutput {
+  sql: string;
+  columns: string[];
+  rows: (string | number | boolean | null)[][];
+  rowCount: number;
+  truncated?: boolean;
+  executionMs: number;
+  attempts: number;
+  error?: string;
+}
+
+export interface PythonAgentOutput {
+  tool: string;
+  arguments: Record<string, unknown>;
+  result: Record<string, unknown>;
+  durationMs: number;
+  error?: string;
+}
+
+export interface ChartSpec {
+  title: string;
+  chartType: 'bar' | 'area' | 'pie';
+  primaryLabel: string;
+  data: { label: string; primary: number }[];
+}
+
+export interface TableSpec {
+  title: string;
+  columns: string[];
+  rows: (string | number)[][];
+}
+
+export interface MetricCard {
+  label: string;
+  value: string;
+}
+
+export interface AnalystVerification {
+  approved: boolean;
+  needsRetry: boolean;
+  retryTarget?: 'sql' | 'python' | 'none';
+  retryReason?: string;
+  retryGuidance?: string;
+  issuesFound: string[];
+  finalAnswer: string;
+  metrics: MetricCard[];
+}
+
+export interface AnalysisTrace {
+  id: string;
+  question: string;
+  datasetId?: string;
+  datasetName?: string;
+  createdAt: string;
+  status: 'completed' | 'partial' | 'failed';
+  retryCount: number;
+  totalDurationMs: number;
+  model: string;
+  plan?: ExecutionPlan;
+  steps: AgentStepRecord[];
+  logs: AgentLogEntry[];
+  sqlResult?: SqlAgentOutput;
+  pythonResult?: PythonAgentOutput;
+  chart?: ChartSpec;
+  table?: TableSpec;
+  metrics: MetricCard[];
+  analyst?: AnalystVerification;
+  finalAnswer: string;
+  error?: string;
 }

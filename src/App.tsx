@@ -12,6 +12,7 @@ import { ImportDataView } from './components/views/ImportDataView';
 import { DataExplorerView } from './components/views/DataExplorerView';
 import { DatabaseView } from './components/views/DatabaseView';
 import { ChatView } from './components/views/ChatView';
+import { AnalysisProcessView } from './components/views/AnalysisProcessView';
 import { SqlView } from './components/views/SqlView';
 import { PythonView } from './components/views/PythonView';
 import { DashboardsView } from './components/views/DashboardsView';
@@ -36,6 +37,8 @@ const WorkspaceContent: React.FC = () => {
         return <DatabaseView />;
       case 'chat':
         return <ChatView />;
+      case 'process':
+        return <AnalysisProcessView />;
       case 'sql':
         return <SqlView />;
       case 'python':

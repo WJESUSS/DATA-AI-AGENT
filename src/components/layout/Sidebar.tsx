@@ -13,6 +13,7 @@ import {
   TableProperties,
   TerminalSquare,
   Upload,
+  Workflow,
   X,
   Code2,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'explorer', label: 'Explorador de dados', icon: TableProperties, group: 'principal' },
   { id: 'database', label: 'Banco de dados', icon: Database, group: 'principal' },
   { id: 'chat', label: 'Chat com IA', icon: MessageSquare, group: 'ferramentas' },
+  { id: 'process', label: 'Processo da análise', icon: Workflow, group: 'ferramentas' },
   { id: 'sql', label: 'Consultas SQL', icon: TerminalSquare, group: 'ferramentas' },
   { id: 'python', label: 'Análises Python', icon: Code2, group: 'ferramentas' },
   { id: 'dashboards', label: 'Dashboards', icon: LayoutGrid, group: 'ferramentas' },

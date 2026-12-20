@@ -71,6 +71,9 @@ interface PlatformContextValue {
   updateChatSession: (session: ChatSession) => void;
   deleteChatSession: (id: string) => void;
 
+  activeTraceId: string;
+  setActiveTraceId: (id: string) => void;
+
   sqlHistory: SqlExecutionRecord[];
   addSqlRecord: (record: SqlExecutionRecord) => void;
 
@@ -129,6 +132,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [activeChatId, setActiveChatId] = useState<string>(
     () => loadFromStorage('chats', SEED_CHAT_SESSIONS)[0]?.id ?? ''
   );
+  const [activeTraceId, setActiveTraceId] = useState<string>('');
   const [sqlHistory, setSqlHistory] = useState<SqlExecutionRecord[]>(() =>
     loadFromStorage('sql_history', SEED_SQL_HISTORY)
   );
@@ -444,6 +448,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createChatSession,
         updateChatSession,
         deleteChatSession,
+        activeTraceId,
+        setActiveTraceId,
         sqlHistory,
         addSqlRecord,
         pythonCells,

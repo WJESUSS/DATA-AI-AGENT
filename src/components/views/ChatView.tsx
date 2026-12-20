@@ -7,6 +7,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Workflow,
   Wrench,
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
@@ -16,12 +17,16 @@ import {
   deleteServerChatSession,
   fetchChatSessions,
   fetchChatStatus,
-  sendChatMessageToGemini,
 } from '../../services/chatApi';
+import { runMultiAgentAnalysis } from '../../services/agentsApi';
 import { ChatAttachment, ChatSession, ToolTraceItem } from '../../types/platform';
 import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import { Button, CodeBlock, ErrorBanner, Panel, SectionHeader } from '../ui/Primitives';
-import { AnalyticsAreaChart, AnalyticsBarChart } from '../charts/AnalyticsCharts';
+import {
+  AnalyticsAreaChart,
+  AnalyticsBarChart,
+  AnalyticsPieChart,
+} from '../charts/AnalyticsCharts';
 
 const EXAMPLE_QUESTIONS = [
   'Qual foi o produto mais vendido?',
@@ -40,6 +45,9 @@ const TOOL_LABELS: Record<string, string> = {
   detect_data_quality_issues: 'Auditoria de qualidade',
   filter_and_preview_rows: 'Filtro de registros',
   compute_correlations: 'Correlação de Pearson',
+  sqlite_readonly_engine: 'SQLite somente leitura',
+  chart_spec_builder: 'Geração de gráfico',
+  consistency_verifier: 'Auditoria de consistência',
 };
 
 function renderInlineMarkdown(line: string): React.ReactNode[] {
@@ -181,6 +189,8 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
             secondaryLabel={att.seriesLabels?.secondary}
             height={210}
           />
+        ) : att.chartType === 'pie' ? (
+          <AnalyticsPieChart data={att.chartData} height={220} />
         ) : (
           <AnalyticsBarChart
             data={att.chartData}
@@ -245,6 +255,7 @@ export const ChatView: React.FC = () => {
     backendDatasets,
     activeExplorerDatasetId,
     setActiveExplorerDatasetId,
+    setActiveTraceId,
     setActiveRoute,
     logActivity,
     setSystemStatus,
@@ -337,28 +348,32 @@ export const ChatView: React.FC = () => {
     setSystemStatus('processing');
 
     try {
-      const res = await sendChatMessageToGemini({
-        sessionId: activeId || undefined,
+      const res = await runMultiAgentAnalysis({
+        chatSessionId: activeId || undefined,
         datasetId: selectedDsId || undefined,
-        message: text,
+        question: text,
+        syncChat: true,
       });
 
       setInput('');
-      setSessions((prev) => [res.session, ...prev.filter((s) => s.id !== res.session.id)]);
-      setActiveId(res.session.id);
+      if (res.session) {
+        setSessions((prev) => [res.session!, ...prev.filter((s) => s.id !== res.session!.id)]);
+        setActiveId(res.session.id);
+      }
+      setActiveTraceId(res.trace.id);
 
       // Atualiza cota restante da janela de rate limit
       fetchChatStatus().then(setStatusInfo).catch(() => {});
 
       logActivity({
         type: 'chat',
-        title: 'Análise via Gemini',
+        title: 'Análise multiagente no Chat',
         description: `${activeDataset ? activeDataset.name + ' · ' : ''}${text.slice(0, 60)}`,
         route: 'chat',
       });
     } catch (err) {
       setLastFailedPrompt(text);
-      setError(err instanceof Error ? err.message : 'Erro ao consultar o Gemini.');
+      setError(err instanceof Error ? err.message : 'Erro ao executar agentes.');
     } finally {
       setSending(false);
       setSystemStatus('online');
@@ -369,7 +384,7 @@ export const ChatView: React.FC = () => {
     <div className="space-y-5">
       <SectionHeader
         title="Chat com IA"
-        description="Converse em português com o agente Gemini conectado diretamente às ferramentas Python/Pandas sobre suas bases reais."
+        description="Converse em português com o Agente Orquestrador que coordena SQL, Python/Pandas, Visualização e Analista sobre seus dados reais."
         action={
           <Button variant="secondary" size="sm" onClick={handleNewConversation}>
             <MessageSquarePlus className="w-4 h-4" />
@@ -462,7 +477,9 @@ export const ChatView: React.FC = () => {
                 {activeSession?.title || 'Nova conversa analítica'}
               </p>
               <p className="text-[11px] text-[#6E7484]">
-                {statusInfo ? `${statusInfo.model} · function calling Pandas` : 'Agente analítico Gemini'}
+                {statusInfo
+                  ? `${statusInfo.model} · Orquestrador + SQL + Python + Visualização + Analista`
+                  : 'Arquitetura multiagente'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -555,6 +572,27 @@ export const ChatView: React.FC = () => {
                     <ToolTraceBox trace={msg.toolTrace} />
                   )}
 
+                  {msg.role === 'assistant' && msg.traceId && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#A0A5B0]">
+                      <span className="truncate">
+                        {msg.agentsUsed && msg.agentsUsed.length > 0
+                          ? `Agentes: ${msg.agentsUsed.map((a) => a.replace('Agente ', '')).join(' · ')}`
+                          : 'Fluxo multiagente registrado'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTraceId(msg.traceId!);
+                          setActiveRoute('process');
+                        }}
+                        className="inline-flex items-center gap-1.5 text-[#00E5FF] hover:text-[#66EEFF] font-medium cursor-pointer shrink-0"
+                      >
+                        <Workflow className="w-3.5 h-3.5" />
+                        <span>Ver processo da análise</span>
+                      </button>
+                    </div>
+                  )}
+
                   {msg.attachments?.map((att, idx) => (
                     <AttachmentRenderer key={idx} att={att} />
                   ))}
@@ -566,7 +604,7 @@ export const ChatView: React.FC = () => {
               <div className="flex justify-start">
                 <div className="rounded-xl px-4 py-3 bg-[#141724] border border-white/[0.08] text-xs text-[#A0A5B0] flex items-center gap-2.5">
                   <span className="w-3.5 h-3.5 rounded-full border-2 border-[#00E5FF] border-t-transparent animate-spin" />
-                  <span>Gemini analisando intenção, consultando metadados e executando ferramentas Pandas...</span>
+                  <span>Orquestrador coordenando Agentes SQL, Python, Visualização e Analista...</span>
                 </div>
               </div>
             )}
