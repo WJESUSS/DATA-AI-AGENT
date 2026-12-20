@@ -2194,6 +2194,19 @@ api.delete('/python/history/:id', (req: SessionRequest, res) => {
   }
 });
 
+api.use((_req, res) => {
+  res.status(404).json({ ok: false, error: 'Endpoint da API não encontrado.' });
+});
+
+api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const message = err instanceof Error ? err.message : 'Erro interno no servidor.';
+  const status =
+    err && typeof err === 'object' && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
+      ? (err as { status: number }).status
+      : 500;
+  res.status(status).json({ ok: false, error: message });
+});
+
 app.use('/api', api);
 
 async function startServer(): Promise<void> {

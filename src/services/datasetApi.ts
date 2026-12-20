@@ -41,13 +41,33 @@ export function backendToPlatformDataset(b: BackendDatasetRecord): DatasetRecord
   };
 }
 
+function parseNonJsonError(status: number, bodyText: string): string {
+  const looksHtml = /<!doctype html|<html/i.test(bodyText);
+  if (status === 413) {
+    return 'O arquivo excede o limite de tamanho aceito pelo servidor ou proxy.';
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return `Servidor indisponível ou tempo limite excedido (HTTP ${status}). Tente novamente ou reduza o tamanho do arquivo.`;
+  }
+  if (status === 404 || status === 405 || looksHtml) {
+    return `Backend de processamento (Express + Python/Pandas) não encontrado neste endereço (HTTP ${status}). Na Vercel, apenas o frontend estático é publicado — execute o servidor completo em um host com Node.js e Python 3.`;
+  }
+  return `Resposta inesperada do servidor ao processar o arquivo (HTTP ${status || 'desconhecido'}).`;
+}
+
 export async function listBackendDatasets(): Promise<BackendDatasetRecord[]> {
   const res = await fetch('/api/datasets', {
     method: 'GET',
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; datasets?: BackendDatasetRecord[]; error?: string };
+  const text = await res.text();
+  let data: { ok: boolean; datasets?: BackendDatasetRecord[]; error?: string };
+  try {
+    data = JSON.parse(text || '{}');
+  } catch {
+    throw new Error(parseNonJsonError(res.status, text));
+  }
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao carregar bases da sessão.');
   }
@@ -87,8 +107,9 @@ export function uploadDatasetWithProgress(
     };
 
     xhr.onload = () => {
+      const rawText = xhr.responseText || '';
       try {
-        const parsed = JSON.parse(xhr.responseText || '{}') as {
+        const parsed = JSON.parse(rawText || '{}') as {
           ok: boolean;
           dataset?: BackendDatasetRecord;
           error?: string;
@@ -100,7 +121,7 @@ export function uploadDatasetWithProgress(
           reject(new Error(parsed.error || 'Não foi possível processar o arquivo enviado.'));
         }
       } catch {
-        reject(new Error('Resposta inesperada do servidor ao processar o arquivo.'));
+        reject(new Error(parseNonJsonError(xhr.status, rawText)));
       }
     };
 
