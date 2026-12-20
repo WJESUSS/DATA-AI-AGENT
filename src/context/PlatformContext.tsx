@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   ActivityItem,
   AnalysisRun,
+  BackendDatasetRecord,
   ChatSession,
   DashboardItem,
   DatabaseConnection,
@@ -26,6 +27,11 @@ import {
   SEED_SQL_HISTORY,
 } from '../data/seedData';
 import { loadFromStorage, saveToStorage } from '../services/storage';
+import {
+  backendToPlatformDataset,
+  deleteBackendDataset,
+  listBackendDatasets,
+} from '../services/datasetApi';
 import { uid } from '../utils/formatters';
 
 interface PlatformContextValue {
@@ -40,6 +46,17 @@ interface PlatformContextValue {
   selectedDatasetId: string;
   setSelectedDatasetId: (id: string) => void;
 
+  /* Bases reais processadas pelo backend Python/Pandas */
+  backendDatasets: BackendDatasetRecord[];
+  backendLoading: boolean;
+  backendError: string | null;
+  activeExplorerDatasetId: string;
+  setActiveExplorerDatasetId: (id: string) => void;
+  refreshBackendDatasets: () => Promise<void>;
+  upsertBackendDataset: (record: BackendDatasetRecord) => void;
+  removeBackendDatasetById: (id: string) => Promise<void>;
+
+  /* Catálogo unificado (reais da sessão + existentes do workspace) */
   datasets: DatasetRecord[];
   addDataset: (dataset: DatasetRecord) => void;
   removeDataset: (id: string) => void;
@@ -92,6 +109,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [newAnalysisModalOpen, setNewAnalysisModalOpen] = useState(false);
   const [systemStatus, setSystemStatus] = useState<'online' | 'processing' | 'error'>('online');
 
+  const [backendDatasets, setBackendDatasets] = useState<BackendDatasetRecord[]>([]);
+  const [backendLoading, setBackendLoading] = useState(true);
+  const [backendError, setBackendError] = useState<string | null>(null);
+  const [activeExplorerDatasetId, setActiveExplorerDatasetId] = useState<string>('');
+
   const [datasets, setDatasets] = useState<DatasetRecord[]>(() =>
     loadFromStorage('datasets', SEED_DATASETS)
   );
@@ -130,8 +152,46 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  const syncBackendIntoCatalog = useCallback((records: BackendDatasetRecord[]) => {
+    const mapped = records.map(backendToPlatformDataset);
+    const backendIds = new Set(mapped.map((m) => m.id));
+    setDatasets((prev) => {
+      const nonBackend = prev.filter((d) => !d.isBackendStored && !backendIds.has(d.id));
+      return [...mapped, ...nonBackend];
+    });
+  }, []);
+
+  const refreshBackendDatasets = useCallback(async () => {
+    setBackendLoading(true);
+    setBackendError(null);
+    try {
+      const list = await listBackendDatasets();
+      setBackendDatasets(list);
+      syncBackendIntoCatalog(list);
+      setActiveExplorerDatasetId((prev) =>
+        prev && list.some((item) => item.id === prev) ? prev : list[0]?.id ?? ''
+      );
+      if (list[0]) {
+        setSelectedDatasetId((prev) => prev || list[0].id);
+      }
+    } catch (err) {
+      setBackendError(
+        err instanceof Error ? err.message : 'Não foi possível conectar ao servidor Python/Pandas.'
+      );
+    } finally {
+      setBackendLoading(false);
+    }
+  }, [syncBackendIntoCatalog]);
+
   useEffect(() => {
-    saveToStorage('datasets', datasets);
+    refreshBackendDatasets();
+  }, [refreshBackendDatasets]);
+
+  useEffect(() => {
+    saveToStorage(
+      'datasets',
+      datasets.filter((d) => !d.isBackendStored)
+    );
   }, [datasets]);
 
   useEffect(() => {
@@ -174,16 +234,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const pushToast = useCallback(
-    (toast: Omit<ToastItem, 'id'>) => {
-      const id = uid('toast');
-      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
-    },
-    []
-  );
+  const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
+    const id = uid('toast');
+    setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
 
   const logActivity = useCallback((item: Omit<ActivityItem, 'id' | 'timestamp'>) => {
     setActivities((prev) => [
@@ -195,6 +252,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev.slice(0, 29),
     ]);
   }, []);
+
+  const upsertBackendDataset = useCallback(
+    (record: BackendDatasetRecord) => {
+      setBackendDatasets((prev) => {
+        const filtered = prev.filter((d) => d.id !== record.id);
+        const next = [record, ...filtered];
+        syncBackendIntoCatalog(next);
+        return next;
+      });
+      setActiveExplorerDatasetId(record.id);
+      setSelectedDatasetId(record.id);
+    },
+    [syncBackendIntoCatalog]
+  );
+
+  const removeBackendDatasetById = useCallback(
+    async (id: string) => {
+      await deleteBackendDataset(id);
+      setBackendDatasets((prev) => {
+        const next = prev.filter((d) => d.id !== id);
+        syncBackendIntoCatalog(next);
+        setActiveExplorerDatasetId((cur) => (cur === id ? next[0]?.id ?? '' : cur));
+        return next;
+      });
+      setDatasets((prev) => prev.filter((d) => d.id !== id));
+      if (selectedDatasetId === id) {
+        setSelectedDatasetId('');
+      }
+    },
+    [selectedDatasetId, syncBackendIntoCatalog]
+  );
 
   const addDataset = useCallback(
     (dataset: DatasetRecord) => {
@@ -212,6 +300,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const removeDataset = useCallback(
     (id: string) => {
+      const target = datasets.find((d) => d.id === id);
+      if (target?.isBackendStored) {
+        void removeBackendDatasetById(id);
+        return;
+      }
       setDatasets((prev) => {
         const next = prev.filter((d) => d.id !== id);
         if (selectedDatasetId === id) {
@@ -220,7 +313,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return next;
       });
     },
-    [selectedDatasetId]
+    [datasets, removeBackendDatasetById, selectedDatasetId]
   );
 
   const addAnalysis = useCallback(
@@ -332,6 +425,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setNewAnalysisModalOpen,
         selectedDatasetId,
         setSelectedDatasetId,
+        backendDatasets,
+        backendLoading,
+        backendError,
+        activeExplorerDatasetId,
+        setActiveExplorerDatasetId,
+        refreshBackendDatasets,
+        upsertBackendDataset,
+        removeBackendDatasetById,
         datasets,
         addDataset,
         removeDataset,

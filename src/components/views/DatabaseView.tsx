@@ -154,9 +154,11 @@ export const DatabaseView: React.FC = () => {
         <div className="flex items-center gap-1 p-1 rounded-lg bg-[#11131C] border border-white/[0.08] overflow-x-auto">
           {[
             { id: 'all', label: 'Todas' },
+            { id: 'csv', label: 'CSV' },
+            { id: 'xlsx', label: 'XLSX' },
+            { id: 'xls', label: 'XLS' },
             { id: 'postgresql', label: 'PostgreSQL' },
             { id: 'bigquery', label: 'BigQuery' },
-            { id: 'csv', label: 'CSV' },
             { id: 'json', label: 'JSON' },
           ].map((tab) => (
             <button

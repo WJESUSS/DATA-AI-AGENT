@@ -6,7 +6,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
-import { parseUploadedText } from '../../services/dataParser';
+import { uploadDatasetWithProgress } from '../../services/datasetApi';
 import { runAiAnalysis } from '../../services/analysisService';
 import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import {
@@ -34,7 +34,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
     datasets,
     selectedDatasetId,
     setSelectedDatasetId,
-    addDataset,
+    upsertBackendDataset,
     analyses,
     addAnalysis,
     pushToast,
@@ -46,6 +46,8 @@ export const AnalysisWorkspaceView: React.FC = () => {
   const [mode, setMode] = useState<'ia' | 'sql' | 'python'>('ia');
   const [activeAnalysisId, setActiveAnalysisId] = useState<string>(analyses[0]?.id ?? '');
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -56,23 +58,34 @@ export const AnalysisWorkspaceView: React.FC = () => {
 
   const handleFile = async (file: File) => {
     setUploadError(null);
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadError('O arquivo excede o limite de 10 MB para pré-visualização local.');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.csv') && !lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
+      setUploadError('Formato inválido. Envie arquivos CSV, XLSX ou XLS.');
       return;
     }
+    if (file.size > 25 * 1024 * 1024) {
+      setUploadError('O arquivo excede o limite de 25 MB.');
+      return;
+    }
+    setUploading(true);
+    setUploadProgress(10);
+    setSystemStatus('processing');
     try {
-      const text = await file.text();
-      const dataset = parseUploadedText(file.name, text, file.size);
-      addDataset(dataset);
+      const record = await uploadDatasetWithProgress(file, {}, (pct) => setUploadProgress(pct));
+      upsertBackendDataset(record);
       pushToast({
         type: 'success',
-        title: 'Arquivo carregado na área de trabalho',
-        message: `${dataset.name} · ${formatNumber(dataset.rowCount)} linhas detectadas`,
+        title: 'Arquivo processado com Pandas',
+        message: `${record.name} · ${formatNumber(record.profile.rowCount)} linhas`,
       });
     } catch (err) {
       setUploadError(
         err instanceof Error ? err.message : 'Erro ao processar o arquivo enviado.'
       );
+    } finally {
+      setUploading(false);
+      setUploadProgress(0);
+      setSystemStatus('online');
     }
   };
 
@@ -119,39 +132,43 @@ export const AnalysisWorkspaceView: React.FC = () => {
           <div>
             <h2 className="text-sm font-semibold text-white">Upload rápido de dados</h2>
             <p className="text-xs text-[#A0A5B0] mt-1">
-              CSV, TSV, TXT ou JSON (até 10 MB)
+              CSV, XLSX ou XLS (até 25 MB · Python/Pandas)
             </p>
           </div>
 
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragging(true);
+              if (!uploading) setIsDragging(true);
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
+              if (uploading) return;
               const f = e.dataTransfer.files?.[0];
               if (f) handleFile(f);
             }}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => !uploading && fileInputRef.current?.click()}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+              if (!uploading && (e.key === 'Enter' || e.key === ' ')) fileInputRef.current?.click();
             }}
-            className={`border border-dashed rounded-xl p-5 text-center transition-colors cursor-pointer ${
-              isDragging
-                ? 'border-[#00E5FF] bg-[#00E5FF]/[0.06]'
-                : 'border-white/[0.14] hover:border-[#00E5FF]/50 bg-[#0C0E15]'
+            className={`border border-dashed rounded-xl p-5 text-center transition-colors ${
+              uploading
+                ? 'border-[#7C5CFF]/50 bg-[#7C5CFF]/[0.06] cursor-wait'
+                : isDragging
+                ? 'border-[#00E5FF] bg-[#00E5FF]/[0.06] cursor-pointer'
+                : 'border-white/[0.14] hover:border-[#00E5FF]/50 bg-[#0C0E15] cursor-pointer'
             }`}
           >
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,.tsv,.txt,.json"
+              accept=".csv,.xlsx,.xls"
               className="hidden"
+              disabled={uploading}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) handleFile(f);
@@ -160,11 +177,21 @@ export const AnalysisWorkspaceView: React.FC = () => {
             />
             <Upload className="w-5 h-5 text-[#00E5FF] mx-auto mb-2.5" />
             <p className="text-sm font-medium text-white">
-              Arraste um arquivo ou clique
+              {uploading ? `Processando (${uploadProgress}%)...` : 'Arraste um arquivo ou clique'}
             </p>
             <p className="text-xs text-[#6E7484] mt-1">
-              Schema e colunas detectados automaticamente
+              {uploading
+                ? 'Interpretando colunas, nulos e duplicidades'
+                : 'Processamento real com Python e Pandas'}
             </p>
+            {uploading && (
+              <div className="mt-3 w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#00E5FF] transition-all duration-200"
+                  style={{ width: `${uploadProgress}%` }}
+                />
+              </div>
+            )}
           </div>
 
           {uploadError && (

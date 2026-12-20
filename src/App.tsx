@@ -9,6 +9,7 @@ import { ToastContainer } from './components/ui/Primitives';
 import { OverviewView } from './components/views/OverviewView';
 import { AnalysisWorkspaceView } from './components/views/AnalysisWorkspaceView';
 import { ImportDataView } from './components/views/ImportDataView';
+import { DataExplorerView } from './components/views/DataExplorerView';
 import { DatabaseView } from './components/views/DatabaseView';
 import { ChatView } from './components/views/ChatView';
 import { SqlView } from './components/views/SqlView';
@@ -29,6 +30,8 @@ const WorkspaceContent: React.FC = () => {
         return <AnalysisWorkspaceView />;
       case 'import':
         return <ImportDataView />;
+      case 'explorer':
+        return <DataExplorerView />;
       case 'database':
         return <DatabaseView />;
       case 'chat':

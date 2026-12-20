@@ -2,6 +2,7 @@ export type NavRoute =
   | 'overview'
   | 'analysis'
   | 'import'
+  | 'explorer'
   | 'database'
   | 'chat'
   | 'sql'
@@ -11,17 +12,178 @@ export type NavRoute =
   | 'history'
   | 'settings';
 
-export type ColumnType = 'string' | 'number' | 'date' | 'boolean';
+export type ColumnType = 'string' | 'number' | 'date' | 'boolean' | 'integer' | 'float' | 'datetime';
+
+export interface ColumnInconsistency {
+  code: string;
+  severity: 'low' | 'medium' | 'high';
+  count: number;
+  message: string;
+}
 
 export interface DatasetColumn {
   name: string;
   type: ColumnType;
+  rawDtype?: string;
   nullCount: number;
+  nullPercent?: number;
   uniqueCount: number;
+  duplicateValueCount?: number;
   sampleValues: string[];
+  inconsistencies?: ColumnInconsistency[];
 }
 
-export type DataSourceType = 'csv' | 'json' | 'postgresql' | 'bigquery' | 'api' | 'xlsx';
+export interface NumericColumnStats {
+  column: string;
+  count: number;
+  missing: number;
+  mean: number | null;
+  std: number | null;
+  min: number | null;
+  q25: number | null;
+  median: number | null;
+  q75: number | null;
+  max: number | null;
+  sum: number | null;
+  skew: number | null;
+  outliers: number;
+}
+
+export interface CategoricalColumnStats {
+  column: string;
+  count: number;
+  missing: number;
+  unique: number;
+  topValue: string | null;
+  topCount: number;
+  topValues: { value: string; count: number; percent: number }[];
+}
+
+export interface GeminiDatasetContext {
+  rowCount: number;
+  columnCount: number;
+  qualityScore: number;
+  duplicateRowCount: number;
+  totalNullCount: number;
+  schema: {
+    name: string;
+    type: string;
+    nullPercent: number;
+    uniqueCount: number;
+    sampleValues: string[];
+  }[];
+  numericStats: NumericColumnStats[];
+  sampleRows: Record<string, string | number | boolean | null>[];
+}
+
+export interface BackendDatasetProfile {
+  rowCount: number;
+  columnCount: number;
+  totalCells: number;
+  totalNullCount: number;
+  nullPercent: number;
+  duplicateRowCount: number;
+  duplicatePercent: number;
+  inconsistencyCount: number;
+  qualityScore: number;
+  qualityBreakdown: {
+    completeness: number;
+    uniqueness: number;
+    consistency: number;
+  };
+  encoding?: string;
+  delimiter?: string | null;
+  sheetNames?: string[];
+  activeSheet?: string | null;
+  columns: DatasetColumn[];
+  numericStats: NumericColumnStats[];
+  categoricalStats: CategoricalColumnStats[];
+  rows: Record<string, string | number | boolean | null>[];
+  duplicatePreviewRows: Record<string, string | number | boolean | null>[];
+  geminiContext: GeminiDatasetContext;
+}
+
+export interface TreatmentHistoryEntry {
+  id: string;
+  appliedAt: string;
+  changes: TransformChangeItem[];
+  warnings: string[];
+  beforeRows: number;
+  afterRows: number;
+}
+
+export interface BackendDatasetRecord {
+  id: string;
+  sessionId: string;
+  name: string;
+  originalFileName: string;
+  description: string;
+  sourceType: 'csv' | 'xlsx' | 'xls';
+  sizeBytes: number;
+  sizeLabel: string;
+  uploadedAt: string;
+  updatedAt: string;
+  treatmentHistory: TreatmentHistoryEntry[];
+  profile: BackendDatasetProfile;
+}
+
+export type MissingAction =
+  | 'keep'
+  | 'drop_rows'
+  | 'mean'
+  | 'median'
+  | 'mode'
+  | 'zero'
+  | 'empty'
+  | 'constant';
+
+export type CastTargetType = '' | 'string' | 'integer' | 'float' | 'datetime' | 'boolean';
+
+export interface CleaningPlan {
+  removeDuplicates: boolean;
+  duplicateKeep: 'first' | 'last';
+  duplicateSubset?: string[];
+  trimStrings: boolean;
+  missingStrategies: Record<string, { action: MissingAction; value?: string }>;
+  typeCasts: Record<string, Exclude<CastTargetType, ''>>;
+}
+
+export interface TransformChangeItem {
+  column: string;
+  action: string;
+  affectedCount: number;
+  detail: string;
+}
+
+export interface TransformSummary {
+  rowCount: number;
+  columnCount: number;
+  duplicateRowCount: number;
+  totalNullCount: number;
+  qualityScore: number;
+}
+
+export interface TransformColumnDiff {
+  name: string;
+  beforeType: string;
+  afterType: string;
+  beforeNulls: number;
+  afterNulls: number;
+  changed: boolean;
+}
+
+export interface TransformPreviewResult {
+  ok: boolean;
+  before: TransformSummary;
+  after: TransformSummary;
+  changes: TransformChangeItem[];
+  warnings: string[];
+  columnDiff: TransformColumnDiff[];
+  previewRows: Record<string, string | number | boolean | null>[];
+  dataset?: BackendDatasetRecord;
+}
+
+export type DataSourceType = 'csv' | 'json' | 'postgresql' | 'bigquery' | 'api' | 'xlsx' | 'xls';
 
 export interface DatasetRecord {
   id: string;
@@ -37,6 +199,8 @@ export interface DatasetRecord {
   columns: DatasetColumn[];
   rows: Record<string, string | number | boolean | null>[];
   isUploaded?: boolean;
+  isBackendStored?: boolean;
+  qualityScore?: number;
 }
 
 export interface ChartPoint {

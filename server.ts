@@ -1,0 +1,662 @@
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cookieParser from 'cookie-parser';
+import express, { NextFunction, Request, Response } from 'express';
+import multer from 'multer';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+const SESSION_COOKIE = 'data_ai_sid';
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
+const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
+const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
+
+fs.mkdirSync(DATA_ROOT, { recursive: true });
+
+/* ---------- Segurança de sessão (cookie assinado HttpOnly) ---------- */
+function signSessionId(sid: string): string {
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(sid).digest('base64url');
+  return `${sid}.${sig}`;
+}
+
+function verifySessionToken(token?: string): string | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [sid, sig] = parts;
+  if (!SAFE_ID_RE.test(sid)) return null;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(sid).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return sid;
+}
+
+function setSessionCookie(res: Response, sid: string): void {
+  const value = signSessionId(sid);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${60 * 60 * 24 * 30}`
+  );
+}
+
+interface SessionRequest extends Request {
+  sessionId?: string;
+}
+
+function getOrCreateSession(req: SessionRequest, res: Response, next: NextFunction): void {
+  const existing = verifySessionToken(req.cookies?.[SESSION_COOKIE]);
+  if (existing) {
+    req.sessionId = existing;
+    next();
+    return;
+  }
+  const newSid = `sess_${crypto.randomBytes(16).toString('hex')}`;
+  setSessionCookie(res, newSid);
+  req.sessionId = newSid;
+  next();
+}
+
+function requireCsrfCheck(req: Request, res: Response, next: NextFunction): void {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    next();
+    return;
+  }
+  const xrw = req.headers['x-requested-with'];
+  if (xrw === 'XMLHttpRequest') {
+    next();
+    return;
+  }
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host;
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === host.split(',')[0].trim()) {
+        next();
+        return;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  res.status(403).json({ ok: false, error: 'Origem da requisição não autorizada.' });
+}
+
+/* ---------- Utilitários seguros de caminho (anti path traversal) ---------- */
+function resolveSessionDir(sessionId: string): string {
+  if (!SAFE_ID_RE.test(sessionId)) {
+    throw new Error('Sessão inválida.');
+  }
+  const dir = path.resolve(DATA_ROOT, sessionId);
+  if (!dir.startsWith(DATA_ROOT + path.sep)) {
+    throw new Error('Acesso negado ao diretório da sessão.');
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function resolveDatasetDir(sessionId: string, datasetId: string): string {
+  if (!SAFE_ID_RE.test(datasetId)) {
+    throw new Error('Identificador de base inválido.');
+  }
+  const sessionDir = resolveSessionDir(sessionId);
+  const dir = path.resolve(sessionDir, datasetId);
+  if (!dir.startsWith(sessionDir + path.sep)) {
+    throw new Error('Acesso negado à base de dados.');
+  }
+  return dir;
+}
+
+/* ---------- Execução segura do motor Python/Pandas ---------- */
+interface PythonResponse {
+  ok: boolean;
+  error?: string;
+  [key: string]: unknown;
+}
+
+function runPythonProcessor(
+  action: 'ingest' | 'reprofile' | 'preview_transform' | 'apply_transform' | 'reset_original',
+  payload: Record<string, unknown>
+): Promise<PythonResponse> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      'python3',
+      [PYTHON_SCRIPT, '--action', action],
+      { timeout: 60_000, maxBuffer: 25 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = 'Falha ao processar arquivo com Python/Pandas.';
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+            } catch {
+              message = stderr.trim().slice(0, 300) || message;
+            }
+          }
+          reject(new Error(message));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout) as PythonResponse;
+          if (!parsed.ok) {
+            reject(new Error(parsed.error || 'Erro retornado pelo motor Pandas.'));
+            return;
+          }
+          resolve(parsed);
+        } catch {
+          reject(new Error('Resposta inválida do motor Python/Pandas.'));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace('.', ',')} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB`;
+}
+
+function safeBaseName(originalName: string): string {
+  const withoutExt = path.basename(originalName, path.extname(originalName));
+  return withoutExt.replace(/[\r\n\0<>:"/\\|?*]+/g, ' ').trim().slice(0, 120) || 'Base importada';
+}
+
+/* ---------- Validação de plano de tratamento ---------- */
+const ALLOWED_MISSING_ACTIONS = new Set([
+  'keep',
+  'drop_rows',
+  'mean',
+  'median',
+  'mode',
+  'zero',
+  'empty',
+  'constant',
+]);
+const ALLOWED_TYPES = new Set(['string', 'integer', 'float', 'datetime', 'boolean']);
+
+function sanitizePlan(raw: unknown): Record<string, unknown> {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const missingStrategies: Record<string, { action: string; value?: string }> = {};
+  if (input.missingStrategies && typeof input.missingStrategies === 'object') {
+    for (const [col, cfg] of Object.entries(input.missingStrategies as Record<string, unknown>)) {
+      if (!cfg || typeof cfg !== 'object') continue;
+      const c = cfg as Record<string, unknown>;
+      const action = typeof c.action === 'string' && ALLOWED_MISSING_ACTIONS.has(c.action) ? c.action : 'keep';
+      if (action === 'keep') continue;
+      missingStrategies[col.slice(0, 128)] = {
+        action,
+        value: typeof c.value === 'string' ? c.value.slice(0, 120) : undefined,
+      };
+    }
+  }
+
+  const typeCasts: Record<string, string> = {};
+  if (input.typeCasts && typeof input.typeCasts === 'object') {
+    for (const [col, target] of Object.entries(input.typeCasts as Record<string, unknown>)) {
+      if (typeof target === 'string' && ALLOWED_TYPES.has(target)) {
+        typeCasts[col.slice(0, 128)] = target;
+      }
+    }
+  }
+
+  const duplicateSubset = Array.isArray(input.duplicateSubset)
+    ? input.duplicateSubset.filter((x): x is string => typeof x === 'string').slice(0, 50)
+    : undefined;
+
+  return {
+    removeDuplicates: Boolean(input.removeDuplicates),
+    duplicateKeep: input.duplicateKeep === 'last' ? 'last' : 'first',
+    duplicateSubset,
+    trimStrings: Boolean(input.trimStrings),
+    missingStrategies,
+    typeCasts,
+  };
+}
+
+interface StoredDatasetMeta {
+  id: string;
+  sessionId: string;
+  name: string;
+  originalFileName: string;
+  description: string;
+  sourceType: 'csv' | 'xlsx' | 'xls';
+  sizeBytes: number;
+  sizeLabel: string;
+  uploadedAt: string;
+  updatedAt: string;
+  treatmentHistory: {
+    id: string;
+    appliedAt: string;
+    changes: unknown[];
+    warnings: string[];
+    beforeRows: number;
+    afterRows: number;
+  }[];
+  profile: Record<string, unknown>;
+}
+
+function readDatasetMeta(datasetDir: string): StoredDatasetMeta | null {
+  const metaPath = path.join(datasetDir, 'metadata.json');
+  if (!fs.existsSync(metaPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as StoredDatasetMeta;
+  } catch {
+    return null;
+  }
+}
+
+function writeDatasetMeta(datasetDir: string, meta: StoredDatasetMeta): void {
+  fs.writeFileSync(path.join(datasetDir, 'metadata.json'), JSON.stringify(meta, null, 2), 'utf-8');
+}
+
+/* ---------- Express App ---------- */
+const app = express();
+app.set('trust proxy', 1);
+app.use(cookieParser());
+app.use(express.json({ limit: '5mb' }));
+
+// Upload em memória com validação rigorosa de extensão e tamanho
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_EXTS.has(ext)) {
+      cb(new Error('Formato inválido. Envie apenas arquivos CSV, XLSX ou XLS.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+const api = express.Router();
+api.use(getOrCreateSession);
+api.use(requireCsrfCheck);
+
+api.get('/health', (_req, res) => {
+  res.json({ ok: true, engine: 'python3-pandas', formats: ['csv', 'xlsx', 'xls'] });
+});
+
+/* Listar datasets da sessão */
+api.get('/datasets', (req: SessionRequest, res) => {
+  try {
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const entries = fs.readdirSync(sessionDir, { withFileTypes: true });
+    const list: StoredDatasetMeta[] = [];
+
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
+      const meta = readDatasetMeta(path.join(sessionDir, entry.name));
+      if (meta && meta.sessionId === req.sessionId) {
+        list.push(meta);
+      }
+    }
+
+    list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    res.json({ ok: true, datasets: list });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao listar bases.' });
+  }
+});
+
+/* Upload e processamento real com Python/Pandas */
+api.post('/datasets/upload', (req: SessionRequest, res) => {
+  upload.single('file')(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      const msg =
+        uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE'
+          ? 'O arquivo excede o limite máximo de 25 MB.'
+          : uploadErr.message || 'Falha no upload do arquivo.';
+      res.status(400).json({ ok: false, error: msg });
+      return;
+    }
+
+    if (!req.file) {
+      res.status(400).json({ ok: false, error: 'Nenhum arquivo foi enviado.' });
+      return;
+    }
+
+    const originalName = req.file.originalname;
+    const ext = path.extname(originalName).toLowerCase();
+    if (!ALLOWED_EXTS.has(ext)) {
+      res.status(400).json({ ok: false, error: 'Formato inválido. Utilize CSV, XLSX ou XLS.' });
+      return;
+    }
+
+    // Validação básica de assinatura binária para XLSX (ZIP) e XLS (OLE2)
+    if (ext === '.xlsx') {
+      const sig = req.file.buffer.subarray(0, 4);
+      if (!(sig[0] === 0x50 && sig[1] === 0x4b)) {
+        res.status(400).json({ ok: false, error: 'Arquivo XLSX corrompido ou formato incompatível.' });
+        return;
+      }
+    } else if (ext === '.xls') {
+      const sig = req.file.buffer.subarray(0, 4);
+      if (!(sig[0] === 0xd0 && sig[1] === 0xcf && sig[2] === 0x11 && sig[3] === 0xe0)) {
+        res.status(400).json({ ok: false, error: 'Arquivo XLS inválido ou corrompido.' });
+        return;
+      }
+    }
+
+    const datasetId = `ds_${crypto.randomBytes(10).toString('hex')}`;
+    let datasetDir = '';
+
+    try {
+      datasetDir = resolveDatasetDir(req.sessionId!, datasetId);
+      fs.mkdirSync(datasetDir, { recursive: true });
+
+      const rawPath = path.join(datasetDir, `upload${ext}`);
+      const originalCsv = path.join(datasetDir, 'original.csv');
+      const currentCsv = path.join(datasetDir, 'current.csv');
+      fs.writeFileSync(rawPath, req.file.buffer);
+
+      const sheetName =
+        typeof req.body?.sheetName === 'string' && req.body.sheetName.trim()
+          ? req.body.sheetName.trim().slice(0, 120)
+          : undefined;
+
+      const pyResult = await runPythonProcessor('ingest', {
+        rawPath,
+        ext,
+        originalCsv,
+        currentCsv,
+        sheetName,
+      });
+
+      const now = new Date().toISOString();
+      const profile = pyResult.profile as Record<string, unknown>;
+      const customName =
+        typeof req.body?.name === 'string' && req.body.name.trim()
+          ? req.body.name.trim().slice(0, 120)
+          : safeBaseName(originalName);
+      const customDesc =
+        typeof req.body?.description === 'string' && req.body.description.trim()
+          ? req.body.description.trim().slice(0, 400)
+          : `Base importada de ${originalName} e processada via Python/Pandas.`;
+
+      const meta: StoredDatasetMeta = {
+        id: datasetId,
+        sessionId: req.sessionId!,
+        name: customName,
+        originalFileName: path.basename(originalName).slice(0, 180),
+        description: customDesc,
+        sourceType: ext.slice(1) as 'csv' | 'xlsx' | 'xls',
+        sizeBytes: req.file.size,
+        sizeLabel: formatBytes(req.file.size),
+        uploadedAt: now,
+        updatedAt: now,
+        treatmentHistory: [],
+        profile,
+      };
+
+      writeDatasetMeta(datasetDir, meta);
+      res.status(201).json({ ok: true, dataset: meta });
+    } catch (err) {
+      if (datasetDir && fs.existsSync(datasetDir)) {
+        fs.rmSync(datasetDir, { recursive: true, force: true });
+      }
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Erro ao interpretar arquivo com Pandas.',
+      });
+    }
+  });
+});
+
+/* Detalhe completo de um dataset */
+api.get('/datasets/:id', (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base de dados não encontrada nesta sessão.' });
+      return;
+    }
+    res.json({ ok: true, dataset: meta });
+  } catch {
+    res.status(400).json({ ok: false, error: 'Identificador de base inválido.' });
+  }
+});
+
+/* Endpoint dedicado de metadados estruturados para o Gemini */
+api.get('/datasets/:id/gemini-context', (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    res.json({
+      ok: true,
+      context: {
+        datasetId: meta.id,
+        name: meta.name,
+        sourceType: meta.sourceType,
+        sizeLabel: meta.sizeLabel,
+        updatedAt: meta.updatedAt,
+        geminiContext: (meta.profile as Record<string, unknown>).geminiContext,
+      },
+    });
+  } catch {
+    res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+  }
+});
+
+/* Trocar aba de planilha Excel (re-ingere a partir do arquivo bruto salvo) */
+api.post('/datasets/:id/sheet', async (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    const sheetName = typeof req.body?.sheetName === 'string' ? req.body.sheetName.trim() : '';
+    if (!sheetName) {
+      res.status(400).json({ ok: false, error: 'Informe o nome da planilha.' });
+      return;
+    }
+    const rawPath = path.join(dir, `upload.${meta.sourceType}`);
+    const pyResult = await runPythonProcessor('ingest', {
+      rawPath,
+      ext: `.${meta.sourceType}`,
+      originalCsv: path.join(dir, 'original.csv'),
+      currentCsv: path.join(dir, 'current.csv'),
+      sheetName,
+    });
+    meta.profile = pyResult.profile as Record<string, unknown>;
+    meta.treatmentHistory = [];
+    meta.updatedAt = new Date().toISOString();
+    writeDatasetMeta(dir, meta);
+    res.json({ ok: true, dataset: meta });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao alternar planilha.',
+    });
+  }
+});
+
+/* Pré-visualizar alterações de limpeza/tratamento SEM alterar os dados salvos */
+api.post('/datasets/:id/transform/preview', async (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    const plan = sanitizePlan(req.body?.plan);
+    const pyResult = await runPythonProcessor('preview_transform', {
+      currentCsv: path.join(dir, 'current.csv'),
+      plan,
+    });
+    res.json(pyResult);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao simular tratamento.',
+    });
+  }
+});
+
+/* Aplicar alterações de limpeza/tratamento definitivamente na versão atual */
+api.post('/datasets/:id/transform/apply', async (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    const plan = sanitizePlan(req.body?.plan);
+    const pyResult = await runPythonProcessor('apply_transform', {
+      currentCsv: path.join(dir, 'current.csv'),
+      plan,
+    });
+
+    const before = pyResult.before as { rowCount: number };
+    const after = pyResult.after as { rowCount: number };
+    const changes = (pyResult.changes as unknown[]) || [];
+    const warnings = (pyResult.warnings as string[]) || [];
+
+    meta.profile = pyResult.profile as Record<string, unknown>;
+    meta.updatedAt = new Date().toISOString();
+    meta.treatmentHistory = [
+      {
+        id: `tr_${crypto.randomBytes(6).toString('hex')}`,
+        appliedAt: meta.updatedAt,
+        changes,
+        warnings,
+        beforeRows: before.rowCount,
+        afterRows: after.rowCount,
+      },
+      ...meta.treatmentHistory.slice(0, 19),
+    ];
+    writeDatasetMeta(dir, meta);
+
+    res.json({
+      ok: true,
+      dataset: meta,
+      before: pyResult.before,
+      after: pyResult.after,
+      changes,
+      warnings,
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao aplicar tratamento.',
+    });
+  }
+});
+
+/* Restaurar base ao arquivo original */
+api.post('/datasets/:id/reset', async (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    const pyResult = await runPythonProcessor('reset_original', {
+      originalCsv: path.join(dir, 'original.csv'),
+      currentCsv: path.join(dir, 'current.csv'),
+    });
+    meta.profile = pyResult.profile as Record<string, unknown>;
+    meta.treatmentHistory = [];
+    meta.updatedAt = new Date().toISOString();
+    writeDatasetMeta(dir, meta);
+    res.json({ ok: true, dataset: meta });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao restaurar base original.',
+    });
+  }
+});
+
+/* Exportar CSV tratado */
+api.get('/datasets/:id/export', (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    const currentCsv = path.join(dir, 'current.csv');
+    if (!fs.existsSync(currentCsv)) {
+      res.status(404).json({ ok: false, error: 'Arquivo processado não encontrado.' });
+      return;
+    }
+    const safeDownload = `${safeBaseName(meta.name).replace(/\s+/g, '_').toLowerCase()}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownload}"`);
+    res.sendFile(currentCsv);
+  } catch {
+    res.status(400).json({ ok: false, error: 'Falha ao exportar arquivo.' });
+  }
+});
+
+/* Remover dataset */
+api.delete('/datasets/:id', (req: SessionRequest, res) => {
+  try {
+    const dir = resolveDatasetDir(req.sessionId!, req.params.id);
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== req.sessionId) {
+      res.status(404).json({ ok: false, error: 'Base não encontrada.' });
+      return;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    res.json({ ok: true });
+  } catch {
+    res.status(400).json({ ok: false, error: 'Falha ao remover base.' });
+  }
+});
+
+app.use('/api', api);
+
+async function startServer(): Promise<void> {
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`DATA AI AGENT server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
