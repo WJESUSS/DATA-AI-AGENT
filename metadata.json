@@ -1,0 +1,6 @@
+{
+  "name": "DATA AI AGENT",
+  "description": "Plataforma profissional de análise de dados com inteligência artificial, consultas SQL, notebooks Python, dashboards e chat analítico.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

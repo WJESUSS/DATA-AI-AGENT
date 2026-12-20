@@ -1,0 +1,376 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  ActivityItem,
+  AnalysisRun,
+  ChatSession,
+  DashboardItem,
+  DatabaseConnection,
+  DatasetRecord,
+  NavRoute,
+  PythonCell,
+  ReportItem,
+  SqlExecutionRecord,
+  ToastItem,
+  WorkspaceSettings,
+} from '../types/platform';
+import {
+  DEFAULT_SETTINGS,
+  SEED_ACTIVITIES,
+  SEED_ANALYSES,
+  SEED_CHAT_SESSIONS,
+  SEED_CONNECTIONS,
+  SEED_DASHBOARDS,
+  SEED_DATASETS,
+  SEED_PYTHON_CELLS,
+  SEED_REPORTS,
+  SEED_SQL_HISTORY,
+} from '../data/seedData';
+import { loadFromStorage, saveToStorage } from '../services/storage';
+import { uid } from '../utils/formatters';
+
+interface PlatformContextValue {
+  activeRoute: NavRoute;
+  setActiveRoute: (route: NavRoute) => void;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (v: boolean) => void;
+  mobileMenuOpen: boolean;
+  setMobileMenuOpen: (v: boolean) => void;
+  newAnalysisModalOpen: boolean;
+  setNewAnalysisModalOpen: (v: boolean) => void;
+  selectedDatasetId: string;
+  setSelectedDatasetId: (id: string) => void;
+
+  datasets: DatasetRecord[];
+  addDataset: (dataset: DatasetRecord) => void;
+  removeDataset: (id: string) => void;
+
+  analyses: AnalysisRun[];
+  addAnalysis: (analysis: AnalysisRun) => void;
+
+  chatSessions: ChatSession[];
+  activeChatId: string;
+  setActiveChatId: (id: string) => void;
+  createChatSession: (datasetId?: string) => string;
+  updateChatSession: (session: ChatSession) => void;
+  deleteChatSession: (id: string) => void;
+
+  sqlHistory: SqlExecutionRecord[];
+  addSqlRecord: (record: SqlExecutionRecord) => void;
+
+  pythonCells: PythonCell[];
+  setPythonCells: React.Dispatch<React.SetStateAction<PythonCell[]>>;
+
+  dashboards: DashboardItem[];
+  addDashboard: (item: DashboardItem) => void;
+
+  reports: ReportItem[];
+  addReport: (report: ReportItem) => void;
+
+  activities: ActivityItem[];
+  logActivity: (item: Omit<ActivityItem, 'id' | 'timestamp'>) => void;
+
+  connections: DatabaseConnection[];
+  addConnection: (conn: DatabaseConnection) => void;
+
+  settings: WorkspaceSettings;
+  updateSettings: (partial: Partial<WorkspaceSettings>) => void;
+
+  toasts: ToastItem[];
+  pushToast: (toast: Omit<ToastItem, 'id'>) => void;
+  dismissToast: (id: string) => void;
+
+  systemStatus: 'online' | 'processing' | 'error';
+  setSystemStatus: (s: 'online' | 'processing' | 'error') => void;
+}
+
+const PlatformContext = createContext<PlatformContextValue | null>(null);
+
+export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeRoute, setActiveRoute] = useState<NavRoute>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [newAnalysisModalOpen, setNewAnalysisModalOpen] = useState(false);
+  const [systemStatus, setSystemStatus] = useState<'online' | 'processing' | 'error'>('online');
+
+  const [datasets, setDatasets] = useState<DatasetRecord[]>(() =>
+    loadFromStorage('datasets', SEED_DATASETS)
+  );
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>(
+    () => loadFromStorage('datasets', SEED_DATASETS)[0]?.id ?? ''
+  );
+  const [analyses, setAnalyses] = useState<AnalysisRun[]>(() =>
+    loadFromStorage('analyses', SEED_ANALYSES)
+  );
+  const [chatSessions, setChatSessions] = useState<ChatSession[]>(() =>
+    loadFromStorage('chats', SEED_CHAT_SESSIONS)
+  );
+  const [activeChatId, setActiveChatId] = useState<string>(
+    () => loadFromStorage('chats', SEED_CHAT_SESSIONS)[0]?.id ?? ''
+  );
+  const [sqlHistory, setSqlHistory] = useState<SqlExecutionRecord[]>(() =>
+    loadFromStorage('sql_history', SEED_SQL_HISTORY)
+  );
+  const [pythonCells, setPythonCells] = useState<PythonCell[]>(() =>
+    loadFromStorage('python_cells', SEED_PYTHON_CELLS)
+  );
+  const [dashboards, setDashboards] = useState<DashboardItem[]>(() =>
+    loadFromStorage('dashboards', SEED_DASHBOARDS)
+  );
+  const [reports, setReports] = useState<ReportItem[]>(() =>
+    loadFromStorage('reports', SEED_REPORTS)
+  );
+  const [activities, setActivities] = useState<ActivityItem[]>(() =>
+    loadFromStorage('activities', SEED_ACTIVITIES)
+  );
+  const [connections, setConnections] = useState<DatabaseConnection[]>(() =>
+    loadFromStorage('connections', SEED_CONNECTIONS)
+  );
+  const [settings, setSettings] = useState<WorkspaceSettings>(() =>
+    loadFromStorage('settings', DEFAULT_SETTINGS)
+  );
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  useEffect(() => {
+    saveToStorage('datasets', datasets);
+  }, [datasets]);
+
+  useEffect(() => {
+    saveToStorage('analyses', analyses);
+  }, [analyses]);
+
+  useEffect(() => {
+    saveToStorage('chats', chatSessions);
+  }, [chatSessions]);
+
+  useEffect(() => {
+    saveToStorage('sql_history', sqlHistory);
+  }, [sqlHistory]);
+
+  useEffect(() => {
+    saveToStorage('python_cells', pythonCells);
+  }, [pythonCells]);
+
+  useEffect(() => {
+    saveToStorage('dashboards', dashboards);
+  }, [dashboards]);
+
+  useEffect(() => {
+    saveToStorage('reports', reports);
+  }, [reports]);
+
+  useEffect(() => {
+    saveToStorage('activities', activities);
+  }, [activities]);
+
+  useEffect(() => {
+    saveToStorage('connections', connections);
+  }, [connections]);
+
+  useEffect(() => {
+    saveToStorage('settings', settings);
+  }, [settings]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (toast: Omit<ToastItem, 'id'>) => {
+      const id = uid('toast');
+      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4200);
+    },
+    []
+  );
+
+  const logActivity = useCallback((item: Omit<ActivityItem, 'id' | 'timestamp'>) => {
+    setActivities((prev) => [
+      {
+        ...item,
+        id: uid('act'),
+        timestamp: new Date().toISOString(),
+      },
+      ...prev.slice(0, 29),
+    ]);
+  }, []);
+
+  const addDataset = useCallback(
+    (dataset: DatasetRecord) => {
+      setDatasets((prev) => [dataset, ...prev]);
+      setSelectedDatasetId(dataset.id);
+      logActivity({
+        type: 'import',
+        title: `Base importada: ${dataset.name}`,
+        description: `${dataset.rowCount.toLocaleString('pt-BR')} registros · ${dataset.columnCount} colunas`,
+        route: 'database',
+      });
+    },
+    [logActivity]
+  );
+
+  const removeDataset = useCallback(
+    (id: string) => {
+      setDatasets((prev) => {
+        const next = prev.filter((d) => d.id !== id);
+        if (selectedDatasetId === id) {
+          setSelectedDatasetId(next[0]?.id ?? '');
+        }
+        return next;
+      });
+    },
+    [selectedDatasetId]
+  );
+
+  const addAnalysis = useCallback(
+    (analysis: AnalysisRun) => {
+      setAnalyses((prev) => [analysis, ...prev]);
+      logActivity({
+        type: 'analysis',
+        title: `Análise executada: ${analysis.title}`,
+        description: `${analysis.datasetName} · modo ${analysis.mode.toUpperCase()}`,
+        route: 'analysis',
+      });
+    },
+    [logActivity]
+  );
+
+  const createChatSession = useCallback(
+    (datasetId?: string) => {
+      const id = uid('chat');
+      const newSession: ChatSession = {
+        id,
+        title: 'Nova conversa',
+        datasetId: datasetId ?? selectedDatasetId,
+        updatedAt: new Date().toISOString(),
+        messages: [],
+      };
+      setChatSessions((prev) => [newSession, ...prev]);
+      setActiveChatId(id);
+      return id;
+    },
+    [selectedDatasetId]
+  );
+
+  const updateChatSession = useCallback((session: ChatSession) => {
+    setChatSessions((prev) => prev.map((s) => (s.id === session.id ? session : s)));
+  }, []);
+
+  const deleteChatSession = useCallback(
+    (id: string) => {
+      setChatSessions((prev) => {
+        const next = prev.filter((s) => s.id !== id);
+        if (activeChatId === id) {
+          setActiveChatId(next[0]?.id ?? '');
+        }
+        return next;
+      });
+    },
+    [activeChatId]
+  );
+
+  const addSqlRecord = useCallback(
+    (record: SqlExecutionRecord) => {
+      setSqlHistory((prev) => [record, ...prev.slice(0, 29)]);
+      if (record.status === 'success') {
+        logActivity({
+          type: 'sql',
+          title: 'Consulta SQL executada',
+          description: `${record.rowCount} linhas em ${record.executionMs} ms`,
+          route: 'sql',
+        });
+      }
+    },
+    [logActivity]
+  );
+
+  const addDashboard = useCallback(
+    (item: DashboardItem) => {
+      setDashboards((prev) => [item, ...prev]);
+      logActivity({
+        type: 'analysis',
+        title: `Dashboard criado: ${item.title}`,
+        description: `${item.category} · ${item.datasetName}`,
+        route: 'dashboards',
+      });
+    },
+    [logActivity]
+  );
+
+  const addReport = useCallback(
+    (report: ReportItem) => {
+      setReports((prev) => [report, ...prev]);
+      logActivity({
+        type: 'report',
+        title: `Relatório gerado: ${report.title}`,
+        description: `${report.format} · ${report.datasetName}`,
+        route: 'reports',
+      });
+    },
+    [logActivity]
+  );
+
+  const addConnection = useCallback((conn: DatabaseConnection) => {
+    setConnections((prev) => [conn, ...prev]);
+  }, []);
+
+  const updateSettings = useCallback((partial: Partial<WorkspaceSettings>) => {
+    setSettings((prev) => ({ ...prev, ...partial }));
+  }, []);
+
+  return (
+    <PlatformContext.Provider
+      value={{
+        activeRoute,
+        setActiveRoute,
+        sidebarCollapsed,
+        setSidebarCollapsed,
+        mobileMenuOpen,
+        setMobileMenuOpen,
+        newAnalysisModalOpen,
+        setNewAnalysisModalOpen,
+        selectedDatasetId,
+        setSelectedDatasetId,
+        datasets,
+        addDataset,
+        removeDataset,
+        analyses,
+        addAnalysis,
+        chatSessions,
+        activeChatId,
+        setActiveChatId,
+        createChatSession,
+        updateChatSession,
+        deleteChatSession,
+        sqlHistory,
+        addSqlRecord,
+        pythonCells,
+        setPythonCells,
+        dashboards,
+        addDashboard,
+        reports,
+        addReport,
+        activities,
+        logActivity,
+        connections,
+        addConnection,
+        settings,
+        updateSettings,
+        toasts,
+        pushToast,
+        dismissToast,
+        systemStatus,
+        setSystemStatus,
+      }}
+    >
+      {children}
+    </PlatformContext.Provider>
+  );
+};
+
+export function usePlatform(): PlatformContextValue {
+  const ctx = useContext(PlatformContext);
+  if (!ctx) throw new Error('usePlatform deve ser usado dentro de PlatformProvider');
+  return ctx;
+}
