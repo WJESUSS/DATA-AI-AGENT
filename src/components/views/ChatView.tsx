@@ -1,42 +1,153 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
   MessageSquarePlus,
   Send,
   Sparkles,
   Trash2,
+  Upload,
+  Wrench,
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
-import { sendAssistantMessage } from '../../services/analysisService';
-import { ChatAttachment, ChatMessage } from '../../types/platform';
-import { formatRelativeTime, uid } from '../../utils/formatters';
+import {
+  ChatStatusResponse,
+  createServerChatSession,
+  deleteServerChatSession,
+  fetchChatSessions,
+  fetchChatStatus,
+  sendChatMessageToGemini,
+} from '../../services/chatApi';
+import { ChatAttachment, ChatSession, ToolTraceItem } from '../../types/platform';
+import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import { Button, CodeBlock, ErrorBanner, Panel, SectionHeader } from '../ui/Primitives';
 import { AnalyticsAreaChart, AnalyticsBarChart } from '../charts/AnalyticsCharts';
 
-const CHAT_SUGGESTIONS = [
-  'Resuma os principais indicadores desta base e gere um gráfico.',
-  'Escreva uma consulta SQL para listar os maiores resultados.',
-  'Gere um script Python com pandas para agrupar os dados.',
+const EXAMPLE_QUESTIONS = [
+  'Qual foi o produto mais vendido?',
+  'Qual mês apresentou maior faturamento?',
+  'Compare as vendas dos últimos seis meses.',
+  'Qual vendedor teve o melhor desempenho?',
+  'Identifique os principais problemas desta base.',
+  'Existe alguma tendência de crescimento?',
 ];
 
-function renderFormattedText(text: string): React.ReactNode {
-  return text.split('\n').map((line, i) => {
-    const parts = line.split(/(\*\*[^*]+\*\*)/g);
-    return (
-      <p key={i} className={i > 0 ? 'mt-2' : ''}>
-        {parts.map((part, j) => {
-          if (part.startsWith('**') && part.endsWith('**')) {
-            return (
-              <strong key={j} className="font-semibold text-white">
-                {part.slice(2, -2)}
-              </strong>
-            );
-          }
-          return <React.Fragment key={j}>{part}</React.Fragment>;
-        })}
-      </p>
-    );
+const TOOL_LABELS: Record<string, string> = {
+  get_dataset_metadata: 'Consulta de metadados',
+  get_descriptive_statistics: 'Estatísticas descritivas',
+  aggregate_data: 'Agrupamento / ranking (Pandas)',
+  analyze_time_series: 'Série temporal e tendência',
+  detect_data_quality_issues: 'Auditoria de qualidade',
+  filter_and_preview_rows: 'Filtro de registros',
+  compute_correlations: 'Correlação de Pearson',
+};
+
+function renderInlineMarkdown(line: string): React.ReactNode[] {
+  return line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={idx} className="font-semibold text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[12px] text-[#00E5FF]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
 }
+
+function renderFormattedText(text: string): React.ReactNode {
+  const lines = text.split('\n');
+  return (
+    <div className="space-y-1.5">
+      {lines.map((raw, i) => {
+        const line = raw.trim();
+        if (!line) return <div key={i} className="h-1" />;
+        if (line.startsWith('### ')) {
+          return (
+            <h4 key={i} className="text-sm font-semibold text-white pt-1.5">
+              {renderInlineMarkdown(line.slice(4))}
+            </h4>
+          );
+        }
+        if (line.startsWith('## ')) {
+          return (
+            <h3 key={i} className="text-[15px] font-semibold text-white pt-2">
+              {renderInlineMarkdown(line.slice(3))}
+            </h3>
+          );
+        }
+        if (line.startsWith('- ') || line.startsWith('* ')) {
+          return (
+            <div key={i} className="flex items-start gap-2 pl-1">
+              <span className="text-[#00E5FF] mt-1.5 w-1 h-1 rounded-full bg-[#00E5FF] shrink-0" />
+              <p className="leading-relaxed">{renderInlineMarkdown(line.slice(2))}</p>
+            </div>
+          );
+        }
+        if (/^\d+\.\s/.test(line)) {
+          return (
+            <p key={i} className="leading-relaxed pl-1">
+              {renderInlineMarkdown(line)}
+            </p>
+          );
+        }
+        return (
+          <p key={i} className="leading-relaxed">
+            {renderInlineMarkdown(line)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+const ToolTraceBox: React.FC<{ trace: ToolTraceItem[] }> = ({ trace }) => {
+  const [open, setOpen] = useState(false);
+  if (!trace || trace.length === 0) return null;
+
+  return (
+    <div className="mt-3 rounded-lg border border-white/[0.07] bg-[#0B0D14] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-[#A0A5B0] hover:text-white cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5">
+          <Wrench className="w-3.5 h-3.5 text-[#7C5CFF]" />
+          <span>
+            {trace.length} ferramenta{trace.length > 1 ? 's' : ''} Pandas executada
+            {trace.length > 1 ? 's' : ''} sobre os dados reais
+          </span>
+        </span>
+        {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+      </button>
+      {open && (
+        <div className="border-t border-white/[0.06] divide-y divide-white/[0.05] px-3 py-1">
+          {trace.map((item, idx) => (
+            <div key={idx} className="py-2 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="text-white font-medium">
+                {TOOL_LABELS[item.tool] || item.tool}
+              </span>
+              <span className={item.ok ? 'text-[#A0A5B0]' : 'text-amber-400'}>
+                {item.summary}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
   if (att.type === 'metrics' && att.metrics) {
@@ -51,9 +162,6 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
             <p className="mt-1 font-display text-base font-semibold text-white tabular-nums">
               {m.value}
             </p>
-            {m.delta && (
-              <p className="text-[11px] text-[#00E5FF] tabular-nums">{m.delta}</p>
-            )}
           </div>
         ))}
       </div>
@@ -71,13 +179,13 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
             data={att.chartData}
             primaryLabel={att.seriesLabels?.primary || 'Valor'}
             secondaryLabel={att.seriesLabels?.secondary}
-            height={200}
+            height={210}
           />
         ) : (
           <AnalyticsBarChart
             data={att.chartData}
             primaryLabel={att.seriesLabels?.primary || 'Valor'}
-            height={200}
+            height={210}
           />
         )}
       </div>
@@ -110,7 +218,7 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
                     key={cIdx}
                     className="px-3.5 py-2 text-[#E4E7EE] tabular-nums whitespace-nowrap"
                   >
-                    {cell}
+                    {typeof cell === 'number' ? formatNumber(cell) : cell}
                   </td>
                 ))}
               </tr>
@@ -134,127 +242,179 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
 
 export const ChatView: React.FC = () => {
   const {
-    datasets,
-    selectedDatasetId,
-    setSelectedDatasetId,
-    chatSessions,
-    activeChatId,
-    setActiveChatId,
-    createChatSession,
-    updateChatSession,
-    deleteChatSession,
+    backendDatasets,
+    activeExplorerDatasetId,
+    setActiveExplorerDatasetId,
+    setActiveRoute,
     logActivity,
     setSystemStatus,
   } = usePlatform();
 
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeId, setActiveId] = useState<string>('');
+  const [selectedDsId, setSelectedDsId] = useState<string>(
+    activeExplorerDatasetId || backendDatasets[0]?.id || ''
+  );
+  const [statusInfo, setStatusInfo] = useState<ChatStatusResponse | null>(null);
+  const [loadingList, setLoadingList] = useState(true);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+
   const endRef = useRef<HTMLDivElement>(null);
 
-  const activeSession =
-    chatSessions.find((s) => s.id === activeChatId) || chatSessions[0];
-  const selectedDataset =
-    datasets.find((d) => d.id === selectedDatasetId) || datasets[0];
+  const loadInitial = useCallback(async () => {
+    setLoadingList(true);
+    try {
+      const [status, list] = await Promise.all([
+        fetchChatStatus(),
+        fetchChatSessions(),
+      ]);
+      setStatusInfo(status);
+      setSessions(list);
+      setActiveId((prev) => (prev && list.some((s) => s.id === prev) ? prev : list[0]?.id ?? ''));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao conectar com o assistente Gemini.');
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInitial();
+  }, [loadInitial]);
+
+  useEffect(() => {
+    if (!selectedDsId && backendDatasets.length > 0) {
+      setSelectedDsId(activeExplorerDatasetId || backendDatasets[0].id);
+    } else if (selectedDsId && backendDatasets.length > 0 && !backendDatasets.some((d) => d.id === selectedDsId)) {
+      setSelectedDsId(backendDatasets[0].id);
+    }
+  }, [backendDatasets, activeExplorerDatasetId, selectedDsId]);
+
+  const activeSession = sessions.find((s) => s.id === activeId);
+  const activeDataset = backendDatasets.find((d) => d.id === selectedDsId);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeSession?.messages.length, sending]);
 
+  const handleNewConversation = async () => {
+    setError(null);
+    try {
+      const created = await createServerChatSession(selectedDsId || undefined);
+      setSessions((prev) => [created, ...prev]);
+      setActiveId(created.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao criar nova conversa.');
+    }
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    try {
+      await deleteServerChatSession(id);
+      setSessions((prev) => {
+        const next = prev.filter((s) => s.id !== id);
+        if (activeId === id) setActiveId(next[0]?.id ?? '');
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao excluir conversa.');
+    }
+  };
+
   const handleSend = async (customText?: string) => {
     const text = (customText ?? input).trim();
     if (!text) {
-      setError('Digite uma mensagem antes de enviar.');
+      setError('Digite uma pergunta antes de enviar.');
       return;
     }
 
     setError(null);
-    let session = activeSession;
-    if (!session) {
-      const id = createChatSession(selectedDataset?.id);
-      session = {
-        id,
-        title: text.slice(0, 38),
-        datasetId: selectedDataset?.id,
-        updatedAt: new Date().toISOString(),
-        messages: [],
-      };
-    }
-
-    const userMessage: ChatMessage = {
-      id: uid('msg'),
-      role: 'user',
-      content: text,
-      timestamp: new Date().toISOString(),
-      datasetId: selectedDataset?.id,
-    };
-
-    const updatedWithUser = {
-      ...session,
-      title: session.messages.length === 0 ? (text.length > 42 ? `${text.slice(0, 42)}...` : text) : session.title,
-      updatedAt: new Date().toISOString(),
-      messages: [...session.messages, userMessage],
-    };
-
-    updateChatSession(updatedWithUser);
-    setInput('');
+    setLastFailedPrompt(null);
     setSending(true);
     setSystemStatus('processing');
 
-    const res = await sendAssistantMessage(text, selectedDataset);
-    setSending(false);
-    setSystemStatus('online');
+    try {
+      const res = await sendChatMessageToGemini({
+        sessionId: activeId || undefined,
+        datasetId: selectedDsId || undefined,
+        message: text,
+      });
 
-    if (!res.ok || !res.data) {
-      setError(res.error || 'Erro ao processar resposta do assistente.');
-      return;
+      setInput('');
+      setSessions((prev) => [res.session, ...prev.filter((s) => s.id !== res.session.id)]);
+      setActiveId(res.session.id);
+
+      // Atualiza cota restante da janela de rate limit
+      fetchChatStatus().then(setStatusInfo).catch(() => {});
+
+      logActivity({
+        type: 'chat',
+        title: 'Análise via Gemini',
+        description: `${activeDataset ? activeDataset.name + ' · ' : ''}${text.slice(0, 60)}`,
+        route: 'chat',
+      });
+    } catch (err) {
+      setLastFailedPrompt(text);
+      setError(err instanceof Error ? err.message : 'Erro ao consultar o Gemini.');
+    } finally {
+      setSending(false);
+      setSystemStatus('online');
     }
-
-    updateChatSession({
-      ...updatedWithUser,
-      updatedAt: new Date().toISOString(),
-      messages: [...updatedWithUser.messages, res.data],
-    });
-
-    logActivity({
-      type: 'chat',
-      title: 'Interação no Chat com IA',
-      description: text.length > 60 ? `${text.slice(0, 60)}...` : text,
-      route: 'chat',
-    });
   };
 
   return (
     <div className="space-y-5">
       <SectionHeader
         title="Chat com IA"
-        description="Converse sobre suas bases de dados e receba respostas organizadas com métricas, gráficos, tabelas e código SQL/Python."
+        description="Converse em português com o agente Gemini conectado diretamente às ferramentas Python/Pandas sobre suas bases reais."
         action={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => createChatSession(selectedDataset?.id)}
-          >
+          <Button variant="secondary" size="sm" onClick={handleNewConversation}>
             <MessageSquarePlus className="w-4 h-4" />
             <span>Nova conversa</span>
           </Button>
         }
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[calc(100vh-230px)]">
-        {/* Lista de conversas */}
+      {statusInfo && !statusInfo.configured && (
+        <ErrorBanner message="A variável GEMINI_API_KEY não está configurada no servidor. Configure a chave em Settings > Secrets para ativar respostas reais do Gemini." />
+      )}
+
+      {backendDatasets.length === 0 && (
+        <Panel className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[#7C5CFF]/30 bg-[#121220]">
+          <p className="text-xs text-[#D7DBE3] leading-relaxed">
+            Nenhuma base real carregada nesta sessão. O Gemini não usa dados fictícios — importe um arquivo CSV, XLSX ou XLS para analisar números reais.
+          </p>
+          <Button size="sm" onClick={() => setActiveRoute('import')}>
+            <Upload className="w-3.5 h-3.5" />
+            <span>Importar dados</span>
+          </Button>
+        </Panel>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[calc(100vh-260px)]">
+        {/* Lista lateral de conversas salvas no servidor */}
         <Panel className="lg:col-span-3 flex flex-col overflow-hidden max-h-[680px]">
-          <div className="px-4 py-3 border-b border-white/[0.08]">
-            <p className="text-xs font-semibold text-white">Conversas</p>
+          <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
+            <p className="text-xs font-semibold text-white">Histórico</p>
+            {statusInfo && (
+              <span className="text-[11px] text-[#6E7484] tabular-nums">
+                {statusInfo.remainingInWindow}/{statusInfo.rateLimitPerMinute} min
+              </span>
+            )}
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
-            {chatSessions.length === 0 ? (
-              <p className="p-4 text-xs text-[#6E7484]">
-                Nenhuma conversa iniciada ainda.
+            {loadingList ? (
+              <p className="p-4 text-xs text-[#6E7484]">Carregando conversas...</p>
+            ) : sessions.length === 0 ? (
+              <p className="p-4 text-xs text-[#6E7484] leading-relaxed">
+                Suas conversas desta sessão aparecerão aqui e serão mantidas entre recarregamentos.
               </p>
             ) : (
-              chatSessions.map((session) => {
-                const isActive = session.id === activeSession?.id;
+              sessions.map((session) => {
+                const isActive = session.id === activeId;
                 return (
                   <div
                     key={session.id}
@@ -264,26 +424,29 @@ export const ChatView: React.FC = () => {
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveChatId(session.id)}
+                      onClick={() => {
+                        setActiveId(session.id);
+                        if (session.datasetId && backendDatasets.some((d) => d.id === session.datasetId)) {
+                          setSelectedDsId(session.datasetId);
+                        }
+                      }}
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
                       <p className="text-xs font-medium text-white truncate">
                         {session.title}
                       </p>
                       <p className="mt-0.5 text-[11px] text-[#6E7484] tabular-nums">
-                        {session.messages.length} mensagens · {formatRelativeTime(session.updatedAt)}
+                        {session.messages.length} msg · {formatRelativeTime(session.updatedAt)}
                       </p>
                     </button>
-                    {chatSessions.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => deleteChatSession(session.id)}
-                        aria-label="Excluir conversa"
-                        className="opacity-0 group-hover:opacity-100 p-1 text-[#6E7484] hover:text-rose-400 transition-opacity cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteConversation(session.id)}
+                      aria-label="Excluir conversa"
+                      className="opacity-0 group-hover:opacity-100 p-1 text-[#6E7484] hover:text-rose-400 transition-opacity cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 );
               })
@@ -291,59 +454,66 @@ export const ChatView: React.FC = () => {
           </div>
         </Panel>
 
-        {/* Área de mensagens */}
+        {/* Área principal da conversa */}
         <Panel className="lg:col-span-9 flex flex-col overflow-hidden h-[680px]">
-          {/* Barra superior da conversa */}
           <div className="px-5 py-3 border-b border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-white truncate">
-                {activeSession?.title || 'Nova conversa'}
+                {activeSession?.title || 'Nova conversa analítica'}
               </p>
               <p className="text-[11px] text-[#6E7484]">
-                Assistente analítico · pronto para conexão com Gemini
+                {statusInfo ? `${statusInfo.model} · function calling Pandas` : 'Agente analítico Gemini'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <label htmlFor="chat-dataset" className="text-[11px] text-[#A0A5B0]">
-                Base:
+              <label htmlFor="chat-real-dataset" className="text-[11px] text-[#A0A5B0]">
+                Base ativa:
               </label>
               <select
-                id="chat-dataset"
-                value={selectedDatasetId}
-                onChange={(e) => setSelectedDatasetId(e.target.value)}
-                className="h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] max-w-[190px]"
+                id="chat-real-dataset"
+                value={selectedDsId}
+                onChange={(e) => {
+                  setSelectedDsId(e.target.value);
+                  setActiveExplorerDatasetId(e.target.value);
+                }}
+                disabled={backendDatasets.length === 0}
+                className="h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] max-w-[220px] disabled:opacity-50"
               >
-                {datasets.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
+                {backendDatasets.length === 0 ? (
+                  <option value="">Nenhuma base importada</option>
+                ) : (
+                  backendDatasets.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({formatNumber(d.profile.rowCount)} linhas)
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
 
-          {/* Lista de mensagens */}
           <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
             {(!activeSession || activeSession.messages.length === 0) && (
-              <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto py-8">
+              <div className="h-full flex flex-col items-center justify-center text-center max-w-2xl mx-auto py-6">
                 <div className="w-11 h-11 rounded-xl bg-[#00E5FF]/[0.1] border border-[#00E5FF]/25 flex items-center justify-center mb-4">
                   <Sparkles className="w-5 h-5 text-[#00E5FF]" />
                 </div>
                 <h3 className="text-base font-semibold text-white">
-                  Como posso ajudar na análise hoje?
+                  Pergunte sobre os seus dados reais
                 </h3>
-                <p className="mt-1.5 text-sm text-[#A0A5B0]">
-                  Faça perguntas sobre a base selecionada para receber resumos executivos, gráficos, tabelas e consultas SQL ou Python.
+                <p className="mt-1.5 text-sm text-[#A0A5B0] leading-relaxed max-w-lg">
+                  O Gemini consulta metadados, planeja a análise e solicita cálculos reais ao motor Python/Pandas antes de responder. Quando não houver coluna suficiente, ele informa claramente.
                 </p>
-                <div className="mt-5 flex flex-col gap-2 w-full">
-                  {CHAT_SUGGESTIONS.map((s) => (
+                <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
+                  {EXAMPLE_QUESTIONS.map((q) => (
                     <button
-                      key={s}
+                      key={q}
                       type="button"
-                      onClick={() => handleSend(s)}
-                      className="px-4 py-2.5 rounded-lg bg-[#0D0F17] border border-white/[0.08] hover:border-[#00E5FF]/40 text-xs text-[#D1D5DB] hover:text-white text-left transition-colors cursor-pointer"
+                      disabled={sending}
+                      onClick={() => handleSend(q)}
+                      className="px-3.5 py-2.5 rounded-lg bg-[#0D0F17] border border-white/[0.08] hover:border-[#00E5FF]/40 text-xs text-[#D1D5DB] hover:text-white text-left transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      {s}
+                      {q}
                     </button>
                   ))}
                 </div>
@@ -356,21 +526,35 @@ export const ChatView: React.FC = () => {
                 className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3.5 text-sm leading-relaxed ${
+                  className={`max-w-[94%] sm:max-w-[85%] rounded-xl px-4 py-3.5 text-sm leading-relaxed ${
                     msg.role === 'user'
                       ? 'bg-[#7C5CFF]/20 border border-[#7C5CFF]/35 text-white'
                       : 'bg-[#141724] border border-white/[0.08] text-[#D7DBE3] w-full'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-4 mb-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-2 text-[11px]">
                     <span className="font-medium text-white">
                       {msg.role === 'user' ? 'Você' : 'DATA AI AGENT'}
+                      {msg.datasetName && (
+                        <span className="font-normal text-[#A0A5B0]"> · {msg.datasetName}</span>
+                      )}
                     </span>
                     <span className="text-[#6E7484] tabular-nums">
+                      {msg.durationMs ? `${(msg.durationMs / 1000).toFixed(1)}s · ` : ''}
                       {formatRelativeTime(msg.timestamp)}
                     </span>
                   </div>
-                  <div className="text-sm">{renderFormattedText(msg.content)}</div>
+
+                  {msg.role === 'user' ? (
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  ) : (
+                    renderFormattedText(msg.content)
+                  )}
+
+                  {msg.toolTrace && msg.toolTrace.length > 0 && (
+                    <ToolTraceBox trace={msg.toolTrace} />
+                  )}
+
                   {msg.attachments?.map((att, idx) => (
                     <AttachmentRenderer key={idx} att={att} />
                   ))}
@@ -382,7 +566,7 @@ export const ChatView: React.FC = () => {
               <div className="flex justify-start">
                 <div className="rounded-xl px-4 py-3 bg-[#141724] border border-white/[0.08] text-xs text-[#A0A5B0] flex items-center gap-2.5">
                   <span className="w-3.5 h-3.5 rounded-full border-2 border-[#00E5FF] border-t-transparent animate-spin" />
-                  <span>Analisando dados e estruturando resposta...</span>
+                  <span>Gemini analisando intenção, consultando metadados e executando ferramentas Pandas...</span>
                 </div>
               </div>
             )}
@@ -390,9 +574,14 @@ export const ChatView: React.FC = () => {
             <div ref={endRef} />
           </div>
 
-          {/* Campo de mensagem */}
           <div className="p-4 border-t border-white/[0.08] bg-[#0D0F17] shrink-0 space-y-2.5">
-            {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+            {error && (
+              <ErrorBanner
+                message={error}
+                onDismiss={() => setError(null)}
+                onRetry={lastFailedPrompt ? () => handleSend(lastFailedPrompt) : undefined}
+              />
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -410,7 +599,11 @@ export const ChatView: React.FC = () => {
                     handleSend();
                   }
                 }}
-                placeholder="Pergunte sobre tendências, SQL, Python ou KPIs da base selecionada..."
+                placeholder={
+                  activeDataset
+                    ? `Pergunte sobre "${activeDataset.name}"...`
+                    : 'Faça uma pergunta (importe uma base para análises com números reais)...'
+                }
                 className="flex-1 min-h-[42px] max-h-32 px-3.5 py-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF] resize-none"
               />
               <Button type="submit" loading={sending} className="h-[42px] px-4">

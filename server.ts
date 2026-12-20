@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -6,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import express, { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
+import {
+  formatGeminiError,
+  GEMINI_MODEL,
+  runDataAgent,
+} from './server/geminiAgent.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,9 +23,16 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 
 const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
 const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
+const ANALYTICS_TOOLS_SCRIPT = path.resolve(__dirname, 'python', 'analytics_tools.py');
 const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
+const CHAT_RATE_LIMIT_PER_MIN = 20;
+const CHAT_MIN_INTERVAL_MS = 1000;
+
+/* Controle de chamadas por sessão (sliding window + cooldown + concorrência) */
+const chatRateBuckets = new Map<string, number[]>();
+const chatActiveRequests = new Set<string>();
 
 fs.mkdirSync(DATA_ROOT, { recursive: true });
 
@@ -630,6 +643,267 @@ api.delete('/datasets/:id', (req: SessionRequest, res) => {
     res.json({ ok: true });
   } catch {
     res.status(400).json({ ok: false, error: 'Falha ao remover base.' });
+  }
+});
+
+/* ---------- Chat com Gemini (histórico por sessão + controle de chamadas) ---------- */
+interface StoredChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  datasetId?: string;
+  datasetName?: string;
+  attachments?: unknown[];
+  toolTrace?: unknown[];
+  model?: string;
+  durationMs?: number;
+}
+
+interface StoredChatSession {
+  id: string;
+  title: string;
+  datasetId?: string;
+  updatedAt: string;
+  messages: StoredChatMessage[];
+}
+
+function getChatsFilePath(sessionId: string): string {
+  const sessionDir = resolveSessionDir(sessionId);
+  return path.join(sessionDir, 'chats.json');
+}
+
+function readSessionChats(sessionId: string): StoredChatSession[] {
+  const filePath = getChatsFilePath(sessionId);
+  if (!fs.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return Array.isArray(parsed) ? (parsed as StoredChatSession[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSessionChats(sessionId: string, sessions: StoredChatSession[]): void {
+  const filePath = getChatsFilePath(sessionId);
+  fs.writeFileSync(filePath, JSON.stringify(sessions.slice(0, 30), null, 2), 'utf-8');
+}
+
+function checkChatRateLimit(sessionId: string): { ok: boolean; error?: string; retryAfter?: number } {
+  if (chatActiveRequests.has(sessionId)) {
+    return {
+      ok: false,
+      error: 'Aguarde a resposta da pergunta atual antes de enviar uma nova mensagem.',
+      retryAfter: 2,
+    };
+  }
+  const now = Date.now();
+  const windowStart = now - 60_000;
+  const timestamps = (chatRateBuckets.get(sessionId) || []).filter((ts) => ts > windowStart);
+
+  if (timestamps.length > 0 && now - timestamps[timestamps.length - 1] < CHAT_MIN_INTERVAL_MS) {
+    return {
+      ok: false,
+      error: 'Muitas mensagens seguidas. Aguarde um segundo antes de enviar novamente.',
+      retryAfter: 2,
+    };
+  }
+  if (timestamps.length >= CHAT_RATE_LIMIT_PER_MIN) {
+    const retryAfter = Math.max(1, Math.ceil((timestamps[0] + 60_000 - now) / 1000));
+    return {
+      ok: false,
+      error: `Limite de ${CHAT_RATE_LIMIT_PER_MIN} perguntas por minuto atingido. Tente novamente em ${retryAfter}s.`,
+      retryAfter,
+    };
+  }
+  timestamps.push(now);
+  chatRateBuckets.set(sessionId, timestamps);
+  return { ok: true };
+}
+
+api.get('/chat/status', (req: SessionRequest, res) => {
+  const now = Date.now();
+  const recent = (chatRateBuckets.get(req.sessionId!) || []).filter((ts) => ts > now - 60_000);
+  res.json({
+    ok: true,
+    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    model: GEMINI_MODEL,
+    rateLimitPerMinute: CHAT_RATE_LIMIT_PER_MIN,
+    remainingInWindow: Math.max(0, CHAT_RATE_LIMIT_PER_MIN - recent.length),
+  });
+});
+
+api.get('/chat/sessions', (req: SessionRequest, res) => {
+  try {
+    const sessions = readSessionChats(req.sessionId!);
+    sessions.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    res.json({ ok: true, sessions });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao carregar conversas.' });
+  }
+});
+
+api.post('/chat/sessions', (req: SessionRequest, res) => {
+  try {
+    const sessions = readSessionChats(req.sessionId!);
+    const datasetId =
+      typeof req.body?.datasetId === 'string' && SAFE_ID_RE.test(req.body.datasetId)
+        ? req.body.datasetId
+        : undefined;
+    const newSession: StoredChatSession = {
+      id: `chat_${crypto.randomBytes(8).toString('hex')}`,
+      title: 'Nova conversa',
+      datasetId,
+      updatedAt: new Date().toISOString(),
+      messages: [],
+    };
+    const next = [newSession, ...sessions];
+    writeSessionChats(req.sessionId!, next);
+    res.status(201).json({ ok: true, session: newSession });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao criar conversa.' });
+  }
+});
+
+api.delete('/chat/sessions/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador de conversa inválido.' });
+      return;
+    }
+    const sessions = readSessionChats(req.sessionId!);
+    const next = sessions.filter((s) => s.id !== req.params.id);
+    writeSessionChats(req.sessionId!, next);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao remover conversa.' });
+  }
+});
+
+api.post('/chat', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  const requestedChatId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+  const requestedDatasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+
+  if (!message) {
+    res.status(400).json({ ok: false, error: 'Digite uma pergunta antes de enviar.' });
+    return;
+  }
+  if (message.length > 4000) {
+    res.status(400).json({ ok: false, error: 'A pergunta excede o limite de 4.000 caracteres.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({
+      ok: false,
+      error: limitCheck.error,
+      retryAfterSeconds: limitCheck.retryAfter,
+    });
+    return;
+  }
+
+  chatActiveRequests.add(sessionId);
+  try {
+    let datasetMeta: {
+      id: string;
+      name: string;
+      originalFileName: string;
+      sizeLabel: string;
+      geminiContext: Record<string, unknown>;
+    } | null = null;
+    let currentCsvPath: string | null = null;
+
+    if (requestedDatasetId) {
+      if (!SAFE_ID_RE.test(requestedDatasetId)) {
+        res.status(400).json({ ok: false, error: 'Identificador de base inválido.' });
+        return;
+      }
+      const dir = resolveDatasetDir(sessionId, requestedDatasetId);
+      const meta = readDatasetMeta(dir);
+      if (meta && meta.sessionId === sessionId) {
+        datasetMeta = {
+          id: meta.id,
+          name: meta.name,
+          originalFileName: meta.originalFileName,
+          sizeLabel: meta.sizeLabel,
+          geminiContext: ((meta.profile as Record<string, unknown>).geminiContext || {}) as Record<string, unknown>,
+        };
+        currentCsvPath = path.join(dir, 'current.csv');
+      }
+    }
+
+    const sessions = readSessionChats(sessionId);
+    let session = requestedChatId ? sessions.find((s) => s.id === requestedChatId) : undefined;
+    if (!session) {
+      session = {
+        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto.randomBytes(8).toString('hex')}`,
+        title: message.length > 46 ? `${message.slice(0, 46)}...` : message,
+        datasetId: datasetMeta?.id,
+        updatedAt: new Date().toISOString(),
+        messages: [],
+      };
+      sessions.unshift(session);
+    }
+
+    const historyForGemini = session.messages.slice(-10).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    const agentResult = await runDataAgent({
+      question: message,
+      history: historyForGemini,
+      datasetMeta,
+      currentCsvPath,
+      analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
+    });
+
+    const now = new Date().toISOString();
+    const userMessage: StoredChatMessage = {
+      id: `msg_${crypto.randomBytes(6).toString('hex')}`,
+      role: 'user',
+      content: message,
+      timestamp: now,
+      datasetId: datasetMeta?.id,
+      datasetName: datasetMeta?.name,
+    };
+    const assistantMessage: StoredChatMessage = {
+      id: `msg_${crypto.randomBytes(6).toString('hex')}`,
+      role: 'assistant',
+      content: agentResult.reply,
+      timestamp: new Date().toISOString(),
+      datasetId: datasetMeta?.id,
+      datasetName: datasetMeta?.name,
+      attachments: agentResult.attachments,
+      toolTrace: agentResult.toolTrace,
+      model: agentResult.model,
+      durationMs: agentResult.durationMs,
+    };
+
+    if (session.messages.length === 0) {
+      session.title = message.length > 46 ? `${message.slice(0, 46)}...` : message;
+    }
+    session.datasetId = datasetMeta?.id ?? session.datasetId;
+    session.updatedAt = assistantMessage.timestamp;
+    session.messages = [...session.messages, userMessage, assistantMessage].slice(-60);
+
+    const updatedSessions = [session, ...sessions.filter((s) => s.id !== session!.id)];
+    writeSessionChats(sessionId, updatedSessions);
+
+    res.json({
+      ok: true,
+      session,
+      userMessage,
+      assistantMessage,
+    });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
   }
 });
 

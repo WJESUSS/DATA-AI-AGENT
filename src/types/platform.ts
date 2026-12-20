@@ -251,13 +251,24 @@ export interface ChatAttachment {
   metrics?: AnalysisIndicator[];
 }
 
+export interface ToolTraceItem {
+  tool: string;
+  arguments: Record<string, unknown>;
+  ok: boolean;
+  summary: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
   datasetId?: string;
+  datasetName?: string;
   attachments?: ChatAttachment[];
+  toolTrace?: ToolTraceItem[];
+  model?: string;
+  durationMs?: number;
   error?: string;
 }
 
