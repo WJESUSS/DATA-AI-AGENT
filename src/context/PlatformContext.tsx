@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  ActiveSqlSource,
   ActivityItem,
   AnalysisRun,
   BackendDatasetRecord,
@@ -74,6 +75,9 @@ interface PlatformContextValue {
   activeTraceId: string;
   setActiveTraceId: (id: string) => void;
 
+  activeSqlSource: ActiveSqlSource | null;
+  setActiveSqlSource: (source: ActiveSqlSource | null) => void;
+
   sqlHistory: SqlExecutionRecord[];
   addSqlRecord: (record: SqlExecutionRecord) => void;
 
@@ -133,6 +137,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     () => loadFromStorage('chats', SEED_CHAT_SESSIONS)[0]?.id ?? ''
   );
   const [activeTraceId, setActiveTraceId] = useState<string>('');
+  const [activeSqlSource, setActiveSqlSource] = useState<ActiveSqlSource | null>(null);
   const [sqlHistory, setSqlHistory] = useState<SqlExecutionRecord[]>(() =>
     loadFromStorage('sql_history', SEED_SQL_HISTORY)
   );
@@ -450,6 +455,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteChatSession,
         activeTraceId,
         setActiveTraceId,
+        activeSqlSource,
+        setActiveSqlSource,
         sqlHistory,
         addSqlRecord,
         pythonCells,

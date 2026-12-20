@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
+from scipy import stats as scipy_stats
 
 from data_processor import (
     clean_json_value,
@@ -463,6 +464,95 @@ def tool_compute_correlations(df: pd.DataFrame, args: Dict[str, Any]) -> Dict[st
     }
 
 
+def tool_statistical_suite(df: pd.DataFrame, args: Dict[str, Any]) -> Dict[str, Any]:
+    col = args.get("column")
+    mode_type = str(args.get("analysis", "summary")).lower()
+    if not col or col not in df.columns:
+        return {
+            "error": f"Coluna '{col}' não encontrada na base.",
+            "availableColumns": list(df.columns),
+        }
+    num_s, failed = normalize_numeric_series(df[col])
+    valid = num_s.dropna()
+    if len(valid) < 2:
+        return {"error": f"A coluna '{col}' precisa de pelo menos 2 valores numéricos válidos."}
+
+    arr = valid.to_numpy(dtype=float)
+    q1 = float(np.percentile(arr, 25))
+    q3 = float(np.percentile(arr, 75))
+    iqr = q3 - q1
+    low_iqr = q1 - 1.5 * iqr
+    high_iqr = q3 + 1.5 * iqr
+
+    # Moda real via SciPy
+    try:
+        mode_res = scipy_stats.mode(arr, keepdims=True)
+        mode_val = safe_float(mode_res.mode[0])
+        mode_count = int(mode_res.count[0])
+    except Exception:
+        mode_series = valid.mode()
+        mode_val = safe_float(mode_series.iloc[0]) if len(mode_series) > 0 else None
+        mode_count = int((valid == mode_series.iloc[0]).sum()) if len(mode_series) > 0 else 0
+
+    std_val = float(np.std(arr, ddof=1))
+    var_val = float(np.var(arr, ddof=1))
+
+    # Anomalias via Z-score (|z| > 3) e IQR
+    z_scores = np.abs(scipy_stats.zscore(arr, ddof=1)) if std_val > 0 else np.zeros_like(arr)
+    iqr_outliers = valid[(valid < low_iqr) | (valid > high_iqr)]
+    z_outliers = valid[z_scores > 3.0]
+
+    # Teste de tendência linear (SciPy linregress) ao longo da ordem dos registros
+    reg = scipy_stats.linregress(np.arange(len(arr)), arr)
+
+    result: Dict[str, Any] = {
+        "column": col,
+        "analysis": mode_type,
+        "count": int(len(arr)),
+        "nonNumericIgnored": int(failed),
+        "sum": safe_float(np.sum(arr)),
+        "mean": safe_float(np.mean(arr)),
+        "median": safe_float(np.median(arr)),
+        "mode": mode_val,
+        "modeFrequency": mode_count,
+        "std": safe_float(std_val),
+        "variance": safe_float(var_val),
+        "min": safe_float(np.min(arr)),
+        "max": safe_float(np.max(arr)),
+        "q25": safe_float(q1),
+        "q75": safe_float(q3),
+        "iqr": safe_float(iqr),
+        "skewness": safe_float(scipy_stats.skew(arr)) if len(arr) >= 3 else None,
+        "kurtosis": safe_float(scipy_stats.kurtosis(arr)) if len(arr) >= 4 else None,
+        "trendSlope": safe_float(reg.slope),
+        "trendRValue": safe_float(reg.rvalue),
+        "trendPValue": safe_float(reg.pvalue),
+        "anomalies": {
+            "iqrCount": int(len(iqr_outliers)),
+            "iqrBounds": [safe_float(low_iqr), safe_float(high_iqr)],
+            "iqrSamples": [safe_float(v) for v in iqr_outliers.head(10).tolist()],
+            "zScoreCount": int(len(z_outliers)),
+            "zScoreSamples": [safe_float(v) for v in z_outliers.head(10).tolist()],
+        },
+        "table": {
+            "title": f"Resumo estatístico — {col}",
+            "columns": ["Métrica", "Valor"],
+            "rows": [
+                ["Contagem", int(len(arr))],
+                ["Soma", safe_float(np.sum(arr)) or 0],
+                ["Média", safe_float(np.mean(arr)) or 0],
+                ["Mediana", safe_float(np.median(arr)) or 0],
+                ["Moda", mode_val if mode_val is not None else "—"],
+                ["Desvio padrão", safe_float(std_val) or 0],
+                ["Variância", safe_float(var_val) or 0],
+                ["Anomalias (IQR)", int(len(iqr_outliers))],
+                ["Anomalias (Z-score > 3)", int(len(z_outliers))],
+            ],
+        },
+    }
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tool", required=True)
@@ -488,6 +578,8 @@ def main() -> None:
         result = tool_filter_and_preview_rows(df, tool_args)
     elif args.tool == "compute_correlations":
         result = tool_compute_correlations(df, tool_args)
+    elif args.tool == "statistical_suite":
+        result = tool_statistical_suite(df, tool_args)
     else:
         raise ValueError(f"Ferramenta desconhecida: {args.tool}")
 

@@ -505,3 +505,190 @@ export interface AnalysisTrace {
   finalAnswer: string;
   error?: string;
 }
+
+/* ---------- Módulo Banco de Dados & SQL (PostgreSQL / Supabase / SQLAlchemy) ---------- */
+export type DbEngineType = 'postgresql' | 'supabase';
+export type DbPermissionRole = 'viewer' | 'analyst' | 'admin';
+export type DbSslMode = 'require' | 'verify-ca' | 'verify-full' | 'prefer' | 'disable';
+
+export interface DbConnectionPermissions {
+  role: DbPermissionRole;
+  allowOnlySelect: boolean;
+  maxRows: number;
+  timeoutSec: number;
+  allowAiAccess: boolean;
+}
+
+export interface PublicDbConnection {
+  id: string;
+  name: string;
+  engine: DbEngineType;
+  host: string;
+  port: number;
+  database: string;
+  schema: string;
+  sslMode: DbSslMode;
+  hasCredentials: boolean;
+  status: 'connected' | 'error' | 'pending';
+  serverVersion?: string;
+  tableCount?: number;
+  lastChecked?: string;
+  lastError?: string;
+  allowedTables: string[];
+  permissions: DbConnectionPermissions;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SchemaColumnInfo {
+  name: string;
+  type: string;
+  nullable: boolean;
+  default: string | null;
+  primaryKey: boolean;
+  foreignKey: boolean;
+}
+
+export interface SchemaIndexInfo {
+  name: string;
+  columns: string[];
+  unique: boolean;
+}
+
+export interface SchemaTableInfo {
+  name: string;
+  schema: string;
+  type: 'table' | 'view';
+  authorized: boolean;
+  columnCount: number;
+  columns: SchemaColumnInfo[];
+  primaryKeys: string[];
+  indexes: SchemaIndexInfo[];
+}
+
+export interface SchemaRelationshipInfo {
+  name: string;
+  fromTable: string;
+  fromColumns: string[];
+  toTable: string;
+  toSchema?: string;
+  toColumns: string[];
+}
+
+export interface DatabaseSchemaInfo {
+  dialect: string;
+  schema: string;
+  tableCount: number;
+  tables: SchemaTableInfo[];
+  relationships: SchemaRelationshipInfo[];
+}
+
+export interface SqlValidationResult {
+  valid: boolean;
+  sql?: string;
+  errors: string[];
+  warnings: string[];
+  params: string[];
+  tables: string[];
+}
+
+export interface SqlHistoryRecord {
+  id: string;
+  title: string;
+  sourceType: 'external' | 'dataset';
+  sourceId: string;
+  sourceName: string;
+  dialect: string;
+  query: string;
+  columns: string[];
+  rows: (string | number | boolean | null)[][];
+  rowCount: number;
+  truncated?: boolean;
+  executionMs: number;
+  executedAt: string;
+  status: 'success' | 'error';
+  errorMessage?: string;
+  paramsUsed?: string[];
+  aiExplanation?: string;
+}
+
+export interface GeneratedSqlResult {
+  sql: string;
+  explanation: string;
+  tablesUsed: string[];
+  paramsSuggested: { name: string; description: string; example: string }[];
+  warning?: string;
+}
+
+export interface ExplainedSqlResult {
+  summary: string;
+  steps: string[];
+  tablesAndRelations: string[];
+  performanceTips: string[];
+  securityNotes: string[];
+}
+
+export interface ActiveSqlSource {
+  sourceType: 'external' | 'dataset';
+  sourceId: string;
+  initialQuery?: string;
+}
+
+/* ---------- Laboratório Python (Sandbox isolado) ---------- */
+export interface PythonLabTable {
+  title: string;
+  columns: string[];
+  rows: (string | number | boolean | null)[][];
+  rowCount?: number;
+  truncated?: boolean;
+}
+
+export interface PythonLabChart {
+  title: string;
+  chartType: 'bar' | 'area' | 'pie';
+  primaryLabel: string;
+  data: { label: string; primary: number }[];
+}
+
+export interface PythonLabMetric {
+  label: string;
+  value: string;
+}
+
+export interface PythonLabRunRecord {
+  id: string;
+  title: string;
+  datasetId?: string;
+  datasetName?: string;
+  code: string;
+  aiGenerated?: boolean;
+  aiExplanation?: string;
+  status: 'completed' | 'error' | 'blocked';
+  stdout: string;
+  error?: string;
+  securityViolations?: string[];
+  tables: PythonLabTable[];
+  charts: PythonLabChart[];
+  metrics: PythonLabMetric[];
+  executionMs: number;
+  executedAt: string;
+  limits?: {
+    timeoutSec: number;
+    maxMemoryMb: number;
+    networkDisabled: boolean;
+    diskWriteDisabled: boolean;
+  };
+  versions?: {
+    pandas: string;
+    numpy: string;
+    scipy: string;
+  };
+}
+
+export interface GeneratedPythonCode {
+  title: string;
+  code: string;
+  explanation: string;
+  librariesUsed: string[];
+  warning?: string;
+}

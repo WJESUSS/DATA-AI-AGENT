@@ -132,6 +132,7 @@ const ALLOWED_PYTHON_TOOLS = new Set([
   'detect_data_quality_issues',
   'filter_and_preview_rows',
   'compute_correlations',
+  'statistical_suite',
 ]);
 
 let cachedClient: GoogleGenAI | null = null;
@@ -432,7 +433,7 @@ export async function executeMultiAgentAnalysis(params: {
         'Defina um plano enxuto e real indicando quais agentes especializados acionar:',
         '- Agente SQL (requiresSql): ótimo para filtrar, listar, conferir totais exatos, agrupamentos e rankings tabulares.',
         '- Agente Python (requiresPython): escolha EXATAMENTE UMA ferramenta entre:',
-        '  get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations.',
+        '  get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite (média, mediana, moda, soma, contagem, desvio padrão, variância, anomalias IQR/Z-score e tendência linear SciPy; requer {"column":"..."}).',
         '  Preencha pythonArgsJson como uma string JSON válida contendo apenas argumentos compatíveis com colunas REAIS da base.',
         '- Agente Visualização (requiresVisualization): true quando houver comparação, ranking, série temporal ou distribuição que faça sentido exibir em gráfico.',
         '- Se faltarem colunas na base para responder à pergunta, preencha missingDataWarning claramente.',

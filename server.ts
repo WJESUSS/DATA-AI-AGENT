@@ -17,6 +17,22 @@ import {
   executeMultiAgentAnalysis,
   ORCHESTRATOR_MODEL,
 } from './server/orchestrator.ts';
+import {
+  DbConnectionPermissions,
+  DbEngineType,
+  decryptCredentials,
+  encryptCredentials,
+  parseConnectionUri,
+  readConnectionsFile,
+  readSqlHistoryFile,
+  StoredDbConnection,
+  StoredSqlHistoryEntry,
+  toPublicConnection,
+  writeConnectionsFile,
+  writeSqlHistoryFile,
+} from './server/dbStore.ts';
+import { explainSqlWithAi, generateSqlWithAi } from './server/sqlAiHelper.ts';
+import { generatePythonAnalysisCode } from './server/pythonAiHelper.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,11 +41,14 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE = 'data_ai_sid';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const DB_VAULT_SECRET = process.env.DB_ENCRYPTION_KEY || SESSION_SECRET;
 
 const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
 const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
 const ANALYTICS_TOOLS_SCRIPT = path.resolve(__dirname, 'python', 'analytics_tools.py');
 const SQL_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'sql_engine.py');
+const DB_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'db_engine.py');
+const PYTHON_SANDBOX_SCRIPT = path.resolve(__dirname, 'python', 'python_sandbox.py');
 const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -1243,6 +1262,935 @@ api.post('/agents/traces/:id/retry', async (req: SessionRequest, res) => {
     res.status(formatted.status).json({ ok: false, error: formatted.message });
   } finally {
     chatActiveRequests.delete(sessionId);
+  }
+});
+
+/* ---------- Módulo de Banco de Dados e Consultas SQL (SQLAlchemy + PostgreSQL/Supabase) ---------- */
+function runDbEngine(payload: Record<string, unknown>, timeoutMs = 25_000): Promise<PythonResponse> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      'python3',
+      [DB_ENGINE_SCRIPT],
+      { timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = 'Falha ao executar operação SQLAlchemy.';
+          let extra: Record<string, unknown> = {};
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+              extra = parsed;
+            } catch {
+              message = stderr.trim().slice(0, 350) || message;
+            }
+          }
+          const e = new Error(message) as Error & { validation?: unknown };
+          if (extra.validation) e.validation = extra.validation;
+          reject(e);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout) as PythonResponse;
+          if (!parsed.ok) {
+            reject(new Error(parsed.error || 'Erro retornado pelo motor SQLAlchemy.'));
+            return;
+          }
+          resolve(parsed);
+        } catch {
+          reject(new Error('Resposta inválida do motor SQLAlchemy.'));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+
+function sanitizeDbPermissions(raw: unknown): DbConnectionPermissions {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const role = obj.role === 'viewer' || obj.role === 'admin' ? obj.role : 'analyst';
+  const maxAllowedByRole = role === 'viewer' ? 100 : 500;
+  const maxRowsRaw = Number(obj.maxRows || (role === 'viewer' ? 100 : 200));
+  const timeoutRaw = Number(obj.timeoutSec || 8);
+  return {
+    role,
+    allowOnlySelect: obj.allowOnlySelect === false ? false : true, // SELECT por padrão!
+    maxRows: Math.max(1, Math.min(Number.isFinite(maxRowsRaw) ? Math.floor(maxRowsRaw) : 200, maxAllowedByRole)),
+    timeoutSec: Math.max(2, Math.min(Number.isFinite(timeoutRaw) ? Math.floor(timeoutRaw) : 8, 15)),
+    allowAiAccess: obj.allowAiAccess === false ? false : true,
+  };
+}
+
+function safeTableIdentifier(name: string): string {
+  const cleaned = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase();
+  if (!cleaned) return 'dados';
+  return /^[0-9]/.test(cleaned) ? `t_${cleaned}` : cleaned;
+}
+
+function buildSessionDatasetCsvMap(sessionId: string, singleDatasetId?: string): {
+  csvMap: Record<string, string>;
+  labelMap: Record<string, string>;
+} {
+  const sessionDir = resolveSessionDir(sessionId);
+  const entries = fs.readdirSync(sessionDir, { withFileTypes: true });
+  const csvMap: Record<string, string> = {};
+  const labelMap: Record<string, string> = {};
+  const usedNames = new Set<string>();
+
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
+    if (singleDatasetId && entry.name !== singleDatasetId) continue;
+    const dir = path.join(sessionDir, entry.name);
+    const csvPath = path.join(dir, 'current.csv');
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== sessionId || !fs.existsSync(csvPath)) continue;
+    let tblName = safeTableIdentifier(meta.name);
+    let suffix = 2;
+    while (usedNames.has(tblName)) {
+      tblName = `${safeTableIdentifier(meta.name)}_${suffix++}`;
+    }
+    usedNames.add(tblName);
+    csvMap[tblName] = csvPath;
+    labelMap[tblName] = meta.name;
+  }
+  return { csvMap, labelMap };
+}
+
+function buildConnectionPayload(conn: StoredDbConnection): Record<string, unknown> {
+  const creds = decryptCredentials(conn.encryptedCredentials, DB_VAULT_SECRET);
+  return {
+    host: conn.host,
+    port: conn.port,
+    database: conn.database,
+    schema: conn.schema,
+    sslMode: conn.sslMode,
+    username: creds.username,
+    password: creds.password,
+  };
+}
+
+api.get('/db/connections', (req: SessionRequest, res) => {
+  try {
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const list = readConnectionsFile(sessionDir);
+    res.json({ ok: true, connections: list.map(toPublicConnection) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao listar conexões.' });
+  }
+});
+
+api.post('/db/connections', async (req: SessionRequest, res) => {
+  try {
+    const sessionId = req.sessionId!;
+    const sessionDir = resolveSessionDir(sessionId);
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const uri = typeof req.body?.uri === 'string' ? req.body.uri.trim() : '';
+    const schema = typeof req.body?.schema === 'string' && req.body.schema.trim()
+      ? req.body.schema.trim().replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64) || 'public'
+      : 'public';
+    const testOnSave = req.body?.testOnSave !== false;
+
+    let engine: DbEngineType = req.body?.engine === 'supabase' ? 'supabase' : 'postgresql';
+    let host = '';
+    let port = 5432;
+    let database = '';
+    let username = '';
+    let password = '';
+    let sslMode: StoredDbConnection['sslMode'] = 'require';
+
+    if (uri) {
+      const parsed = parseConnectionUri(uri);
+      host = parsed.host;
+      port = parsed.port;
+      database = parsed.database;
+      username = parsed.username;
+      password = parsed.password;
+      sslMode = parsed.sslMode;
+      engine = req.body?.engine === 'supabase' || req.body?.engine === 'postgresql'
+        ? req.body.engine
+        : parsed.engine;
+    } else {
+      host = typeof req.body?.host === 'string' ? req.body.host.trim().slice(0, 255) : '';
+      port = Number(req.body?.port || 5432);
+      database = typeof req.body?.database === 'string' ? req.body.database.trim().slice(0, 128) : '';
+      username = typeof req.body?.username === 'string' ? req.body.username.trim().slice(0, 128) : '';
+      password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const rawSsl = String(req.body?.sslMode || 'require').toLowerCase();
+      sslMode = (['require', 'verify-ca', 'verify-full', 'prefer', 'disable'].includes(rawSsl)
+        ? rawSsl
+        : 'require') as StoredDbConnection['sslMode'];
+    }
+
+    if (!name || !host || !database || !username) {
+      res.status(400).json({ ok: false, error: 'Preencha nome, host, banco de dados e usuário (ou informe uma URI válida).' });
+      return;
+    }
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      res.status(400).json({ ok: false, error: 'Porta inválida. Informe um valor entre 1 e 65535.' });
+      return;
+    }
+
+    const permissions = sanitizeDbPermissions(req.body?.permissions);
+    const allowedTables = Array.isArray(req.body?.allowedTables)
+      ? req.body.allowedTables.filter((t: unknown): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 200)
+      : [];
+
+    const now = new Date().toISOString();
+    const record: StoredDbConnection = {
+      id: `dbc_${crypto.randomBytes(8).toString('hex')}`,
+      sessionId,
+      name,
+      engine,
+      host,
+      port,
+      database,
+      schema,
+      sslMode,
+      encryptedCredentials: encryptCredentials({ username, password }, DB_VAULT_SECRET),
+      status: 'pending',
+      allowedTables,
+      permissions,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (testOnSave) {
+      try {
+        const testRes = await runDbEngine({
+          action: 'test_connection',
+          sourceMode: 'external',
+          timeoutSec: permissions.timeoutSec,
+          connection: { host, port, database, schema, sslMode, username, password },
+        });
+        record.status = 'connected';
+        record.serverVersion = String(testRes.version || '');
+        record.tableCount = Number(testRes.tableCount || 0);
+        record.lastChecked = new Date().toISOString();
+        record.lastError = undefined;
+      } catch (err) {
+        record.status = 'error';
+        record.lastChecked = new Date().toISOString();
+        record.lastError = err instanceof Error ? err.message : 'Falha ao conectar.';
+      }
+    }
+
+    const existing = readConnectionsFile(sessionDir);
+    writeConnectionsFile(sessionDir, [record, ...existing]);
+    res.status(201).json({ ok: true, connection: toPublicConnection(record) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao cadastrar conexão.' });
+  }
+});
+
+api.post('/db/connections/:id/test', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const list = readConnectionsFile(sessionDir);
+    const idx = list.findIndex((c) => c.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'Conexão não encontrada.' });
+      return;
+    }
+    const conn = list[idx];
+    try {
+      const testRes = await runDbEngine({
+        action: 'test_connection',
+        sourceMode: 'external',
+        timeoutSec: conn.permissions.timeoutSec,
+        connection: buildConnectionPayload(conn),
+      });
+      conn.status = 'connected';
+      conn.serverVersion = String(testRes.version || '');
+      conn.tableCount = Number(testRes.tableCount || 0);
+      conn.lastChecked = new Date().toISOString();
+      conn.lastError = undefined;
+      conn.updatedAt = conn.lastChecked;
+      writeConnectionsFile(sessionDir, list);
+      res.json({
+        ok: true,
+        connection: toPublicConnection(conn),
+        latencyMs: testRes.latencyMs,
+        tableCount: testRes.tableCount,
+        version: testRes.version,
+      });
+    } catch (err) {
+      conn.status = 'error';
+      conn.lastChecked = new Date().toISOString();
+      conn.lastError = err instanceof Error ? err.message : 'Falha no teste de conexão.';
+      conn.updatedAt = conn.lastChecked;
+      writeConnectionsFile(sessionDir, list);
+      res.status(400).json({ ok: false, error: conn.lastError, connection: toPublicConnection(conn) });
+    }
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro interno.' });
+  }
+});
+
+api.patch('/db/connections/:id/permissions', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const list = readConnectionsFile(sessionDir);
+    const conn = list.find((c) => c.id === req.params.id);
+    if (!conn) {
+      res.status(404).json({ ok: false, error: 'Conexão não encontrada.' });
+      return;
+    }
+    if (Array.isArray(req.body?.allowedTables)) {
+      conn.allowedTables = req.body.allowedTables
+        .filter((t: unknown): t is string => typeof t === 'string' && t.trim().length > 0)
+        .slice(0, 200);
+    }
+    if (req.body?.permissions) {
+      conn.permissions = sanitizeDbPermissions(req.body.permissions);
+    }
+    conn.updatedAt = new Date().toISOString();
+    writeConnectionsFile(sessionDir, list);
+    res.json({ ok: true, connection: toPublicConnection(conn) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao atualizar permissões.' });
+  }
+});
+
+api.delete('/db/connections/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const list = readConnectionsFile(sessionDir);
+    writeConnectionsFile(
+      sessionDir,
+      list.filter((c) => c.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao remover conexão.' });
+  }
+});
+
+/* Inspecionar tabelas, colunas, PKs, FKs (relacionamentos) e índices via SQLAlchemy */
+api.get('/db/schema', async (req: SessionRequest, res) => {
+  try {
+    const sessionId = req.sessionId!;
+    const sourceType = req.query.sourceType === 'external' ? 'external' : 'dataset';
+    const sourceId = typeof req.query.sourceId === 'string' ? req.query.sourceId.trim() : '';
+    const filterToAllowed = req.query.onlyAuthorized === 'true';
+
+    if (sourceType === 'external') {
+      if (!SAFE_ID_RE.test(sourceId)) {
+        res.status(400).json({ ok: false, error: 'Identificador de conexão inválido.' });
+        return;
+      }
+      const sessionDir = resolveSessionDir(sessionId);
+      const list = readConnectionsFile(sessionDir);
+      const conn = list.find((c) => c.id === sourceId);
+      if (!conn) {
+        res.status(404).json({ ok: false, error: 'Conexão não encontrada.' });
+        return;
+      }
+      const out = await runDbEngine({
+        action: 'inspect_schema',
+        sourceMode: 'external',
+        timeoutSec: conn.permissions.timeoutSec,
+        connection: buildConnectionPayload(conn),
+        allowedTables: conn.allowedTables,
+        filterToAllowed,
+      });
+      conn.tableCount = Number((out.schemaInfo as Record<string, unknown>)?.tableCount || 0);
+      conn.status = 'connected';
+      conn.lastChecked = new Date().toISOString();
+      conn.lastError = undefined;
+      writeConnectionsFile(sessionDir, list);
+      res.json({ ok: true, schemaInfo: out.schemaInfo, connection: toPublicConnection(conn) });
+      return;
+    }
+
+    const { csvMap } = buildSessionDatasetCsvMap(sessionId, sourceId && SAFE_ID_RE.test(sourceId) ? sourceId : undefined);
+    if (Object.keys(csvMap).length === 0) {
+      res.json({
+        ok: true,
+        schemaInfo: { dialect: 'sqlite', schema: 'main', tableCount: 0, tables: [], relationships: [] },
+      });
+      return;
+    }
+    const out = await runDbEngine({
+      action: 'inspect_schema',
+      sourceMode: 'dataset',
+      datasetCsvMap: csvMap,
+    });
+    res.json({ ok: true, schemaInfo: out.schemaInfo });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao inspecionar schema.' });
+  }
+});
+
+/* Validar consulta SQL sem executar */
+api.post('/db/sql/validate', async (req: SessionRequest, res) => {
+  try {
+    const sessionId = req.sessionId!;
+    const sql = typeof req.body?.sql === 'string' ? req.body.sql : '';
+    const sourceType = req.body?.sourceType === 'external' ? 'external' : 'dataset';
+    const sourceId = typeof req.body?.sourceId === 'string' ? req.body.sourceId.trim() : '';
+
+    let allowOnlySelect = true;
+    let allowedTables: string[] | undefined;
+
+    if (sourceType === 'external' && SAFE_ID_RE.test(sourceId)) {
+      const conn = readConnectionsFile(resolveSessionDir(sessionId)).find((c) => c.id === sourceId);
+      if (conn) {
+        allowOnlySelect = conn.permissions.allowOnlySelect;
+        allowedTables = conn.allowedTables;
+      }
+    }
+
+    const out = await runDbEngine({
+      action: 'validate',
+      sql,
+      allowOnlySelect,
+      allowedTables,
+    });
+    res.json({ ok: true, validation: out.validation });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Falha na validação SQL.' });
+  }
+});
+
+/* Executar consulta SQL real com parâmetros nomeados (:param), limite e timeout */
+api.post('/db/sql/execute', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const sessionDir = resolveSessionDir(sessionId);
+  const sql = typeof req.body?.sql === 'string' ? req.body.sql.trim() : '';
+  const sourceType = req.body?.sourceType === 'external' ? 'external' : 'dataset';
+  const sourceId = typeof req.body?.sourceId === 'string' ? req.body.sourceId.trim() : '';
+  const params = req.body?.params && typeof req.body.params === 'object' ? (req.body.params as Record<string, unknown>) : {};
+  const requestedLimit = Number(req.body?.maxRows || 100);
+
+  if (!sql) {
+    res.status(400).json({ ok: false, error: 'Digite uma consulta SQL para executar.' });
+    return;
+  }
+
+  let sourceName = 'Bases da sessão';
+  let dialect = 'sqlite';
+  let allowOnlySelect = true;
+  let maxRows = Math.max(1, Math.min(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 100, 500));
+  let timeoutSec = 8;
+  let allowedTables: string[] | undefined;
+  let payload: Record<string, unknown>;
+
+  try {
+    if (sourceType === 'external') {
+      if (!SAFE_ID_RE.test(sourceId)) {
+        res.status(400).json({ ok: false, error: 'Selecione uma conexão válida.' });
+        return;
+      }
+      const conn = readConnectionsFile(sessionDir).find((c) => c.id === sourceId);
+      if (!conn) {
+        res.status(404).json({ ok: false, error: 'Conexão de banco não encontrada.' });
+        return;
+      }
+      sourceName = conn.name;
+      dialect = 'postgresql';
+      allowOnlySelect = conn.permissions.allowOnlySelect;
+      maxRows = Math.min(maxRows, conn.permissions.maxRows);
+      timeoutSec = conn.permissions.timeoutSec;
+      allowedTables = conn.allowedTables;
+      payload = {
+        action: 'execute',
+        sourceMode: 'external',
+        connection: buildConnectionPayload(conn),
+        sql,
+        params,
+        allowOnlySelect,
+        allowedTables,
+        maxRows,
+        timeoutSec,
+      };
+    } else {
+      const { csvMap } = buildSessionDatasetCsvMap(sessionId, sourceId && SAFE_ID_RE.test(sourceId) ? sourceId : undefined);
+      if (Object.keys(csvMap).length === 0) {
+        res.status(400).json({ ok: false, error: 'Nenhuma base importada na sessão. Importe um CSV/XLSX/XLS ou conecte um banco PostgreSQL/Supabase.' });
+        return;
+      }
+      sourceName = Object.keys(csvMap).length === 1 ? Object.keys(csvMap)[0] : 'Bases da sessão';
+      payload = {
+        action: 'execute',
+        sourceMode: 'dataset',
+        datasetCsvMap: csvMap,
+        sql,
+        params,
+        allowOnlySelect: true,
+        maxRows,
+        timeoutSec,
+      };
+    }
+
+    const out = await runDbEngine(payload);
+    const entry: StoredSqlHistoryEntry = {
+      id: `sql_${crypto.randomBytes(6).toString('hex')}`,
+      title: sql.replace(/\s+/g, ' ').slice(0, 56),
+      sourceType,
+      sourceId: sourceId || 'session',
+      sourceName,
+      dialect: String(out.dialect || dialect),
+      query: String(out.sql || sql),
+      columns: (out.columns as string[]) || [],
+      rows: (out.rows as (string | number | boolean | null)[][]) || [],
+      rowCount: Number(out.rowCount || 0),
+      truncated: Boolean(out.truncated),
+      executionMs: Number(out.executionMs || 0),
+      executedAt: new Date().toISOString(),
+      status: 'success',
+      paramsUsed: (out.boundParamsUsed as string[]) || [],
+    };
+    const history = readSqlHistoryFile(sessionDir);
+    writeSqlHistoryFile(sessionDir, [entry, ...history]);
+
+    res.json({ ok: true, result: entry, warnings: out.warnings || [] });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'Erro ao executar consulta SQL.';
+    const failedEntry: StoredSqlHistoryEntry = {
+      id: `sql_${crypto.randomBytes(6).toString('hex')}`,
+      title: sql.replace(/\s+/g, ' ').slice(0, 56),
+      sourceType,
+      sourceId: sourceId || 'session',
+      sourceName,
+      dialect,
+      query: sql,
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      executionMs: 0,
+      executedAt: new Date().toISOString(),
+      status: 'error',
+      errorMessage: errMsg,
+    };
+    const history = readSqlHistoryFile(sessionDir);
+    writeSqlHistoryFile(sessionDir, [failedEntry, ...history]);
+
+    res.status(400).json({
+      ok: false,
+      error: errMsg,
+      validation: (err as Error & { validation?: unknown }).validation,
+      result: failedEntry,
+    });
+  }
+});
+
+/* Gerar consulta SQL com IA (SOMENTE sobre tabelas autorizadas) */
+api.post('/db/sql/generate', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+  const sourceType = req.body?.sourceType === 'external' ? 'external' : 'dataset';
+  const sourceId = typeof req.body?.sourceId === 'string' ? req.body.sourceId.trim() : '';
+
+  if (!question) {
+    res.status(400).json({ ok: false, error: 'Descreva em português a consulta SQL desejada.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+
+  chatActiveRequests.add(sessionId);
+  try {
+    let schemaInfo: Record<string, unknown>;
+    let dialect = 'sqlite';
+    let maxRows = 100;
+
+    if (sourceType === 'external') {
+      if (!SAFE_ID_RE.test(sourceId)) {
+        res.status(400).json({ ok: false, error: 'Selecione uma conexão válida.' });
+        return;
+      }
+      const conn = readConnectionsFile(resolveSessionDir(sessionId)).find((c) => c.id === sourceId);
+      if (!conn) {
+        res.status(404).json({ ok: false, error: 'Conexão não encontrada.' });
+        return;
+      }
+      if (!conn.permissions.allowAiAccess) {
+        res.status(403).json({ ok: false, error: 'O acesso da IA está desativado nas permissões desta conexão.' });
+        return;
+      }
+      dialect = 'postgresql';
+      maxRows = conn.permissions.maxRows;
+      const schemaOut = await runDbEngine({
+        action: 'inspect_schema',
+        sourceMode: 'external',
+        timeoutSec: conn.permissions.timeoutSec,
+        connection: buildConnectionPayload(conn),
+        allowedTables: conn.allowedTables,
+        filterToAllowed: true, // Envia SOMENTE tabelas autorizadas para a IA!
+      });
+      schemaInfo = (schemaOut.schemaInfo as Record<string, unknown>) || {};
+    } else {
+      const { csvMap } = buildSessionDatasetCsvMap(sessionId, sourceId && SAFE_ID_RE.test(sourceId) ? sourceId : undefined);
+      if (Object.keys(csvMap).length === 0) {
+        res.status(400).json({ ok: false, error: 'Importe uma base de dados ou conecte um banco antes de gerar SQL com IA.' });
+        return;
+      }
+      const schemaOut = await runDbEngine({
+        action: 'inspect_schema',
+        sourceMode: 'dataset',
+        datasetCsvMap: csvMap,
+      });
+      schemaInfo = (schemaOut.schemaInfo as Record<string, unknown>) || {};
+    }
+
+    const generated = await generateSqlWithAi({
+      question,
+      dialect,
+      authorizedSchema: schemaInfo,
+      maxRows,
+    });
+    res.json({ ok: true, generated });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+
+/* Explicar consulta SQL com IA */
+api.post('/db/sql/explain', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const sql = typeof req.body?.sql === 'string' ? req.body.sql.trim() : '';
+  const sourceType = req.body?.sourceType === 'external' ? 'external' : 'dataset';
+  const sourceId = typeof req.body?.sourceId === 'string' ? req.body.sourceId.trim() : '';
+
+  if (!sql) {
+    res.status(400).json({ ok: false, error: 'Informe a consulta SQL que deseja explicar.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+
+  chatActiveRequests.add(sessionId);
+  try {
+    const dialect = sourceType === 'external' ? 'postgresql' : 'sqlite';
+    let allowedTables: string[] | undefined;
+    if (sourceType === 'external' && SAFE_ID_RE.test(sourceId)) {
+      const conn = readConnectionsFile(resolveSessionDir(sessionId)).find((c) => c.id === sourceId);
+      if (conn) allowedTables = conn.allowedTables;
+    }
+    const validationRes = await runDbEngine({
+      action: 'validate',
+      sql,
+      allowOnlySelect: true,
+      allowedTables,
+    });
+    const validation = validationRes.validation as { warnings?: string[] } | undefined;
+
+    const explanation = await explainSqlWithAi({
+      sql,
+      dialect,
+      validationWarnings: validation?.warnings,
+    });
+    res.json({ ok: true, explanation, validation });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+
+/* Histórico real de consultas SQL salvo na sessão */
+api.get('/db/sql/history', (req: SessionRequest, res) => {
+  try {
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const history = readSqlHistoryFile(sessionDir);
+    res.json({ ok: true, history });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao ler histórico.' });
+  }
+});
+
+api.delete('/db/sql/history/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId!);
+    const history = readSqlHistoryFile(sessionDir);
+    writeSqlHistoryFile(
+      sessionDir,
+      history.filter((h) => h.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao excluir item.' });
+  }
+});
+
+/* ---------- Laboratório Python (Sandbox isolado Pandas + NumPy + SciPy) ---------- */
+interface StoredPythonRun {
+  id: string;
+  title: string;
+  datasetId?: string;
+  datasetName?: string;
+  code: string;
+  aiGenerated?: boolean;
+  aiExplanation?: string;
+  status: 'completed' | 'error' | 'blocked';
+  stdout: string;
+  error?: string;
+  securityViolations?: string[];
+  tables: unknown[];
+  charts: unknown[];
+  metrics: unknown[];
+  executionMs: number;
+  executedAt: string;
+  limits?: Record<string, unknown>;
+  versions?: Record<string, string>;
+}
+
+function getPythonHistoryPath(sessionId: string): string {
+  return path.join(resolveSessionDir(sessionId), 'python_history.json');
+}
+
+function readPythonHistory(sessionId: string): StoredPythonRun[] {
+  const filePath = getPythonHistoryPath(sessionId);
+  if (!fs.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return Array.isArray(parsed) ? (parsed as StoredPythonRun[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePythonHistory(sessionId: string, list: StoredPythonRun[]): void {
+  fs.writeFileSync(getPythonHistoryPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), 'utf-8');
+}
+
+function runPythonSandboxSubprocess(payload: Record<string, unknown>, timeoutMs = 15_000): Promise<PythonResponse> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      'python3',
+      [PYTHON_SANDBOX_SCRIPT],
+      {
+        timeout: timeoutMs,
+        maxBuffer: 15 * 1024 * 1024,
+        // Ambiente mínimo sem segredos (sem GEMINI_API_KEY, SESSION_SECRET, etc.)
+        env: {
+          PATH: process.env.PATH || '/usr/bin:/bin',
+          PYTHONDONTWRITEBYTECODE: '1',
+          PYTHONNOUSERSITE: '1',
+          OPENBLAS_NUM_THREADS: '1',
+          OMP_NUM_THREADS: '1',
+          MKL_NUM_THREADS: '1',
+          NUMEXPR_NUM_THREADS: '1',
+          LC_ALL: 'C.UTF-8',
+          LANG: 'C.UTF-8',
+        },
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          if ((err as NodeJS.ErrnoException & { killed?: boolean }).killed) {
+            resolve({
+              ok: false,
+              error: 'Tempo máximo de execução do sandbox excedido.',
+              blocked: false,
+              securityViolations: [],
+              stdout: '',
+              tables: [],
+              charts: [],
+              metrics: [],
+              executionMs: timeoutMs,
+            });
+            return;
+          }
+          let msg = 'Falha ao iniciar processo isolado Python.';
+          if (stderr) {
+            try {
+              const p = JSON.parse(stderr.trim());
+              if (p?.error) msg = String(p.error);
+            } catch {
+              msg = stderr.trim().slice(0, 300) || msg;
+            }
+          }
+          reject(new Error(msg));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout) as PythonResponse;
+          resolve(parsed);
+        } catch {
+          reject(new Error('Resposta inválida retornada pelo sandbox Python.'));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+
+api.post('/python/validate', async (req: SessionRequest, res) => {
+  try {
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    const out = await runPythonSandboxSubprocess({ action: 'validate', code }, 8_000);
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao validar código.' });
+  }
+});
+
+api.post('/python/execute', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const code = typeof req.body?.code === 'string' ? req.body.code : '';
+  const title =
+    typeof req.body?.title === 'string' && req.body.title.trim()
+      ? req.body.title.trim().slice(0, 120)
+      : 'Execução Python';
+  const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+  const aiGenerated = Boolean(req.body?.aiGenerated);
+  const aiExplanation =
+    typeof req.body?.aiExplanation === 'string' ? req.body.aiExplanation.slice(0, 1200) : undefined;
+  const timeoutSec = Math.max(2, Math.min(Number(req.body?.timeoutSec || 8), 12));
+
+  if (!code.trim()) {
+    res.status(400).json({ ok: false, error: 'Digite o código Python antes de executar.' });
+    return;
+  }
+
+  let currentCsv: string | undefined;
+  let datasetName: string | undefined;
+  try {
+    if (datasetId) {
+      if (!SAFE_ID_RE.test(datasetId)) {
+        res.status(400).json({ ok: false, error: 'Identificador de base inválido.' });
+        return;
+      }
+      const dir = resolveDatasetDir(sessionId, datasetId);
+      const meta = readDatasetMeta(dir);
+      if (meta && meta.sessionId === sessionId) {
+        currentCsv = path.join(dir, 'current.csv');
+        datasetName = meta.name;
+      }
+    }
+
+    const out = await runPythonSandboxSubprocess(
+      {
+        action: 'execute',
+        code,
+        currentCsv,
+        timeoutSec,
+      },
+      (timeoutSec + 3) * 1000
+    );
+
+    const runRecord: StoredPythonRun = {
+      id: `py_${crypto.randomBytes(6).toString('hex')}`,
+      title,
+      datasetId: datasetId || undefined,
+      datasetName,
+      code,
+      aiGenerated,
+      aiExplanation,
+      status: out.blocked ? 'blocked' : out.ok ? 'completed' : 'error',
+      stdout: String(out.stdout || ''),
+      error: out.error ? String(out.error) : undefined,
+      securityViolations: Array.isArray(out.securityViolations)
+        ? (out.securityViolations as string[])
+        : [],
+      tables: Array.isArray(out.tables) ? out.tables : [],
+      charts: Array.isArray(out.charts) ? out.charts : [],
+      metrics: Array.isArray(out.metrics) ? out.metrics : [],
+      executionMs: Number(out.executionMs || 0),
+      executedAt: new Date().toISOString(),
+      limits: (out.limits as Record<string, unknown>) || undefined,
+      versions: (out.versions as Record<string, string>) || undefined,
+    };
+
+    const hist = readPythonHistory(sessionId);
+    writePythonHistory(sessionId, [runRecord, ...hist]);
+    res.json({ ok: true, run: runRecord });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao executar sandbox Python.' });
+  }
+});
+
+api.post('/python/generate', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+  const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+
+  if (!prompt) {
+    res.status(400).json({ ok: false, error: 'Descreva a análise Python desejada.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+
+  chatActiveRequests.add(sessionId);
+  try {
+    const { datasetMeta } = loadSessionDatasetForAgent(sessionId, datasetId);
+    const generated = await generatePythonAnalysisCode({
+      prompt,
+      datasetMeta: datasetMeta
+        ? { name: datasetMeta.name, geminiContext: datasetMeta.geminiContext }
+        : null,
+    });
+    res.json({ ok: true, generated });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+
+api.get('/python/history', (req: SessionRequest, res) => {
+  try {
+    res.json({ ok: true, history: readPythonHistory(req.sessionId!) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao ler histórico Python.' });
+  }
+});
+
+api.delete('/python/history/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const list = readPythonHistory(req.sessionId!);
+    writePythonHistory(
+      req.sessionId!,
+      list.filter((r) => r.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao excluir item.' });
   }
 });
 

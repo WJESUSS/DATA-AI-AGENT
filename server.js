@@ -1,9 +1,9 @@
 // server.ts
 import "dotenv/config";
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
-import fs3 from "node:fs";
-import path2 from "node:path";
+import fs4 from "node:fs";
+import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
 import express from "express";
@@ -1143,17 +1143,244 @@ ${JSON.stringify(dsMeta.geminiContext)}`
   };
 }
 
+// server/dbStore.ts
+import crypto2 from "node:crypto";
+import fs3 from "node:fs";
+import path2 from "node:path";
+function getEncryptionKey(secret) {
+  return crypto2.scryptSync(secret, "data-ai-agent-db-vault-v1", 32);
+}
+function encryptCredentials(creds, secret) {
+  const key = getEncryptionKey(secret);
+  const iv = crypto2.randomBytes(12);
+  const cipher = crypto2.createCipheriv("aes-256-gcm", key, iv);
+  const payload = JSON.stringify(creds);
+  const encrypted = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("base64")}.${tag.toString("base64")}.${encrypted.toString("base64")}`;
+}
+function decryptCredentials(blob, secret) {
+  const parts = blob.split(".");
+  if (parts.length !== 3) {
+    throw new Error("Credencial armazenada em formato inv\xE1lido.");
+  }
+  const [ivB64, tagB64, encB64] = parts;
+  const key = getEncryptionKey(secret);
+  const iv = Buffer.from(ivB64, "base64");
+  const tag = Buffer.from(tagB64, "base64");
+  const enc = Buffer.from(encB64, "base64");
+  const decipher = crypto2.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  const decrypted = Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+  return JSON.parse(decrypted);
+}
+function toPublicConnection(conn) {
+  return {
+    id: conn.id,
+    name: conn.name,
+    engine: conn.engine,
+    host: conn.host,
+    port: conn.port,
+    database: conn.database,
+    schema: conn.schema,
+    sslMode: conn.sslMode,
+    hasCredentials: Boolean(conn.encryptedCredentials),
+    status: conn.status,
+    serverVersion: conn.serverVersion,
+    tableCount: conn.tableCount,
+    lastChecked: conn.lastChecked,
+    lastError: conn.lastError,
+    allowedTables: conn.allowedTables || [],
+    permissions: conn.permissions,
+    createdAt: conn.createdAt,
+    updatedAt: conn.updatedAt
+  };
+}
+function parseConnectionUri(uri) {
+  let normalized = uri.trim();
+  if (normalized.startsWith("postgres://")) {
+    normalized = "postgresql://" + normalized.slice("postgres://".length);
+  }
+  const parsed = new URL(normalized);
+  if (parsed.protocol !== "postgresql:") {
+    throw new Error("URI inv\xE1lida. Use o formato postgresql://usuario:senha@host:porta/banco");
+  }
+  const host = parsed.hostname;
+  const port = parsed.port ? Number(parsed.port) : 5432;
+  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  const username = decodeURIComponent(parsed.username || "");
+  const password = decodeURIComponent(parsed.password || "");
+  const sslParam = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+  const isSupabase = host.toLowerCase().includes("supabase.co") || host.toLowerCase().includes("supabase.com");
+  const validSsl = /* @__PURE__ */ new Set(["require", "verify-ca", "verify-full", "prefer", "disable"]);
+  const sslMode = validSsl.has(sslParam) ? sslParam : "require";
+  if (!host || !database || !username) {
+    throw new Error("A URI precisa conter host, banco de dados e usu\xE1rio.");
+  }
+  return {
+    host,
+    port: Number.isFinite(port) && port > 0 && port <= 65535 ? port : 5432,
+    database,
+    username,
+    password,
+    sslMode,
+    engine: isSupabase ? "supabase" : "postgresql"
+  };
+}
+function readConnectionsFile(sessionDir) {
+  const filePath = path2.join(sessionDir, "db_connections.json");
+  if (!fs3.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writeConnectionsFile(sessionDir, list) {
+  const filePath = path2.join(sessionDir, "db_connections.json");
+  fs3.writeFileSync(filePath, JSON.stringify(list.slice(0, 20), null, 2), "utf-8");
+}
+function readSqlHistoryFile(sessionDir) {
+  const filePath = path2.join(sessionDir, "sql_history.json");
+  if (!fs3.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writeSqlHistoryFile(sessionDir, list) {
+  const filePath = path2.join(sessionDir, "sql_history.json");
+  fs3.writeFileSync(filePath, JSON.stringify(list.slice(0, 50), null, 2), "utf-8");
+}
+
+// server/sqlAiHelper.ts
+import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
+var SQL_AI_MODEL = "gemini-helium";
+var cachedClient3 = null;
+function getClient() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    const err = new Error(
+      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para usar gera\xE7\xE3o e explica\xE7\xE3o de SQL com IA."
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+  if (!cachedClient3) {
+    cachedClient3 = new GoogleGenAI3({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  }
+  return cachedClient3;
+}
+async function callJson(systemInstruction, prompt, schema) {
+  const ai = getClient();
+  const interaction = await ai.interactions.create({
+    model: SQL_AI_MODEL,
+    input: prompt,
+    system_instruction: systemInstruction,
+    store: false,
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema
+    }
+  });
+  const text = interaction.output_text?.trim();
+  if (!text) throw new Error("Resposta vazia do Gemini.");
+  return JSON.parse(text);
+}
+async function generateSqlWithAi(params) {
+  const dialectLabel = params.dialect === "sqlite" ? "SQLite (SQLAlchemy)" : "PostgreSQL / Supabase";
+  return callJson(
+    [
+      `Voc\xEA \xE9 um especialista em SQL (${dialectLabel}).`,
+      "Gere APENAS UMA consulta SELECT (ou WITH ... SELECT) v\xE1lida, segura e pronta para execu\xE7\xE3o.",
+      "REGRAS OBRIGAT\xD3RIAS:",
+      "1. Utilize EXCLUSIVAMENTE as tabelas e colunas listadas no schema autorizado fornecido. NUNCA invente tabelas ou colunas.",
+      "2. Utilize os relacionamentos (foreign keys) reais quando precisar fazer JOIN.",
+      "3. Sempre adicione LIMIT (m\xE1ximo " + params.maxRows + ") quando a consulta listar registros.",
+      "4. Quando o usu\xE1rio filtrar por um valor vari\xE1vel (ex.: data, status, cliente, categoria), prefira par\xE2metros nomeados no formato :nome_param para prote\xE7\xE3o contra SQL Injection.",
+      "5. Nunca gere DROP, DELETE, UPDATE, INSERT, ALTER, TRUNCATE ou m\xFAltiplos statements.",
+      '6. Se o schema autorizado n\xE3o possuir colunas suficientes para responder \xE0 pergunta, retorne sql="" e explique claramente em warning.',
+      "7. Escreva explanation e warning em portugu\xEAs do Brasil claro e objetivo."
+    ].join("\n"),
+    [
+      `DIALETO: ${dialectLabel}`,
+      `PERGUNTA DO USU\xC1RIO: ${params.question}`,
+      `SCHEMA AUTORIZADO (SOMENTE TABELAS PERMITIDAS):
+${JSON.stringify(params.authorizedSchema)}`
+    ].join("\n\n"),
+    {
+      type: "object",
+      properties: {
+        sql: { type: "string" },
+        explanation: { type: "string" },
+        tablesUsed: { type: "array", items: { type: "string" } },
+        paramsSuggested: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              description: { type: "string" },
+              example: { type: "string" }
+            },
+            required: ["name", "description", "example"]
+          }
+        },
+        warning: { type: "string" }
+      },
+      required: ["sql", "explanation", "tablesUsed", "paramsSuggested"]
+    }
+  );
+}
+async function explainSqlWithAi(params) {
+  return callJson(
+    [
+      "Voc\xEA \xE9 um engenheiro de dados s\xEAnior explicando consultas SQL em portugu\xEAs do Brasil claro.",
+      "Explique com precis\xE3o t\xE9cnica, sem inventar tabelas ou colunas ausentes.",
+      "Aponte poss\xEDveis gargalos de performance (ex.: SELECT *, aus\xEAncia de LIMIT, filtros sem \xEDndice) e observa\xE7\xF5es de seguran\xE7a (uso de par\xE2metros nomeados, somente leitura)."
+    ].join("\n"),
+    [
+      `DIALETO: ${params.dialect}`,
+      `CONSULTA SQL:
+${params.sql}`,
+      params.validationWarnings?.length ? `AVISOS DO VALIDADOR: ${params.validationWarnings.join(" | ")}` : "",
+      params.authorizedSchema ? `SCHEMA AUTORIZADO:
+${JSON.stringify(params.authorizedSchema)}` : ""
+    ].filter(Boolean).join("\n\n"),
+    {
+      type: "object",
+      properties: {
+        summary: { type: "string" },
+        steps: { type: "array", items: { type: "string" } },
+        tablesAndRelations: { type: "array", items: { type: "string" } },
+        performanceTips: { type: "array", items: { type: "string" } },
+        securityNotes: { type: "array", items: { type: "string" } }
+      },
+      required: ["summary", "steps", "tablesAndRelations", "performanceTips", "securityNotes"]
+    }
+  );
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path2.dirname(__filename);
+var __dirname = path3.dirname(__filename);
 var PORT = Number(process.env.PORT || 3e3);
 var IS_PROD = process.env.NODE_ENV === "production";
 var SESSION_COOKIE = "data_ai_sid";
-var SESSION_SECRET = process.env.SESSION_SECRET || crypto2.randomBytes(32).toString("hex");
-var DATA_ROOT = path2.resolve(__dirname, "data", "sessions");
-var PYTHON_SCRIPT = path2.resolve(__dirname, "python", "data_processor.py");
-var ANALYTICS_TOOLS_SCRIPT = path2.resolve(__dirname, "python", "analytics_tools.py");
-var SQL_ENGINE_SCRIPT = path2.resolve(__dirname, "python", "sql_engine.py");
+var SESSION_SECRET = process.env.SESSION_SECRET || crypto3.randomBytes(32).toString("hex");
+var DB_VAULT_SECRET = process.env.DB_ENCRYPTION_KEY || SESSION_SECRET;
+var DATA_ROOT = path3.resolve(__dirname, "data", "sessions");
+var PYTHON_SCRIPT = path3.resolve(__dirname, "python", "data_processor.py");
+var ANALYTICS_TOOLS_SCRIPT = path3.resolve(__dirname, "python", "analytics_tools.py");
+var SQL_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "sql_engine.py");
+var DB_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "db_engine.py");
 var ALLOWED_EXTS = /* @__PURE__ */ new Set([".csv", ".xlsx", ".xls"]);
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -1161,9 +1388,9 @@ var CHAT_RATE_LIMIT_PER_MIN = 20;
 var CHAT_MIN_INTERVAL_MS = 1e3;
 var chatRateBuckets = /* @__PURE__ */ new Map();
 var chatActiveRequests = /* @__PURE__ */ new Set();
-fs3.mkdirSync(DATA_ROOT, { recursive: true });
+fs4.mkdirSync(DATA_ROOT, { recursive: true });
 function signSessionId(sid) {
-  const sig = crypto2.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
+  const sig = crypto3.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   return `${sid}.${sig}`;
 }
 function verifySessionToken(token) {
@@ -1172,10 +1399,10 @@ function verifySessionToken(token) {
   if (parts.length !== 2) return null;
   const [sid, sig] = parts;
   if (!SAFE_ID_RE.test(sid)) return null;
-  const expected = crypto2.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
+  const expected = crypto3.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto2.timingSafeEqual(a, b)) return null;
+  if (a.length !== b.length || !crypto3.timingSafeEqual(a, b)) return null;
   return sid;
 }
 function setSessionCookie(res, sid) {
@@ -1192,7 +1419,7 @@ function getOrCreateSession(req, res, next) {
     next();
     return;
   }
-  const newSid = `sess_${crypto2.randomBytes(16).toString("hex")}`;
+  const newSid = `sess_${crypto3.randomBytes(16).toString("hex")}`;
   setSessionCookie(res, newSid);
   req.sessionId = newSid;
   next();
@@ -1226,11 +1453,11 @@ function resolveSessionDir(sessionId) {
   if (!SAFE_ID_RE.test(sessionId)) {
     throw new Error("Sess\xE3o inv\xE1lida.");
   }
-  const dir = path2.resolve(DATA_ROOT, sessionId);
-  if (!dir.startsWith(DATA_ROOT + path2.sep)) {
+  const dir = path3.resolve(DATA_ROOT, sessionId);
+  if (!dir.startsWith(DATA_ROOT + path3.sep)) {
     throw new Error("Acesso negado ao diret\xF3rio da sess\xE3o.");
   }
-  fs3.mkdirSync(dir, { recursive: true });
+  fs4.mkdirSync(dir, { recursive: true });
   return dir;
 }
 function resolveDatasetDir(sessionId, datasetId) {
@@ -1238,8 +1465,8 @@ function resolveDatasetDir(sessionId, datasetId) {
     throw new Error("Identificador de base inv\xE1lido.");
   }
   const sessionDir = resolveSessionDir(sessionId);
-  const dir = path2.resolve(sessionDir, datasetId);
-  if (!dir.startsWith(sessionDir + path2.sep)) {
+  const dir = path3.resolve(sessionDir, datasetId);
+  if (!dir.startsWith(sessionDir + path3.sep)) {
     throw new Error("Acesso negado \xE0 base de dados.");
   }
   return dir;
@@ -1286,7 +1513,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2).replace(".", ",")} MB`;
 }
 function safeBaseName(originalName) {
-  const withoutExt = path2.basename(originalName, path2.extname(originalName));
+  const withoutExt = path3.basename(originalName, path3.extname(originalName));
   return withoutExt.replace(/[\r\n\0<>:"/\\|?*]+/g, " ").trim().slice(0, 120) || "Base importada";
 }
 var ALLOWED_MISSING_ACTIONS = /* @__PURE__ */ new Set([
@@ -1334,16 +1561,16 @@ function sanitizePlan(raw) {
   };
 }
 function readDatasetMeta(datasetDir) {
-  const metaPath = path2.join(datasetDir, "metadata.json");
-  if (!fs3.existsSync(metaPath)) return null;
+  const metaPath = path3.join(datasetDir, "metadata.json");
+  if (!fs4.existsSync(metaPath)) return null;
   try {
-    return JSON.parse(fs3.readFileSync(metaPath, "utf-8"));
+    return JSON.parse(fs4.readFileSync(metaPath, "utf-8"));
   } catch {
     return null;
   }
 }
 function writeDatasetMeta(datasetDir, meta) {
-  fs3.writeFileSync(path2.join(datasetDir, "metadata.json"), JSON.stringify(meta, null, 2), "utf-8");
+  fs4.writeFileSync(path3.join(datasetDir, "metadata.json"), JSON.stringify(meta, null, 2), "utf-8");
 }
 var app = express();
 app.set("trust proxy", 1);
@@ -1353,7 +1580,7 @@ var upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const ext = path2.extname(file.originalname || "").toLowerCase();
+    const ext = path3.extname(file.originalname || "").toLowerCase();
     if (!ALLOWED_EXTS.has(ext)) {
       cb(new Error("Formato inv\xE1lido. Envie apenas arquivos CSV, XLSX ou XLS."));
       return;
@@ -1370,11 +1597,11 @@ api.get("/health", (_req, res) => {
 api.get("/datasets", (req, res) => {
   try {
     const sessionDir = resolveSessionDir(req.sessionId);
-    const entries = fs3.readdirSync(sessionDir, { withFileTypes: true });
+    const entries = fs4.readdirSync(sessionDir, { withFileTypes: true });
     const list = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
-      const meta = readDatasetMeta(path2.join(sessionDir, entry.name));
+      const meta = readDatasetMeta(path3.join(sessionDir, entry.name));
       if (meta && meta.sessionId === req.sessionId) {
         list.push(meta);
       }
@@ -1397,7 +1624,7 @@ api.post("/datasets/upload", (req, res) => {
       return;
     }
     const originalName = req.file.originalname;
-    const ext = path2.extname(originalName).toLowerCase();
+    const ext = path3.extname(originalName).toLowerCase();
     if (!ALLOWED_EXTS.has(ext)) {
       res.status(400).json({ ok: false, error: "Formato inv\xE1lido. Utilize CSV, XLSX ou XLS." });
       return;
@@ -1415,15 +1642,15 @@ api.post("/datasets/upload", (req, res) => {
         return;
       }
     }
-    const datasetId = `ds_${crypto2.randomBytes(10).toString("hex")}`;
+    const datasetId = `ds_${crypto3.randomBytes(10).toString("hex")}`;
     let datasetDir = "";
     try {
       datasetDir = resolveDatasetDir(req.sessionId, datasetId);
-      fs3.mkdirSync(datasetDir, { recursive: true });
-      const rawPath = path2.join(datasetDir, `upload${ext}`);
-      const originalCsv = path2.join(datasetDir, "original.csv");
-      const currentCsv = path2.join(datasetDir, "current.csv");
-      fs3.writeFileSync(rawPath, req.file.buffer);
+      fs4.mkdirSync(datasetDir, { recursive: true });
+      const rawPath = path3.join(datasetDir, `upload${ext}`);
+      const originalCsv = path3.join(datasetDir, "original.csv");
+      const currentCsv = path3.join(datasetDir, "current.csv");
+      fs4.writeFileSync(rawPath, req.file.buffer);
       const sheetName = typeof req.body?.sheetName === "string" && req.body.sheetName.trim() ? req.body.sheetName.trim().slice(0, 120) : void 0;
       const pyResult = await runPythonProcessor("ingest", {
         rawPath,
@@ -1440,7 +1667,7 @@ api.post("/datasets/upload", (req, res) => {
         id: datasetId,
         sessionId: req.sessionId,
         name: customName,
-        originalFileName: path2.basename(originalName).slice(0, 180),
+        originalFileName: path3.basename(originalName).slice(0, 180),
         description: customDesc,
         sourceType: ext.slice(1),
         sizeBytes: req.file.size,
@@ -1453,8 +1680,8 @@ api.post("/datasets/upload", (req, res) => {
       writeDatasetMeta(datasetDir, meta);
       res.status(201).json({ ok: true, dataset: meta });
     } catch (err) {
-      if (datasetDir && fs3.existsSync(datasetDir)) {
-        fs3.rmSync(datasetDir, { recursive: true, force: true });
+      if (datasetDir && fs4.existsSync(datasetDir)) {
+        fs4.rmSync(datasetDir, { recursive: true, force: true });
       }
       res.status(400).json({
         ok: false,
@@ -1512,12 +1739,12 @@ api.post("/datasets/:id/sheet", async (req, res) => {
       res.status(400).json({ ok: false, error: "Informe o nome da planilha." });
       return;
     }
-    const rawPath = path2.join(dir, `upload.${meta.sourceType}`);
+    const rawPath = path3.join(dir, `upload.${meta.sourceType}`);
     const pyResult = await runPythonProcessor("ingest", {
       rawPath,
       ext: `.${meta.sourceType}`,
-      originalCsv: path2.join(dir, "original.csv"),
-      currentCsv: path2.join(dir, "current.csv"),
+      originalCsv: path3.join(dir, "original.csv"),
+      currentCsv: path3.join(dir, "current.csv"),
       sheetName
     });
     meta.profile = pyResult.profile;
@@ -1542,7 +1769,7 @@ api.post("/datasets/:id/transform/preview", async (req, res) => {
     }
     const plan = sanitizePlan(req.body?.plan);
     const pyResult = await runPythonProcessor("preview_transform", {
-      currentCsv: path2.join(dir, "current.csv"),
+      currentCsv: path3.join(dir, "current.csv"),
       plan
     });
     res.json(pyResult);
@@ -1563,7 +1790,7 @@ api.post("/datasets/:id/transform/apply", async (req, res) => {
     }
     const plan = sanitizePlan(req.body?.plan);
     const pyResult = await runPythonProcessor("apply_transform", {
-      currentCsv: path2.join(dir, "current.csv"),
+      currentCsv: path3.join(dir, "current.csv"),
       plan
     });
     const before = pyResult.before;
@@ -1574,7 +1801,7 @@ api.post("/datasets/:id/transform/apply", async (req, res) => {
     meta.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     meta.treatmentHistory = [
       {
-        id: `tr_${crypto2.randomBytes(6).toString("hex")}`,
+        id: `tr_${crypto3.randomBytes(6).toString("hex")}`,
         appliedAt: meta.updatedAt,
         changes,
         warnings,
@@ -1608,8 +1835,8 @@ api.post("/datasets/:id/reset", async (req, res) => {
       return;
     }
     const pyResult = await runPythonProcessor("reset_original", {
-      originalCsv: path2.join(dir, "original.csv"),
-      currentCsv: path2.join(dir, "current.csv")
+      originalCsv: path3.join(dir, "original.csv"),
+      currentCsv: path3.join(dir, "current.csv")
     });
     meta.profile = pyResult.profile;
     meta.treatmentHistory = [];
@@ -1631,8 +1858,8 @@ api.get("/datasets/:id/export", (req, res) => {
       res.status(404).json({ ok: false, error: "Base n\xE3o encontrada." });
       return;
     }
-    const currentCsv = path2.join(dir, "current.csv");
-    if (!fs3.existsSync(currentCsv)) {
+    const currentCsv = path3.join(dir, "current.csv");
+    if (!fs4.existsSync(currentCsv)) {
       res.status(404).json({ ok: false, error: "Arquivo processado n\xE3o encontrado." });
       return;
     }
@@ -1652,7 +1879,7 @@ api.delete("/datasets/:id", (req, res) => {
       res.status(404).json({ ok: false, error: "Base n\xE3o encontrada." });
       return;
     }
-    fs3.rmSync(dir, { recursive: true, force: true });
+    fs4.rmSync(dir, { recursive: true, force: true });
     res.json({ ok: true });
   } catch {
     res.status(400).json({ ok: false, error: "Falha ao remover base." });
@@ -1660,13 +1887,13 @@ api.delete("/datasets/:id", (req, res) => {
 });
 function getChatsFilePath(sessionId) {
   const sessionDir = resolveSessionDir(sessionId);
-  return path2.join(sessionDir, "chats.json");
+  return path3.join(sessionDir, "chats.json");
 }
 function readSessionChats(sessionId) {
   const filePath = getChatsFilePath(sessionId);
-  if (!fs3.existsSync(filePath)) return [];
+  if (!fs4.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs4.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -1674,7 +1901,7 @@ function readSessionChats(sessionId) {
 }
 function writeSessionChats(sessionId, sessions) {
   const filePath = getChatsFilePath(sessionId);
-  fs3.writeFileSync(filePath, JSON.stringify(sessions.slice(0, 30), null, 2), "utf-8");
+  fs4.writeFileSync(filePath, JSON.stringify(sessions.slice(0, 30), null, 2), "utf-8");
 }
 function checkChatRateLimit(sessionId) {
   if (chatActiveRequests.has(sessionId)) {
@@ -1731,7 +1958,7 @@ api.post("/chat/sessions", (req, res) => {
     const sessions = readSessionChats(req.sessionId);
     const datasetId = typeof req.body?.datasetId === "string" && SAFE_ID_RE.test(req.body.datasetId) ? req.body.datasetId : void 0;
     const newSession = {
-      id: `chat_${crypto2.randomBytes(8).toString("hex")}`,
+      id: `chat_${crypto3.randomBytes(8).toString("hex")}`,
       title: "Nova conversa",
       datasetId,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -1799,14 +2026,14 @@ api.post("/chat", async (req, res) => {
           sizeLabel: meta.sizeLabel,
           geminiContext: meta.profile.geminiContext || {}
         };
-        currentCsvPath = path2.join(dir, "current.csv");
+        currentCsvPath = path3.join(dir, "current.csv");
       }
     }
     const sessions = readSessionChats(sessionId);
     let session = requestedChatId ? sessions.find((s) => s.id === requestedChatId) : void 0;
     if (!session) {
       session = {
-        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto2.randomBytes(8).toString("hex")}`,
+        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto3.randomBytes(8).toString("hex")}`,
         title: message.length > 46 ? `${message.slice(0, 46)}...` : message,
         datasetId: datasetMeta?.id,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -1827,7 +2054,7 @@ api.post("/chat", async (req, res) => {
     });
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const userMessage = {
-      id: `msg_${crypto2.randomBytes(6).toString("hex")}`,
+      id: `msg_${crypto3.randomBytes(6).toString("hex")}`,
       role: "user",
       content: message,
       timestamp: now,
@@ -1835,7 +2062,7 @@ api.post("/chat", async (req, res) => {
       datasetName: datasetMeta?.name
     };
     const assistantMessage = {
-      id: `msg_${crypto2.randomBytes(6).toString("hex")}`,
+      id: `msg_${crypto3.randomBytes(6).toString("hex")}`,
       role: "assistant",
       content: agentResult.reply,
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -1869,13 +2096,13 @@ api.post("/chat", async (req, res) => {
 });
 function getTracesFilePath(sessionId) {
   const sessionDir = resolveSessionDir(sessionId);
-  return path2.join(sessionDir, "traces.json");
+  return path3.join(sessionDir, "traces.json");
 }
 function readSessionTraces(sessionId) {
   const filePath = getTracesFilePath(sessionId);
-  if (!fs3.existsSync(filePath)) return [];
+  if (!fs4.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs4.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -1883,7 +2110,7 @@ function readSessionTraces(sessionId) {
 }
 function writeSessionTraces(sessionId, traces) {
   const filePath = getTracesFilePath(sessionId);
-  fs3.writeFileSync(filePath, JSON.stringify(traces.slice(0, 40), null, 2), "utf-8");
+  fs4.writeFileSync(filePath, JSON.stringify(traces.slice(0, 40), null, 2), "utf-8");
 }
 function traceToAttachments(trace) {
   const attachments = [];
@@ -1940,7 +2167,7 @@ function loadSessionDatasetForAgent(sessionId, requestedDatasetId) {
       sizeLabel: meta.sizeLabel,
       geminiContext: meta.profile.geminiContext || {}
     },
-    currentCsvPath: path2.join(dir, "current.csv")
+    currentCsvPath: path3.join(dir, "current.csv")
   };
 }
 api.get("/agents/status", (_req, res) => {
@@ -2043,7 +2270,7 @@ api.post("/agents/run", async (req, res) => {
     if (syncChat) {
       if (!chatSession) {
         chatSession = {
-          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto2.randomBytes(8).toString("hex")}`,
+          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto3.randomBytes(8).toString("hex")}`,
           title: question.length > 46 ? `${question.slice(0, 46)}...` : question,
           datasetId: datasetMeta?.id,
           updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -2062,7 +2289,7 @@ api.post("/agents/run", async (req, res) => {
         summary: `${s.agentName}: ${s.summary}`
       }));
       const userMessage = {
-        id: `msg_${crypto2.randomBytes(6).toString("hex")}`,
+        id: `msg_${crypto3.randomBytes(6).toString("hex")}`,
         role: "user",
         content: question,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -2070,7 +2297,7 @@ api.post("/agents/run", async (req, res) => {
         datasetName: datasetMeta?.name
       };
       const assistantMessage = {
-        id: `msg_${crypto2.randomBytes(6).toString("hex")}`,
+        id: `msg_${crypto3.randomBytes(6).toString("hex")}`,
         role: "assistant",
         content: trace.finalAnswer,
         timestamp: trace.createdAt,
@@ -2147,6 +2374,620 @@ api.post("/agents/traces/:id/retry", async (req, res) => {
     chatActiveRequests.delete(sessionId);
   }
 });
+function runDbEngine(payload, timeoutMs = 25e3) {
+  return new Promise((resolve, reject) => {
+    const child = execFile3(
+      "python3",
+      [DB_ENGINE_SCRIPT],
+      { timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = "Falha ao executar opera\xE7\xE3o SQLAlchemy.";
+          let extra = {};
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+              extra = parsed;
+            } catch {
+              message = stderr.trim().slice(0, 350) || message;
+            }
+          }
+          const e = new Error(message);
+          if (extra.validation) e.validation = extra.validation;
+          reject(e);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout);
+          if (!parsed.ok) {
+            reject(new Error(parsed.error || "Erro retornado pelo motor SQLAlchemy."));
+            return;
+          }
+          resolve(parsed);
+        } catch {
+          reject(new Error("Resposta inv\xE1lida do motor SQLAlchemy."));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+function sanitizeDbPermissions(raw) {
+  const obj = raw && typeof raw === "object" ? raw : {};
+  const role = obj.role === "viewer" || obj.role === "admin" ? obj.role : "analyst";
+  const maxAllowedByRole = role === "viewer" ? 100 : 500;
+  const maxRowsRaw = Number(obj.maxRows || (role === "viewer" ? 100 : 200));
+  const timeoutRaw = Number(obj.timeoutSec || 8);
+  return {
+    role,
+    allowOnlySelect: obj.allowOnlySelect === false ? false : true,
+    // SELECT por padrão!
+    maxRows: Math.max(1, Math.min(Number.isFinite(maxRowsRaw) ? Math.floor(maxRowsRaw) : 200, maxAllowedByRole)),
+    timeoutSec: Math.max(2, Math.min(Number.isFinite(timeoutRaw) ? Math.floor(timeoutRaw) : 8, 15)),
+    allowAiAccess: obj.allowAiAccess === false ? false : true
+  };
+}
+function safeTableIdentifier(name) {
+  const cleaned = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+  if (!cleaned) return "dados";
+  return /^[0-9]/.test(cleaned) ? `t_${cleaned}` : cleaned;
+}
+function buildSessionDatasetCsvMap(sessionId, singleDatasetId) {
+  const sessionDir = resolveSessionDir(sessionId);
+  const entries = fs4.readdirSync(sessionDir, { withFileTypes: true });
+  const csvMap = {};
+  const labelMap = {};
+  const usedNames = /* @__PURE__ */ new Set();
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
+    if (singleDatasetId && entry.name !== singleDatasetId) continue;
+    const dir = path3.join(sessionDir, entry.name);
+    const csvPath = path3.join(dir, "current.csv");
+    const meta = readDatasetMeta(dir);
+    if (!meta || meta.sessionId !== sessionId || !fs4.existsSync(csvPath)) continue;
+    let tblName = safeTableIdentifier(meta.name);
+    let suffix = 2;
+    while (usedNames.has(tblName)) {
+      tblName = `${safeTableIdentifier(meta.name)}_${suffix++}`;
+    }
+    usedNames.add(tblName);
+    csvMap[tblName] = csvPath;
+    labelMap[tblName] = meta.name;
+  }
+  return { csvMap, labelMap };
+}
+function buildConnectionPayload(conn) {
+  const creds = decryptCredentials(conn.encryptedCredentials, DB_VAULT_SECRET);
+  return {
+    host: conn.host,
+    port: conn.port,
+    database: conn.database,
+    schema: conn.schema,
+    sslMode: conn.sslMode,
+    username: creds.username,
+    password: creds.password
+  };
+}
+api.get("/db/connections", (req, res) => {
+  try {
+    const sessionDir = resolveSessionDir(req.sessionId);
+    const list = readConnectionsFile(sessionDir);
+    res.json({ ok: true, connections: list.map(toPublicConnection) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao listar conex\xF5es." });
+  }
+});
+api.post("/db/connections", async (req, res) => {
+  try {
+    const sessionId = req.sessionId;
+    const sessionDir = resolveSessionDir(sessionId);
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 120) : "";
+    const uri = typeof req.body?.uri === "string" ? req.body.uri.trim() : "";
+    const schema = typeof req.body?.schema === "string" && req.body.schema.trim() ? req.body.schema.trim().replace(/[^a-zA-Z0-9_]/g, "").slice(0, 64) || "public" : "public";
+    const testOnSave = req.body?.testOnSave !== false;
+    let engine = req.body?.engine === "supabase" ? "supabase" : "postgresql";
+    let host = "";
+    let port = 5432;
+    let database = "";
+    let username = "";
+    let password = "";
+    let sslMode = "require";
+    if (uri) {
+      const parsed = parseConnectionUri(uri);
+      host = parsed.host;
+      port = parsed.port;
+      database = parsed.database;
+      username = parsed.username;
+      password = parsed.password;
+      sslMode = parsed.sslMode;
+      engine = req.body?.engine === "supabase" || req.body?.engine === "postgresql" ? req.body.engine : parsed.engine;
+    } else {
+      host = typeof req.body?.host === "string" ? req.body.host.trim().slice(0, 255) : "";
+      port = Number(req.body?.port || 5432);
+      database = typeof req.body?.database === "string" ? req.body.database.trim().slice(0, 128) : "";
+      username = typeof req.body?.username === "string" ? req.body.username.trim().slice(0, 128) : "";
+      password = typeof req.body?.password === "string" ? req.body.password : "";
+      const rawSsl = String(req.body?.sslMode || "require").toLowerCase();
+      sslMode = ["require", "verify-ca", "verify-full", "prefer", "disable"].includes(rawSsl) ? rawSsl : "require";
+    }
+    if (!name || !host || !database || !username) {
+      res.status(400).json({ ok: false, error: "Preencha nome, host, banco de dados e usu\xE1rio (ou informe uma URI v\xE1lida)." });
+      return;
+    }
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      res.status(400).json({ ok: false, error: "Porta inv\xE1lida. Informe um valor entre 1 e 65535." });
+      return;
+    }
+    const permissions = sanitizeDbPermissions(req.body?.permissions);
+    const allowedTables = Array.isArray(req.body?.allowedTables) ? req.body.allowedTables.filter((t) => typeof t === "string" && t.trim().length > 0).slice(0, 200) : [];
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const record = {
+      id: `dbc_${crypto3.randomBytes(8).toString("hex")}`,
+      sessionId,
+      name,
+      engine,
+      host,
+      port,
+      database,
+      schema,
+      sslMode,
+      encryptedCredentials: encryptCredentials({ username, password }, DB_VAULT_SECRET),
+      status: "pending",
+      allowedTables,
+      permissions,
+      createdAt: now,
+      updatedAt: now
+    };
+    if (testOnSave) {
+      try {
+        const testRes = await runDbEngine({
+          action: "test_connection",
+          sourceMode: "external",
+          timeoutSec: permissions.timeoutSec,
+          connection: { host, port, database, schema, sslMode, username, password }
+        });
+        record.status = "connected";
+        record.serverVersion = String(testRes.version || "");
+        record.tableCount = Number(testRes.tableCount || 0);
+        record.lastChecked = (/* @__PURE__ */ new Date()).toISOString();
+        record.lastError = void 0;
+      } catch (err) {
+        record.status = "error";
+        record.lastChecked = (/* @__PURE__ */ new Date()).toISOString();
+        record.lastError = err instanceof Error ? err.message : "Falha ao conectar.";
+      }
+    }
+    const existing = readConnectionsFile(sessionDir);
+    writeConnectionsFile(sessionDir, [record, ...existing]);
+    res.status(201).json({ ok: true, connection: toPublicConnection(record) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao cadastrar conex\xE3o." });
+  }
+});
+api.post("/db/connections/:id/test", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId);
+    const list = readConnectionsFile(sessionDir);
+    const idx = list.findIndex((c) => c.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: "Conex\xE3o n\xE3o encontrada." });
+      return;
+    }
+    const conn = list[idx];
+    try {
+      const testRes = await runDbEngine({
+        action: "test_connection",
+        sourceMode: "external",
+        timeoutSec: conn.permissions.timeoutSec,
+        connection: buildConnectionPayload(conn)
+      });
+      conn.status = "connected";
+      conn.serverVersion = String(testRes.version || "");
+      conn.tableCount = Number(testRes.tableCount || 0);
+      conn.lastChecked = (/* @__PURE__ */ new Date()).toISOString();
+      conn.lastError = void 0;
+      conn.updatedAt = conn.lastChecked;
+      writeConnectionsFile(sessionDir, list);
+      res.json({
+        ok: true,
+        connection: toPublicConnection(conn),
+        latencyMs: testRes.latencyMs,
+        tableCount: testRes.tableCount,
+        version: testRes.version
+      });
+    } catch (err) {
+      conn.status = "error";
+      conn.lastChecked = (/* @__PURE__ */ new Date()).toISOString();
+      conn.lastError = err instanceof Error ? err.message : "Falha no teste de conex\xE3o.";
+      conn.updatedAt = conn.lastChecked;
+      writeConnectionsFile(sessionDir, list);
+      res.status(400).json({ ok: false, error: conn.lastError, connection: toPublicConnection(conn) });
+    }
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro interno." });
+  }
+});
+api.patch("/db/connections/:id/permissions", (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId);
+    const list = readConnectionsFile(sessionDir);
+    const conn = list.find((c) => c.id === req.params.id);
+    if (!conn) {
+      res.status(404).json({ ok: false, error: "Conex\xE3o n\xE3o encontrada." });
+      return;
+    }
+    if (Array.isArray(req.body?.allowedTables)) {
+      conn.allowedTables = req.body.allowedTables.filter((t) => typeof t === "string" && t.trim().length > 0).slice(0, 200);
+    }
+    if (req.body?.permissions) {
+      conn.permissions = sanitizeDbPermissions(req.body.permissions);
+    }
+    conn.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    writeConnectionsFile(sessionDir, list);
+    res.json({ ok: true, connection: toPublicConnection(conn) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao atualizar permiss\xF5es." });
+  }
+});
+api.delete("/db/connections/:id", (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId);
+    const list = readConnectionsFile(sessionDir);
+    writeConnectionsFile(
+      sessionDir,
+      list.filter((c) => c.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao remover conex\xE3o." });
+  }
+});
+api.get("/db/schema", async (req, res) => {
+  try {
+    const sessionId = req.sessionId;
+    const sourceType = req.query.sourceType === "external" ? "external" : "dataset";
+    const sourceId = typeof req.query.sourceId === "string" ? req.query.sourceId.trim() : "";
+    const filterToAllowed = req.query.onlyAuthorized === "true";
+    if (sourceType === "external") {
+      if (!SAFE_ID_RE.test(sourceId)) {
+        res.status(400).json({ ok: false, error: "Identificador de conex\xE3o inv\xE1lido." });
+        return;
+      }
+      const sessionDir = resolveSessionDir(sessionId);
+      const list = readConnectionsFile(sessionDir);
+      const conn = list.find((c) => c.id === sourceId);
+      if (!conn) {
+        res.status(404).json({ ok: false, error: "Conex\xE3o n\xE3o encontrada." });
+        return;
+      }
+      const out2 = await runDbEngine({
+        action: "inspect_schema",
+        sourceMode: "external",
+        timeoutSec: conn.permissions.timeoutSec,
+        connection: buildConnectionPayload(conn),
+        allowedTables: conn.allowedTables,
+        filterToAllowed
+      });
+      conn.tableCount = Number(out2.schemaInfo?.tableCount || 0);
+      conn.status = "connected";
+      conn.lastChecked = (/* @__PURE__ */ new Date()).toISOString();
+      conn.lastError = void 0;
+      writeConnectionsFile(sessionDir, list);
+      res.json({ ok: true, schemaInfo: out2.schemaInfo, connection: toPublicConnection(conn) });
+      return;
+    }
+    const { csvMap } = buildSessionDatasetCsvMap(sessionId, sourceId && SAFE_ID_RE.test(sourceId) ? sourceId : void 0);
+    if (Object.keys(csvMap).length === 0) {
+      res.json({
+        ok: true,
+        schemaInfo: { dialect: "sqlite", schema: "main", tableCount: 0, tables: [], relationships: [] }
+      });
+      return;
+    }
+    const out = await runDbEngine({
+      action: "inspect_schema",
+      sourceMode: "dataset",
+      datasetCsvMap: csvMap
+    });
+    res.json({ ok: true, schemaInfo: out.schemaInfo });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao inspecionar schema." });
+  }
+});
+api.post("/db/sql/validate", async (req, res) => {
+  try {
+    const sessionId = req.sessionId;
+    const sql = typeof req.body?.sql === "string" ? req.body.sql : "";
+    const sourceType = req.body?.sourceType === "external" ? "external" : "dataset";
+    const sourceId = typeof req.body?.sourceId === "string" ? req.body.sourceId.trim() : "";
+    let allowOnlySelect = true;
+    let allowedTables;
+    if (sourceType === "external" && SAFE_ID_RE.test(sourceId)) {
+      const conn = readConnectionsFile(resolveSessionDir(sessionId)).find((c) => c.id === sourceId);
+      if (conn) {
+        allowOnlySelect = conn.permissions.allowOnlySelect;
+        allowedTables = conn.allowedTables;
+      }
+    }
+    const out = await runDbEngine({
+      action: "validate",
+      sql,
+      allowOnlySelect,
+      allowedTables
+    });
+    res.json({ ok: true, validation: out.validation });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Falha na valida\xE7\xE3o SQL." });
+  }
+});
+api.post("/db/sql/execute", async (req, res) => {
+  const sessionId = req.sessionId;
+  const sessionDir = resolveSessionDir(sessionId);
+  const sql = typeof req.body?.sql === "string" ? req.body.sql.trim() : "";
+  const sourceType = req.body?.sourceType === "external" ? "external" : "dataset";
+  const sourceId = typeof req.body?.sourceId === "string" ? req.body.sourceId.trim() : "";
+  const params = req.body?.params && typeof req.body.params === "object" ? req.body.params : {};
+  const requestedLimit = Number(req.body?.maxRows || 100);
+  if (!sql) {
+    res.status(400).json({ ok: false, error: "Digite uma consulta SQL para executar." });
+    return;
+  }
+  let sourceName = "Bases da sess\xE3o";
+  let dialect = "sqlite";
+  let allowOnlySelect = true;
+  let maxRows = Math.max(1, Math.min(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 100, 500));
+  let timeoutSec = 8;
+  let allowedTables;
+  let payload;
+  try {
+    if (sourceType === "external") {
+      if (!SAFE_ID_RE.test(sourceId)) {
+        res.status(400).json({ ok: false, error: "Selecione uma conex\xE3o v\xE1lida." });
+        return;
+      }
+      const conn = readConnectionsFile(sessionDir).find((c) => c.id === sourceId);
+      if (!conn) {
+        res.status(404).json({ ok: false, error: "Conex\xE3o de banco n\xE3o encontrada." });
+        return;
+      }
+      sourceName = conn.name;
+      dialect = "postgresql";
+      allowOnlySelect = conn.permissions.allowOnlySelect;
+      maxRows = Math.min(maxRows, conn.permissions.maxRows);
+      timeoutSec = conn.permissions.timeoutSec;
+      allowedTables = conn.allowedTables;
+      payload = {
+        action: "execute",
+        sourceMode: "external",
+        connection: buildConnectionPayload(conn),
+        sql,
+        params,
+        allowOnlySelect,
+        allowedTables,
+        maxRows,
+        timeoutSec
+      };
+    } else {
+      const { csvMap } = buildSessionDatasetCsvMap(sessionId, sourceId && SAFE_ID_RE.test(sourceId) ? sourceId : void 0);
+      if (Object.keys(csvMap).length === 0) {
+        res.status(400).json({ ok: false, error: "Nenhuma base importada na sess\xE3o. Importe um CSV/XLSX/XLS ou conecte um banco PostgreSQL/Supabase." });
+        return;
+      }
+      sourceName = Object.keys(csvMap).length === 1 ? Object.keys(csvMap)[0] : "Bases da sess\xE3o";
+      payload = {
+        action: "execute",
+        sourceMode: "dataset",
+        datasetCsvMap: csvMap,
+        sql,
+        params,
+        allowOnlySelect: true,
+        maxRows,
+        timeoutSec
+      };
+    }
+    const out = await runDbEngine(payload);
+    const entry = {
+      id: `sql_${crypto3.randomBytes(6).toString("hex")}`,
+      title: sql.replace(/\s+/g, " ").slice(0, 56),
+      sourceType,
+      sourceId: sourceId || "session",
+      sourceName,
+      dialect: String(out.dialect || dialect),
+      query: String(out.sql || sql),
+      columns: out.columns || [],
+      rows: out.rows || [],
+      rowCount: Number(out.rowCount || 0),
+      truncated: Boolean(out.truncated),
+      executionMs: Number(out.executionMs || 0),
+      executedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      status: "success",
+      paramsUsed: out.boundParamsUsed || []
+    };
+    const history = readSqlHistoryFile(sessionDir);
+    writeSqlHistoryFile(sessionDir, [entry, ...history]);
+    res.json({ ok: true, result: entry, warnings: out.warnings || [] });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Erro ao executar consulta SQL.";
+    const failedEntry = {
+      id: `sql_${crypto3.randomBytes(6).toString("hex")}`,
+      title: sql.replace(/\s+/g, " ").slice(0, 56),
+      sourceType,
+      sourceId: sourceId || "session",
+      sourceName,
+      dialect,
+      query: sql,
+      columns: [],
+      rows: [],
+      rowCount: 0,
+      executionMs: 0,
+      executedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      status: "error",
+      errorMessage: errMsg
+    };
+    const history = readSqlHistoryFile(sessionDir);
+    writeSqlHistoryFile(sessionDir, [failedEntry, ...history]);
+    res.status(400).json({
+      ok: false,
+      error: errMsg,
+      validation: err.validation,
+      result: failedEntry
+    });
+  }
+});
+api.post("/db/sql/generate", async (req, res) => {
+  const sessionId = req.sessionId;
+  const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
+  const sourceType = req.body?.sourceType === "external" ? "external" : "dataset";
+  const sourceId = typeof req.body?.sourceId === "string" ? req.body.sourceId.trim() : "";
+  if (!question) {
+    res.status(400).json({ ok: false, error: "Descreva em portugu\xEAs a consulta SQL desejada." });
+    return;
+  }
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+  chatActiveRequests.add(sessionId);
+  try {
+    let schemaInfo;
+    let dialect = "sqlite";
+    let maxRows = 100;
+    if (sourceType === "external") {
+      if (!SAFE_ID_RE.test(sourceId)) {
+        res.status(400).json({ ok: false, error: "Selecione uma conex\xE3o v\xE1lida." });
+        return;
+      }
+      const conn = readConnectionsFile(resolveSessionDir(sessionId)).find((c) => c.id === sourceId);
+      if (!conn) {
+        res.status(404).json({ ok: false, error: "Conex\xE3o n\xE3o encontrada." });
+        return;
+      }
+      if (!conn.permissions.allowAiAccess) {
+        res.status(403).json({ ok: false, error: "O acesso da IA est\xE1 desativado nas permiss\xF5es desta conex\xE3o." });
+        return;
+      }
+      dialect = "postgresql";
+      maxRows = conn.permissions.maxRows;
+      const schemaOut = await runDbEngine({
+        action: "inspect_schema",
+        sourceMode: "external",
+        timeoutSec: conn.permissions.timeoutSec,
+        connection: buildConnectionPayload(conn),
+        allowedTables: conn.allowedTables,
+        filterToAllowed: true
+        // Envia SOMENTE tabelas autorizadas para a IA!
+      });
+      schemaInfo = schemaOut.schemaInfo || {};
+    } else {
+      const { csvMap } = buildSessionDatasetCsvMap(sessionId, sourceId && SAFE_ID_RE.test(sourceId) ? sourceId : void 0);
+      if (Object.keys(csvMap).length === 0) {
+        res.status(400).json({ ok: false, error: "Importe uma base de dados ou conecte um banco antes de gerar SQL com IA." });
+        return;
+      }
+      const schemaOut = await runDbEngine({
+        action: "inspect_schema",
+        sourceMode: "dataset",
+        datasetCsvMap: csvMap
+      });
+      schemaInfo = schemaOut.schemaInfo || {};
+    }
+    const generated = await generateSqlWithAi({
+      question,
+      dialect,
+      authorizedSchema: schemaInfo,
+      maxRows
+    });
+    res.json({ ok: true, generated });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+api.post("/db/sql/explain", async (req, res) => {
+  const sessionId = req.sessionId;
+  const sql = typeof req.body?.sql === "string" ? req.body.sql.trim() : "";
+  const sourceType = req.body?.sourceType === "external" ? "external" : "dataset";
+  const sourceId = typeof req.body?.sourceId === "string" ? req.body.sourceId.trim() : "";
+  if (!sql) {
+    res.status(400).json({ ok: false, error: "Informe a consulta SQL que deseja explicar." });
+    return;
+  }
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+  chatActiveRequests.add(sessionId);
+  try {
+    const dialect = sourceType === "external" ? "postgresql" : "sqlite";
+    let allowedTables;
+    if (sourceType === "external" && SAFE_ID_RE.test(sourceId)) {
+      const conn = readConnectionsFile(resolveSessionDir(sessionId)).find((c) => c.id === sourceId);
+      if (conn) allowedTables = conn.allowedTables;
+    }
+    const validationRes = await runDbEngine({
+      action: "validate",
+      sql,
+      allowOnlySelect: true,
+      allowedTables
+    });
+    const validation = validationRes.validation;
+    const explanation = await explainSqlWithAi({
+      sql,
+      dialect,
+      validationWarnings: validation?.warnings
+    });
+    res.json({ ok: true, explanation, validation });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+api.get("/db/sql/history", (req, res) => {
+  try {
+    const sessionDir = resolveSessionDir(req.sessionId);
+    const history = readSqlHistoryFile(sessionDir);
+    res.json({ ok: true, history });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao ler hist\xF3rico." });
+  }
+});
+api.delete("/db/sql/history/:id", (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const sessionDir = resolveSessionDir(req.sessionId);
+    const history = readSqlHistoryFile(sessionDir);
+    writeSqlHistoryFile(
+      sessionDir,
+      history.filter((h) => h.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao excluir item." });
+  }
+});
 app.use("/api", api);
 async function startServer() {
   if (!IS_PROD) {
@@ -2157,10 +2998,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path2.resolve(__dirname, "dist");
+    const distDir = path3.resolve(__dirname, "dist");
     app.use(express.static(distDir));
     app.get("*", (_req, res) => {
-      res.sendFile(path2.join(distDir, "index.html"));
+      res.sendFile(path3.join(distDir, "index.html"));
     });
   }
   app.listen(PORT, "0.0.0.0", () => {
