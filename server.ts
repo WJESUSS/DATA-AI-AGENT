@@ -148,14 +148,14 @@ function appendSetCookie(res: Response, cookie: string): void {
 function setCsrfCookie(res: Response, sid: string): void {
   appendSetCookie(
     res,
-    `${CSRF_COOKIE}=${csrfTokenFor(sid)}; Path=/; Secure; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
+    `${CSRF_COOKIE}=${csrfTokenFor(sid)}; Path=/;${IS_PROD ? ' Secure;' : ''} SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
   );
 }
 
 function setSessionCookie(res: Response, sid: string): void {
   appendSetCookie(
     res,
-    `${SESSION_COOKIE}=${signSessionId(sid)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
+    `${SESSION_COOKIE}=${signSessionId(sid)}; Path=/; HttpOnly;${IS_PROD ? ' Secure;' : ''} SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
   );
   setCsrfCookie(res, sid);
 }

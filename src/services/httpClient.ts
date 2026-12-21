@@ -1,6 +1,8 @@
 const CSRF_COOKIE = 'data_ai_csrf';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+let memoryToken: string | null = null;
+
 function readCookie(name: string): string | null {
   const prefix = `${name}=`;
   for (const part of document.cookie.split(';')) {
@@ -8,6 +10,10 @@ function readCookie(name: string): string | null {
     if (trimmed.startsWith(prefix)) return decodeURIComponent(trimmed.slice(prefix.length));
   }
   return null;
+}
+
+function currentToken(): string | null {
+  return memoryToken ?? readCookie(CSRF_COOKIE);
 }
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -30,9 +36,9 @@ let installed = false;
 let sessionBootstrap: Promise<void> | null = null;
 
 /**
- * Adiciona o token CSRF (cookie de duplo envio) em todas as requisições /api.
- * Um bootstrap em /api/session garante cookies válidos, inclusive após o
- * servidor reiniciar com outro segredo (cookie antigo deixa de valer).
+ * Injeta o token CSRF em todas as requisições /api.
+ * O token é lido da resposta de /api/session e mantido em memória (o cookie é
+ * apenas fallback), funcionando mesmo quando o cookie é bloqueado pelo browser.
  */
 export function installCsrfFetchInterceptor(): void {
   if (installed) return;
@@ -40,10 +46,17 @@ export function installCsrfFetchInterceptor(): void {
   const originalFetch = globalThis.fetch.bind(globalThis);
 
   const ensureSession = (force = false): Promise<void> => {
-    if (!force && readCookie(CSRF_COOKIE)) return Promise.resolve();
+    if (!force && currentToken()) return Promise.resolve();
     if (!sessionBootstrap) {
-      sessionBootstrap = originalFetch('/api/session', { credentials: 'include' })
-        .then(() => undefined)
+      sessionBootstrap = originalFetch('/api/session', {
+        credentials: 'include',
+        cache: 'no-store',
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json().catch(() => null)) as { csrfToken?: string } | null;
+          if (data && typeof data.csrfToken === 'string') memoryToken = data.csrfToken;
+        })
         .catch(() => undefined)
         .finally(() => {
           sessionBootstrap = null;
@@ -53,7 +66,7 @@ export function installCsrfFetchInterceptor(): void {
   };
 
   const withCsrfHeader = (input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined => {
-    const token = readCookie(CSRF_COOKIE);
+    const token = currentToken();
     if (!token) return init;
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined)
@@ -76,6 +89,7 @@ export function installCsrfFetchInterceptor(): void {
         .json()
         .catch(() => null)) as { error?: string } | null;
       if (payload?.error && /csrf/i.test(payload.error)) {
+        memoryToken = null;
         await ensureSession(true);
         response = await originalFetch(input, withCsrfHeader(input, init));
       }
