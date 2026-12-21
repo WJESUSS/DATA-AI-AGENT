@@ -135,6 +135,51 @@ _BLOCKED_AUDIT_PREFIXES = (
 )
 
 
+def _trusted_read_prefixes() -> tuple:
+    """Diretórios de bibliotecas/SO cuja leitura é necessária para imports e operações normais."""
+    candidates = {
+        sys.prefix,
+        sys.base_prefix,
+        "/usr/share/zoneinfo",
+        "/etc/localtime",
+        os.path.dirname(os.path.abspath(__file__)),
+    }
+    candidates.update(entry for entry in sys.path if entry)
+    resolved = set()
+    for candidate in candidates:
+        try:
+            resolved.add(os.path.realpath(candidate))
+        except Exception:
+            continue
+    return tuple(sorted(resolved))
+
+
+_TRUSTED_READ_PREFIXES = _trusted_read_prefixes()
+
+
+def _is_read_only_trusted_open(args: tuple) -> bool:
+    """Permite apenas leitura de arquivos de bibliotecas/SO (imports lazy, pyc, tzdata).
+
+    Escrita continua bloqueada em qualquer caminho e leitura de dados da aplicação
+    (sessões, .env, etc.) permanece negada.
+    """
+    path = args[0] if args else None
+    mode = args[1] if len(args) > 1 else None
+    flags = args[2] if len(args) > 2 else 0
+    if not isinstance(path, (str, bytes)):
+        return False
+    if isinstance(mode, str) and any(ch in mode for ch in "wax+"):
+        return False
+    write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+    if isinstance(flags, int) and flags & write_flags:
+        return False
+    try:
+        real = os.path.realpath(os.fsdecode(path))
+    except Exception:
+        return False
+    return any(real == prefix or real.startswith(prefix + os.sep) for prefix in _TRUSTED_READ_PREFIXES)
+
+
 def _sandbox_audit_hook(event: str, args: tuple) -> None:
     """Rede de segurança em runtime (não removível pelo código do usuário)."""
     if not _AUDIT_ACTIVE["on"]:
@@ -144,6 +189,10 @@ def _sandbox_audit_hook(event: str, args: tuple) -> None:
         if root and root not in ALLOWED_ROOT_MODULES:
             raise PermissionError(f"Importação bloqueada pelo sandbox: {root}.")
         return
+    if event == "open":
+        if _is_read_only_trusted_open(args):
+            return
+        raise PermissionError("Operação bloqueada pelo sandbox: open.")
     if event in _BLOCKED_AUDIT_EVENTS or event.startswith(_BLOCKED_AUDIT_PREFIXES):
         raise PermissionError(f"Operação bloqueada pelo sandbox: {event}.")
 
