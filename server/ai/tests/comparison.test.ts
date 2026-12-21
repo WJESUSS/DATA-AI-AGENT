@@ -49,6 +49,7 @@ test('AIService.comparar identifica divergências numéricas entre provedores', 
     const result = await service.compare({
       prompt: 'Compare o faturamento',
       providers: ['gemini', 'openai'],
+      allowExternalSharing: true,
     });
     assert.equal(result.entries.length, 2);
     assert.deepEqual(

@@ -3725,6 +3725,72 @@ function createAiRouter(service) {
   return router;
 }
 
+// src/utils/sqlErrorFormatter.ts
+function formatFriendlySqlError(rawMessage) {
+  const raw = String(rawMessage ?? "").trim();
+  if (!raw) {
+    return "N\xE3o foi poss\xEDvel executar a consulta SQL.";
+  }
+  const tableMatch = raw.match(/(?:relation|table)\s+"([^"]+)"\s+does not exist/i) || raw.match(/no such table:\s*([a-zA-Z0-9_."'-]+)/i);
+  if (tableMatch || /UndefinedTable/i.test(raw)) {
+    const name = tableMatch?.[1]?.replace(/^["']|["']$/g, "") ?? "";
+    if (name) {
+      const schemaTip = name.includes(".") ? "" : ` (ou informe o schema, como public.${name})`;
+      return `A tabela "${name}" n\xE3o foi encontrada neste banco de dados. Verifique se o nome est\xE1 correto${schemaTip} e consulte o painel de esquema ao lado.`;
+    }
+    return "A tabela informada n\xE3o foi encontrada neste banco de dados. Verifique o nome e consulte o painel de esquema ao lado.";
+  }
+  const colMatch = raw.match(/column\s+(?:[a-zA-Z0-9_]+\.)?"?([^"\s]+)"?\s+does not exist/i) || raw.match(/no such column:\s*([a-zA-Z0-9_."'-]+)/i);
+  if (colMatch || /UndefinedColumn/i.test(raw)) {
+    const col = colMatch?.[1]?.replace(/^["']|["']$/g, "") ?? "";
+    if (col) {
+      return `A coluna "${col}" n\xE3o existe na tabela consultada. Confira os nomes das colunas dispon\xEDveis no painel de esquema.`;
+    }
+    return "Uma das colunas informadas n\xE3o existe na tabela consultada. Confira o esquema dispon\xEDvel.";
+  }
+  const ambMatch = raw.match(/column reference\s+"([^"]+)"\s+is ambiguous/i) || raw.match(/ambiguous column name:\s*([a-zA-Z0-9_."]+)/i);
+  if (ambMatch || /AmbiguousColumn/i.test(raw)) {
+    const col = ambMatch?.[1]?.replace(/^["']|["']$/g, "") ?? "";
+    return `A coluna ${col ? `"${col}" ` : ""}existe em mais de uma tabela. Use o nome ou alias da tabela (ex.: tabela.coluna).`;
+  }
+  const synMatch = raw.match(/syntax error at or near\s+"([^"]+)"/i);
+  if (synMatch || /SyntaxError/i.test(raw) || /\bsyntax error\b/i.test(raw)) {
+    if (synMatch?.[1]) {
+      return `Erro de sintaxe SQL pr\xF3ximo a "${synMatch[1]}". Revise v\xEDrgulas, aspas, par\xEAnteses e palavras-chave.`;
+    }
+    return "H\xE1 um erro de sintaxe na consulta SQL. Revise v\xEDrgulas, aspas, par\xEAnteses e palavras-chave.";
+  }
+  if (/GroupingError|must appear in the GROUP BY clause/i.test(raw)) {
+    return "As colunas selecionadas fora de fun\xE7\xF5es de agrega\xE7\xE3o (SUM, COUNT, AVG, MAX, MIN) precisam ser inclu\xEDdas na cl\xE1usula GROUP BY.";
+  }
+  if (/InsufficientPrivilege|permission denied/i.test(raw)) {
+    return "Permiss\xE3o insuficiente para acessar esta tabela ou executar esta opera\xE7\xE3o no banco de dados.";
+  }
+  if (/QueryCanceled|statement timeout|canceling statement/i.test(raw)) {
+    return "A consulta excedeu o tempo limite permitido. Tente adicionar filtros (WHERE) ou reduzir o LIMIT.";
+  }
+  if (/DivisionByZero|division by zero/i.test(raw)) {
+    return "A consulta tentou realizar uma divis\xE3o por zero. Use NULLIF(divisor, 0) para proteger o c\xE1lculo.";
+  }
+  if (/InvalidTextRepresentation|invalid input syntax for type/i.test(raw)) {
+    return "Um valor informado n\xE3o \xE9 compat\xEDvel com o tipo de dado da coluna (por exemplo, texto em um campo num\xE9rico ou data inv\xE1lida).";
+  }
+  if (/UndefinedFunction|function .* does not exist/i.test(raw)) {
+    return "A fun\xE7\xE3o SQL utilizada n\xE3o existe ou foi chamada com tipos de argumento incompat\xEDveis.";
+  }
+  if (/password authentication failed|authentication failed/i.test(raw)) {
+    return "N\xE3o foi poss\xEDvel autenticar no banco de dados. Confira o usu\xE1rio e a senha da conex\xE3o.";
+  }
+  if (/could not connect to server|connection refused|timeout expired|server closed the connection/i.test(raw)) {
+    return "N\xE3o foi poss\xEDvel conectar ao servidor do banco de dados. Verifique o host, a porta e se o servi\xE7o est\xE1 acess\xEDvel.";
+  }
+  if (/database .* does not exist/i.test(raw)) {
+    return "O banco de dados informado n\xE3o foi encontrado no servidor. Verifique o nome da base na configura\xE7\xE3o.";
+  }
+  const cleaned = raw.replace(/(postgres(?:ql)?:\/\/[^:/@\s]+):([^@\s]+)@/gi, "$1:***@").replace(/\[SQL:[\s\S]*?\]/gi, "").replace(/\[parameters:[\s\S]*?\]/gi, "").replace(/\(Background on this error at:\s*https?:\/\/[^)]+\)/gi, "").replace(/^\([a-zA-Z0-9_.]+\)\s*/, "").replace(/\s+/g, " ").trim();
+  return cleaned || "N\xE3o foi poss\xEDvel executar a consulta SQL.";
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path5.dirname(__filename);
@@ -4844,7 +4910,7 @@ function runDbEngine(payload, timeoutMs = 25e3) {
               message = stderr.trim().slice(0, 350) || message;
             }
           }
-          const e = new Error(message);
+          const e = new Error(formatFriendlySqlError(message));
           if (extra.validation) e.validation = extra.validation;
           reject(e);
           return;
@@ -4852,7 +4918,11 @@ function runDbEngine(payload, timeoutMs = 25e3) {
         try {
           const parsed = JSON.parse(stdout);
           if (!parsed.ok) {
-            reject(new Error(parsed.error || "Erro retornado pelo motor SQLAlchemy."));
+            reject(
+              new Error(
+                formatFriendlySqlError(parsed.error || "Erro retornado pelo motor SQLAlchemy.")
+              )
+            );
             return;
           }
           resolve(parsed);

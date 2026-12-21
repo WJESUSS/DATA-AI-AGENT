@@ -89,7 +89,7 @@ export function defaultAISettings(): AISettings {
     agentAssignments,
     routingRules: {},
     allowFallback: true,
-    sharingPolicy: 'allowed',
+    sharingPolicy: 'ask',
     requestTimeoutMs: 60_000,
     comparisonWeights: { content: 0.3, numbers: 0.2, structure: 0.2, length: 0.15, latency: 0.15 },
   };
@@ -192,9 +192,11 @@ export class ProviderSettingsStore {
         : defaults.mode;
 
     const sharingPolicy =
-      persisted.sharingPolicy === 'blocked' || persisted.sharingPolicy === 'ask'
+      persisted.sharingPolicy === 'blocked' ||
+      persisted.sharingPolicy === 'ask' ||
+      persisted.sharingPolicy === 'allowed'
         ? persisted.sharingPolicy
-        : 'allowed';
+        : defaults.sharingPolicy;
 
     return {
       ...defaults,

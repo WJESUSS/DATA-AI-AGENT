@@ -24,38 +24,18 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import URL
 from sqlalchemy.pool import StaticPool
 
+from sql_guard import (
+    extract_bind_params,
+    extract_cte_names,
+    extract_referenced_tables,
+    strip_sql_comments_and_literals,
+    validate_sql_query,
+)
+
 warnings.filterwarnings("ignore")
 
 MAX_ROWS_ABSOLUTE = 500
 MAX_TIMEOUT_SEC = 15
-
-# Comandos proibidos quando allowOnlySelect=True (padrão)
-READONLY_FORBIDDEN_RE = re.compile(
-    r"\b("
-    r"DROP|DELETE|UPDATE|INSERT|ALTER|CREATE|TRUNCATE|REPLACE|"
-    r"ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|LOAD_EXTENSION|"
-    r"GRANT|REVOKE|COPY|CALL|EXECUTE|EXEC|PREPARE|DEALLOCATE|"
-    r"LOCK|UNLOCK|MERGE|UPSERT|COMMENT|ANALYZE|SET\s+ROLE|RESET\s+ROLE|"
-    r"PG_SLEEP|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|LO_IMPORT|LO_EXPORT"
-    r")\b",
-    re.IGNORECASE,
-)
-
-# Comandos de alto risco sempre bloqueados mesmo fora do modo estrito
-ALWAYS_BLOCKED_RE = re.compile(
-    r"\b("
-    r"DROP\s+DATABASE|DROP\s+SCHEMA|ALTER\s+SYSTEM|COPY\s+.*PROGRAM|"
-    r"PG_TERMINATE_BACKEND|PG_READ_FILE|PG_WRITE_FILE|LO_IMPORT|LO_EXPORT|"
-    r"ATTACH|DETACH|LOAD_EXTENSION|GRANT|REVOKE"
-    r")\b",
-    re.IGNORECASE,
-)
-
-PARAM_RE = re.compile(r"(?<![:'\"\\]):([a-zA-Z_][a-zA-Z0-9_]*)")
-TABLE_REF_RE = re.compile(
-    r"\b(?:FROM|JOIN)\s+([`\"']?[a-zA-Z_][a-zA-Z0-9_]*[`\"']?(?:\.[`\"']?[a-zA-Z_][a-zA-Z0-9_]*[`\"']?)?)",
-    re.IGNORECASE,
-)
 
 
 def _strip_driver_noise(message: str, secret: str = "") -> str:
@@ -215,122 +195,8 @@ def clean_value(val: Any) -> Any:
     return str(val)
 
 
-def strip_sql_comments_and_literals(sql: str) -> Tuple[str, str]:
-    """Retorna (sql_sem_comentarios, sql_sem_comentarios_e_sem_strings) para inspeção segura."""
-    no_block = re.sub(r"/\*[\s\S]*?\*/", " ", sql)
-    no_line = re.sub(r"--[^\n]*", " ", no_block)
-    no_strings = re.sub(r"'(?:''|[^'])*'", "''", no_line)
-    return no_line.strip(), no_strings.strip()
-
-
-def extract_bind_params(sql_no_strings: str) -> List[str]:
-    seen: Set[str] = set()
-    ordered: List[str] = []
-    # Remove casts PostgreSQL "::type" antes de buscar ":param"
-    cleaned = re.sub(r"::[a-zA-Z_][a-zA-Z0-9_]*", " ", sql_no_strings)
-    for match in PARAM_RE.finditer(cleaned):
-        name = match.group(1)
-        if name not in seen:
-            seen.add(name)
-            ordered.append(name)
-    return ordered
-
-
-def extract_cte_names(sql_no_strings: str) -> Set[str]:
-    ctes: Set[str] = set()
-    for m in re.finditer(r"(?:\bWITH\s+|,\s*)([a-zA-Z_][a-zA-Z0-9_]*)\s+AS\s*\(", sql_no_strings, re.IGNORECASE):
-        ctes.add(m.group(1).lower())
-    return ctes
-
-
-def extract_referenced_tables(sql_no_strings: str) -> List[str]:
-    ctes = extract_cte_names(sql_no_strings)
-    tables: List[str] = []
-    seen: Set[str] = set()
-    for m in TABLE_REF_RE.finditer(sql_no_strings):
-        raw = m.group(1)
-        unquoted = raw.replace('"', "").replace("'", "").replace("`", "")
-        short = unquoted.split(".")[-1].lower()
-        full = unquoted.lower()
-        if short in ctes or full in ("select", "unnest", "generate_series", "lateral"):
-            continue
-        if full not in seen:
-            seen.add(full)
-            tables.append(unquoted)
-    return tables
-
-
-def validate_sql_query(
-    raw_sql: str,
-    allow_only_select: bool = True,
-    allowed_tables: Optional[List[str]] = None,
-) -> Dict[str, Any]:
-    if not isinstance(raw_sql, str) or not raw_sql.strip():
-        return {"valid": False, "errors": ["A consulta SQL está vazia."], "warnings": [], "params": [], "tables": []}
-
-    no_comments, no_strings = strip_sql_comments_and_literals(raw_sql)
-    errors: List[str] = []
-    warnings: List[str] = []
-
-    if not no_comments:
-        return {"valid": False, "errors": ["A consulta contém apenas comentários."], "warnings": [], "params": [], "tables": []}
-
-    without_trailing = no_comments.rstrip().rstrip(";").strip()
-    no_strings_clean = no_strings.rstrip().rstrip(";").strip()
-
-    if ";" in no_strings_clean:
-        errors.append("Apenas uma única instrução SQL por execução é permitida (múltiplos statements bloqueados).")
-
-    if ALWAYS_BLOCKED_RE.search(no_strings_clean):
-        errors.append("Operação de alto risco bloqueada pela política de segurança.")
-
-    if allow_only_select:
-        if not re.match(r"^(SELECT|WITH|EXPLAIN)\b", no_strings_clean, re.IGNORECASE):
-            errors.append("Somente consultas de leitura iniciadas por SELECT ou WITH são permitidas.")
-        forbidden_match = READONLY_FORBIDDEN_RE.search(no_strings_clean)
-        if forbidden_match:
-            kw = forbidden_match.group(1).upper()
-            errors.append(f"Comando '{kw}' bloqueado: esta conexão permite apenas consultas SELECT de leitura.")
-        if re.match(r"^EXPLAIN\b", no_strings_clean, re.IGNORECASE):
-            if re.search(r"\b(DELETE|UPDATE|INSERT|DROP|ALTER|TRUNCATE|CREATE)\b", no_strings_clean, re.IGNORECASE):
-                errors.append("EXPLAIN com comandos de alteração não é permitido.")
-    else:
-        if not re.match(r"^(SELECT|WITH|EXPLAIN)\b", no_strings_clean, re.IGNORECASE):
-            warnings.append("Instrução fora do padrão SELECT; verifique permissões de usuário.")
-
-    params = extract_bind_params(no_strings_clean)
-    tables = extract_referenced_tables(no_strings_clean)
-
-    # Checagem de tabelas autorizadas (RBAC / allowlist)
-    if allowed_tables is not None and len(allowed_tables) > 0:
-        allowed_lower = {t.strip().lower() for t in allowed_tables if t and t.strip()}
-        allowed_short = {t.split(".")[-1] for t in allowed_lower}
-        unauthorized = []
-        for tbl in tables:
-            t_low = tbl.lower()
-            t_short = t_low.split(".")[-1]
-            if t_low not in allowed_lower and t_short not in allowed_short:
-                unauthorized.append(tbl)
-        if unauthorized:
-            errors.append(
-                f"Acesso negado à(s) tabela(s) não autorizada(s): {', '.join(unauthorized)}. "
-                "Solicite autorização na página Banco de dados."
-            )
-
-    if re.search(r"\bSELECT\s+\*\b", no_strings_clean, re.IGNORECASE) and not re.search(r"\bLIMIT\b", no_strings_clean, re.IGNORECASE):
-        warnings.append("Consulta usa SELECT * sem LIMIT; o servidor aplicará o limite máximo de linhas automaticamente.")
-
-    if re.search(r"\bOR\s+1\s*=\s*1\b", no_strings_clean, re.IGNORECASE):
-        warnings.append("Padrão suspeito 'OR 1=1' detectado. Prefira filtros com parâmetros (:param).")
-
-    return {
-        "valid": len(errors) == 0,
-        "sql": without_trailing,
-        "errors": errors,
-        "warnings": warnings,
-        "params": params,
-        "tables": tables,
-    }
+# Funções strip_sql_comments_and_literals, extract_bind_params, extract_cte_names,
+# extract_referenced_tables e validate_sql_query são importadas de sql_guard.py.
 
 
 def validate_external_host(host: str) -> None:
@@ -581,10 +447,24 @@ def main() -> None:
             if action == "test_connection":
                 t0 = time.perf_counter()
                 with engine.connect() as conn:
-                    ver_row = conn.execute(text("SELECT version()" if source_mode != "dataset" else "SELECT sqlite_version()")).fetchone()
-                    version_str = str(ver_row[0]) if ver_row else engine.dialect.name
-                insp = inspect(engine)
-                tbls = insp.get_table_names(schema=schema_name if source_mode != "dataset" else None)
+                    if source_mode != "dataset":
+                        trans = conn.begin()
+                        try:
+                            conn.execute(text("SET LOCAL TRANSACTION READ ONLY"))
+                            conn.execute(text(f"SET LOCAL statement_timeout = {timeout_sec * 1000}"))
+                            ver_row = conn.execute(text("SELECT version()")).fetchone()
+                            version_str = str(ver_row[0]) if ver_row else engine.dialect.name
+                            insp = inspect(conn)
+                            tbls = insp.get_table_names(schema=schema_name)
+                            trans.rollback()
+                        except Exception:
+                            trans.rollback()
+                            raise
+                    else:
+                        ver_row = conn.execute(text("SELECT sqlite_version()")).fetchone()
+                        version_str = str(ver_row[0]) if ver_row else engine.dialect.name
+                        insp = inspect(conn)
+                        tbls = insp.get_table_names(schema=None)
                 latency_ms = int((time.perf_counter() - t0) * 1000)
                 print(
                     json.dumps(
@@ -601,12 +481,29 @@ def main() -> None:
                 return
 
             if action == "inspect_schema":
-                schema_info = inspect_database_schema(
-                    engine,
-                    schema_name=schema_name,
-                    allowed_tables=payload.get("allowedTables"),
-                    filter_to_allowed=bool(payload.get("filterToAllowed", False)),
-                )
+                if source_mode != "dataset":
+                    with engine.connect() as conn:
+                        trans = conn.begin()
+                        try:
+                            conn.execute(text("SET LOCAL TRANSACTION READ ONLY"))
+                            conn.execute(text(f"SET LOCAL statement_timeout = {timeout_sec * 1000}"))
+                            schema_info = inspect_database_schema(
+                                conn,  # type: ignore[arg-type]
+                                schema_name=schema_name,
+                                allowed_tables=payload.get("allowedTables"),
+                                filter_to_allowed=bool(payload.get("filterToAllowed", False)),
+                            )
+                            trans.rollback()
+                        except Exception:
+                            trans.rollback()
+                            raise
+                else:
+                    schema_info = inspect_database_schema(
+                        engine,
+                        schema_name=schema_name,
+                        allowed_tables=payload.get("allowedTables"),
+                        filter_to_allowed=bool(payload.get("filterToAllowed", False)),
+                    )
                 print(json.dumps({"ok": True, "schemaInfo": schema_info}, ensure_ascii=False))
                 return
 

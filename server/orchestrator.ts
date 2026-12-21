@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { generateJsonWithAI } from './ai/service/aiService.ts';
 import { AIProviderId, AITaskCategory, AITaskType } from './ai/schemas/providerConfig.ts';
+import { getSanitizedPythonEnv } from './pythonEnv.ts';
 
 export const ORCHESTRATOR_MODEL = 'multi-ia';
 const MAX_SQL_ATTEMPTS = 2;
@@ -188,7 +189,7 @@ function runPythonJson(
     const child = execFile(
       'python3',
       [scriptPath, ...cliArgs],
-      { timeout: timeoutMs, maxBuffer: 15 * 1024 * 1024 },
+      { timeout: timeoutMs, maxBuffer: 15 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
           let message = 'Falha ao executar processo Python.';

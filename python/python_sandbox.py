@@ -9,7 +9,6 @@ Segurança em camadas:
 - Saída estruturada em JSON com stdout, tabelas, métricas, gráficos, tempo real e erros sanitizados.
 """
 
-import ast
 import builtins
 import collections
 import contextlib
@@ -38,86 +37,14 @@ import pandas as pd
 import scipy
 from scipy import stats
 
+from sandbox_guard import (
+    FORBIDDEN_ATTR_NAMES,
+    FORBIDDEN_IMPORT_NAMES,
+    audit_code_ast,
+    is_module_allowed,
+)
+
 warnings.filterwarnings("ignore")
-
-ALLOWED_ROOT_MODULES = {
-    "pandas",
-    "numpy",
-    "scipy",
-    "statistics",
-    "math",
-    "datetime",
-    "collections",
-    "itertools",
-    "functools",
-    "decimal",
-    "re",
-    "json",
-}
-
-FORBIDDEN_CALL_NAMES = {
-    "eval",
-    "exec",
-    "compile",
-    "open",
-    "input",
-    "__import__",
-    "getattr",
-    "setattr",
-    "delattr",
-    "globals",
-    "locals",
-    "vars",
-    "dir",
-    "breakpoint",
-    "help",
-    "memoryview",
-    "exit",
-    "quit",
-}
-
-FORBIDDEN_ATTR_NAMES = {
-    "read_csv",
-    "read_excel",
-    "read_sql",
-    "read_sql_query",
-    "read_sql_table",
-    "read_json",
-    "read_parquet",
-    "read_pickle",
-    "read_feather",
-    "read_hdf",
-    "read_fwf",
-    "read_table",
-    "to_csv",
-    "to_excel",
-    "to_sql",
-    "to_parquet",
-    "to_pickle",
-    "to_feather",
-    "to_hdf",
-    "load",
-    "save",
-    "savez",
-    "fromfile",
-    "tofile",
-    "loadtxt",
-    "savetxt",
-    "genfromtxt",
-    "memmap",
-    "system",
-    "popen",
-    "spawnl",
-    "execv",
-    "remove",
-    "unlink",
-    "rmdir",
-    "mkdir",
-    "makedirs",
-    "open",
-    "eval",
-    "query",  # evita pd.eval / df.query code injection via string
-}
 
 MAX_STDOUT_CHARS = 64_000
 MAX_TABLE_ROWS = 100
@@ -155,53 +82,23 @@ def clean_val(v: Any) -> Any:
     return str(v)
 
 
-def audit_code_ast(code: str) -> List[str]:
-    errors: List[str] = []
-    if len(code) > 25_000:
-        return ["O código excede o limite máximo de 25.000 caracteres."]
-    try:
-        tree = ast.parse(code, filename="<sandbox>", mode="exec")
-    except SyntaxError as exc:
-        return [f"Erro de sintaxe na linha {exc.lineno}: {exc.msg}"]
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if root not in ALLOWED_ROOT_MODULES:
-                    errors.append(
-                        f"Importação bloqueada: '{alias.name}'. Bibliotecas permitidas: pandas, numpy, scipy, statistics, math, datetime, collections, itertools, functools, decimal, re, json."
-                    )
-        elif isinstance(node, ast.ImportFrom):
-            mod = node.module or ""
-            root = mod.split(".")[0]
-            if node.level > 0 or root not in ALLOWED_ROOT_MODULES:
-                errors.append(f"Importação bloqueada: 'from {mod} import ...'.")
-        elif isinstance(node, ast.Attribute):
-            if node.attr.startswith("__") or node.attr.startswith("_"):
-                errors.append(f"Acesso ao atributo interno '{node.attr}' bloqueado no sandbox.")
-            elif node.attr in FORBIDDEN_ATTR_NAMES:
-                errors.append(f"Operação '{node.attr}' bloqueada por segurança (sandbox sem acesso a disco/shell).")
-        elif isinstance(node, ast.Name):
-            if node.id.startswith("__") and node.id.endswith("__"):
-                errors.append(f"Identificador reservado '{node.id}' bloqueado no sandbox.")
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALL_NAMES:
-                errors.append(f"Função '{node.func.id}()' bloqueada no sandbox.")
-
-    return sorted(set(errors))
-
-
 def _blocked_network(*_args: Any, **_kwargs: Any) -> Any:
     raise PermissionError("Acesso à rede bloqueado no sandbox Python.")
 
 
 def _safe_import(name: str, globals_: Any = None, locals_: Any = None, fromlist: Any = (), level: int = 0) -> Any:
-    if level != 0:
-        raise ImportError("Importações relativas não são permitidas no sandbox.")
-    root = name.split(".")[0]
-    if root not in ALLOWED_ROOT_MODULES:
+    if not is_module_allowed(name, level):
         raise ImportError(f"Módulo '{name}' não autorizado no sandbox.")
+    if fromlist:
+        for item in fromlist:
+            s_item = str(item)
+            if (
+                s_item == "*"
+                or s_item in FORBIDDEN_IMPORT_NAMES
+                or s_item in FORBIDDEN_ATTR_NAMES
+                or not is_module_allowed(f"{name}.{s_item}", level)
+            ):
+                raise ImportError(f"Submódulo/símbolo '{name}.{s_item}' bloqueado no sandbox.")
     return builtins.__import__(name, globals_, locals_, fromlist, level)
 
 
@@ -220,6 +117,15 @@ def _build_safe_builtins() -> Dict[str, Any]:
     return safe
 
 
+def _current_vm_size_bytes() -> int:
+    try:
+        with open("/proc/self/statm", "r", encoding="utf-8") as fh:
+            pages = int(fh.read().split()[0])
+        return pages * os.sysconf("SC_PAGE_SIZE")
+    except Exception:
+        return 0
+
+
 def _apply_resource_limits(timeout_sec: int) -> None:
     try:
         usage = resource.getrusage(resource.RUSAGE_SELF)
@@ -230,15 +136,27 @@ def _apply_resource_limits(timeout_sec: int) -> None:
     except Exception:
         pass
     try:
-        # Bloqueia escrita de arquivos em disco dentro do sandbox
+        # Bloqueia escrita de arquivos e core dumps em disco dentro do sandbox
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
     except Exception:
         pass
     try:
-        max_bytes = MAX_DATA_MB * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_DATA, (max_bytes, max_bytes))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     except Exception:
         pass
+    try:
+        # RLIMIT_AS cobre também alocações mmap (NumPy/Pandas) no Linux.
+        # Soma ao espaço virtual atual para não interromper bibliotecas já carregadas.
+        extra_bytes = MAX_DATA_MB * 1024 * 1024
+        base_vm = _current_vm_size_bytes()
+        limit_as = base_vm + extra_bytes if base_vm > 0 else extra_bytes * 2
+        resource.setrlimit(resource.RLIMIT_AS, (limit_as, limit_as))
+    except Exception:
+        try:
+            max_bytes = MAX_DATA_MB * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_DATA, (max_bytes, max_bytes))
+        except Exception:
+            pass
 
 
 def _df_to_table_dict(obj: Any, title: str) -> Dict[str, Any]:

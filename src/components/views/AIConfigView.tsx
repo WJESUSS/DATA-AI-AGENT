@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
+import { useAuth } from '../../context/AuthContext';
 import {
   Button,
   ErrorBanner,
@@ -34,6 +35,7 @@ const labelClass = 'block text-[11px] text-ink-muted mb-1';
 
 export const AIConfigView: React.FC = () => {
   const { pushToast } = usePlatform();
+  const { user, authLoading, signInWithGoogle } = useAuth();
   const [config, setConfig] = useState<AISettings | null>(null);
   const [providers, setProviders] = useState<AIProviderPublicConfig[]>([]);
   const [drafts, setDrafts] = useState<Record<AIProviderId, AIProviderConfig> | null>(null);
@@ -131,6 +133,27 @@ export const AIConfigView: React.FC = () => {
           </Button>
         }
       />
+
+      {!user && (
+        <Panel className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-brand-blue/30">
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-ink">
+              Autenticação de administrador necessária para salvar
+            </p>
+            <p className="text-[11px] text-ink-muted">
+              Você pode consultar as configurações atuais, mas alterações globais de provedores exigem login com uma conta Google autorizada.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={authLoading}
+            onClick={() => void signInWithGoogle()}
+          >
+            Entrar com Google
+          </Button>
+        </Panel>
+      )}
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 

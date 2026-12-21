@@ -1,0 +1,16 @@
+# DATA AI AGENT — Dependências Python dos motores de dados, SQL, BI e relatórios
+# No Dockerfile (node:22-bookworm-slim) os equivalentes Debian são instalados via apt:
+#   python3-pandas, python3-numpy, python3-scipy, python3-openpyxl,
+#   python3-xlrd, python3-sqlalchemy, python3-psycopg2, python3-reportlab
+#
+# Para ambiente local de desenvolvimento (Python 3.11+):
+#   pip install -r requirements.txt
+
+pandas>=1.5,<3.0
+numpy>=1.24,<3.0
+scipy>=1.10,<2.0
+openpyxl>=3.1,<4.0
+xlrd>=2.0,<3.0
+SQLAlchemy>=1.4,<3.0
+psycopg2-binary>=2.9,<3.0
+reportlab>=3.6,<5.0

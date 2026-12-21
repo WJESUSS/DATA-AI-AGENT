@@ -10,9 +10,22 @@ import {
   SqlValidationResult,
 } from '../types/platform';
 
+import { auth } from './firebase';
+
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
 };
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const user = auth.currentUser;
+  if (!user) return { ...BASE_HEADERS };
+  try {
+    const token = await user.getIdToken();
+    return token ? { ...BASE_HEADERS, Authorization: `Bearer ${token}` } : { ...BASE_HEADERS };
+  } catch {
+    return { ...BASE_HEADERS };
+  }
+}
 
 export interface CreateDbConnectionInput {
   name: string;
@@ -50,10 +63,11 @@ export async function listDbConnections(): Promise<PublicDbConnection[]> {
 export async function createDbConnection(
   input: CreateDbConnectionInput
 ): Promise<PublicDbConnection> {
+  const headers = await getAuthHeaders();
   const res = await fetch('/api/db/connections', {
     method: 'POST',
     credentials: 'include',
-    headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
   const data = (await res.json()) as {
@@ -104,10 +118,11 @@ export async function updateDbConnectionPermissions(
     permissions?: Partial<DbConnectionPermissions>;
   }
 ): Promise<PublicDbConnection> {
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/db/connections/${encodeURIComponent(id)}/permissions`, {
     method: 'PATCH',
     credentials: 'include',
-    headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = (await res.json()) as {

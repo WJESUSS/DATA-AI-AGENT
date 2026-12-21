@@ -40,6 +40,9 @@ import { createAiRouter } from './server/ai/api/aiRoutes.ts';
 import { getAIService } from './server/ai/service/aiService.ts';
 import { AIProviderId, isAIProviderId } from './server/ai/schemas/providerConfig.ts';
 import { formatFriendlySqlError } from './src/utils/sqlErrorFormatter.ts';
+import { requireAuthenticatedAdmin } from './server/authGuard.ts';
+import { getSanitizedPythonEnv } from './server/pythonEnv.ts';
+import { createSlidingRateLimiter } from './server/rateLimiter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,8 +50,20 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE = 'data_ai_sid';
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-const DB_VAULT_SECRET = process.env.DB_ENCRYPTION_KEY || SESSION_SECRET;
+const envSessionSecret = process.env.SESSION_SECRET?.trim();
+const envDbEncryptionKey = process.env.DB_ENCRYPTION_KEY?.trim();
+if (IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
+  throw new Error(
+    'Em produção (NODE_ENV=production), defina SESSION_SECRET e DB_ENCRYPTION_KEY persistentes nas variáveis de ambiente.'
+  );
+}
+const SESSION_SECRET = envSessionSecret || crypto.randomBytes(32).toString('hex');
+const DB_VAULT_SECRET = envDbEncryptionKey || SESSION_SECRET;
+if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
+  console.warn(
+    '[segurança] SESSION_SECRET ou DB_ENCRYPTION_KEY ausente em desenvolvimento; usando chave efêmera em memória.'
+  );
+}
 
 const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
 const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
@@ -181,7 +196,7 @@ function runPythonProcessor(
     const child = execFile(
       'python3',
       [PYTHON_SCRIPT, '--action', action],
-      { timeout: 60_000, maxBuffer: 25 * 1024 * 1024 },
+      { timeout: 60_000, maxBuffer: 25 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
           let message = 'Falha ao processar arquivo com Python/Pandas.';
@@ -318,6 +333,10 @@ app.set('trust proxy', 1);
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (IS_PROD) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 app.use(cookieParser());
@@ -338,48 +357,6 @@ const upload = multer({
 });
 
 const SERVER_BOOT_TS = Date.now();
-
-function createSlidingRateLimiter(opts: { windowMs: number; maxRequests: number; message: string }) {
-  const buckets = new Map<string, number[]>();
-  const MAX_KEYS = 5000;
-
-  return (req: SessionRequest, res: express.Response, next: express.NextFunction): void => {
-    const key = `${req.sessionId || 'anon'}:${req.ip || 'unknown'}`;
-    const now = Date.now();
-    const cutoff = now - opts.windowMs;
-    const prev = buckets.get(key) || [];
-    const active = prev.filter((ts) => ts > cutoff);
-
-    if (active.length >= opts.maxRequests) {
-      const oldest = active[0] || now;
-      const retryAfterSec = Math.max(1, Math.ceil((oldest + opts.windowMs - now) / 1000));
-      res.setHeader('Retry-After', String(retryAfterSec));
-      res.status(429).json({
-        ok: false,
-        error: opts.message,
-        retryAfterSec,
-      });
-      return;
-    }
-
-    active.push(now);
-    buckets.set(key, active);
-
-    // Mantém o mapa limitado em memória
-    if (buckets.size > MAX_KEYS) {
-      for (const [k, list] of buckets.entries()) {
-        const fresh = list.filter((ts) => ts > cutoff);
-        if (fresh.length === 0) buckets.delete(k);
-        else buckets.set(k, fresh);
-      }
-      if (buckets.size > MAX_KEYS) {
-        const firstKey = buckets.keys().next().value;
-        if (firstKey) buckets.delete(firstKey);
-      }
-    }
-    next();
-  };
-}
 
 const globalApiLimiter = createSlidingRateLimiter({
   windowMs: 60_000,
@@ -1384,7 +1361,7 @@ function runDbEngine(payload: Record<string, unknown>, timeoutMs = 25_000): Prom
     const child = execFile(
       'python3',
       [DB_ENGINE_SCRIPT],
-      { timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024 },
+      { timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
           let message = 'Falha ao executar operação SQLAlchemy.';
@@ -1437,6 +1414,24 @@ function sanitizeDbPermissions(raw: unknown): DbConnectionPermissions {
     timeoutSec: Math.max(2, Math.min(Number.isFinite(timeoutRaw) ? Math.floor(timeoutRaw) : 8, 15)),
     allowAiAccess: obj.allowAiAccess === false ? false : true,
   };
+}
+
+function requestsPrivilegedDbPermissions(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Record<string, unknown>;
+  return obj.allowOnlySelect === false || obj.role === 'admin';
+}
+
+function requireAdminForPrivilegedDbPermissions(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  if (requestsPrivilegedDbPermissions(req.body?.permissions)) {
+    void requireAuthenticatedAdmin(req, res, next);
+    return;
+  }
+  next();
 }
 
 function safeTableIdentifier(name: string): string {
@@ -1502,7 +1497,7 @@ api.get('/db/connections', (req: SessionRequest, res) => {
   }
 });
 
-api.post('/db/connections', async (req: SessionRequest, res) => {
+api.post('/db/connections', requireAdminForPrivilegedDbPermissions, async (req: SessionRequest, res) => {
   try {
     const sessionId = req.sessionId!;
     const sessionDir = resolveSessionDir(sessionId);
@@ -1653,7 +1648,7 @@ api.post('/db/connections/:id/test', async (req: SessionRequest, res) => {
   }
 });
 
-api.patch('/db/connections/:id/permissions', (req: SessionRequest, res) => {
+api.patch('/db/connections/:id/permissions', requireAdminForPrivilegedDbPermissions, (req: SessionRequest, res) => {
   try {
     if (!SAFE_ID_RE.test(req.params.id)) {
       res.status(400).json({ ok: false, error: 'Identificador inválido.' });
@@ -2114,17 +2109,7 @@ function runPythonSandboxSubprocess(payload: Record<string, unknown>, timeoutMs 
         timeout: timeoutMs,
         maxBuffer: 15 * 1024 * 1024,
         // Ambiente mínimo sem segredos (sem GEMINI_API_KEY, SESSION_SECRET, etc.)
-        env: {
-          PATH: process.env.PATH || '/usr/bin:/bin',
-          PYTHONDONTWRITEBYTECODE: '1',
-          PYTHONNOUSERSITE: '1',
-          OPENBLAS_NUM_THREADS: '1',
-          OMP_NUM_THREADS: '1',
-          MKL_NUM_THREADS: '1',
-          NUMEXPR_NUM_THREADS: '1',
-          LC_ALL: 'C.UTF-8',
-          LANG: 'C.UTF-8',
-        },
+        env: getSanitizedPythonEnv(),
       },
       (err, stdout, stderr) => {
         if (err) {
@@ -2320,7 +2305,7 @@ function runBiEngine(
     const child = execFile(
       'python3',
       [BI_ENGINE_SCRIPT, '--action', action],
-      { timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
+      { timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
           let message = 'Falha ao calcular visualizações com Python/Pandas.';
@@ -2733,7 +2718,7 @@ function runReportExporter(
     const child = execFile(
       'python3',
       [REPORT_EXPORTER_SCRIPT, '--format', format, '--output', outputPath],
-      { timeout: 35_000, maxBuffer: 8 * 1024 * 1024 },
+      { timeout: 35_000, maxBuffer: 8 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
           let message = `Falha ao exportar relatório em ${format.toUpperCase()}.`;
@@ -2981,11 +2966,16 @@ api.use((_req, res) => {
 });
 
 api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  const message = err instanceof Error ? err.message : 'Erro interno no servidor.';
   const status =
     err && typeof err === 'object' && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
       ? (err as { status: number }).status
       : 500;
+  if (status >= 500) {
+    console.error('[API Error]', err);
+    res.status(status).json({ ok: false, error: 'Erro interno no servidor.' });
+    return;
+  }
+  const message = err instanceof Error ? err.message : 'Requisição inválida.';
   res.status(status).json({ ok: false, error: message });
 });
 

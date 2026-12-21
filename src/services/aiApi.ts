@@ -6,9 +6,22 @@ import {
   AISettings,
 } from '../types/ai';
 
+import { auth } from './firebase';
+
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
 };
+
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const user = auth.currentUser;
+  if (!user) return { ...BASE_HEADERS };
+  try {
+    const token = await user.getIdToken();
+    return token ? { ...BASE_HEADERS, Authorization: `Bearer ${token}` } : { ...BASE_HEADERS };
+  } catch {
+    return { ...BASE_HEADERS };
+  }
+}
 
 async function parse<T>(res: Response, fallbackMessage: string): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
@@ -43,10 +56,11 @@ export async function updateAIProvider(
     outputCostPerMillion: number;
   }>
 ): Promise<AIProviderPublicConfig> {
+  const headers = await getAuthHeaders();
   const res = await fetch(`/api/ai/providers/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     credentials: 'include',
-    headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
   const data = await parse<{ provider: AIProviderPublicConfig }>(
@@ -84,10 +98,11 @@ export async function fetchAIConfig(): Promise<AISettings> {
 }
 
 export async function updateAIConfig(patch: Partial<AISettings>): Promise<AISettings> {
+  const headers = await getAuthHeaders();
   const res = await fetch('/api/ai/config', {
     method: 'PUT',
     credentials: 'include',
-    headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
   const data = await parse<{ config: AISettings }>(res, 'Falha ao salvar configurações de IA.');

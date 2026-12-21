@@ -8,31 +8,12 @@ import {
   isAIProviderId,
 } from '../schemas/providerConfig.ts';
 import { AIRequest } from '../schemas/aiRequest.ts';
-
-type SessionRequest = Request & { sessionId?: string };
+import { requireAuthenticatedAdmin } from '../../authGuard.ts';
+import { createSlidingRateLimiter } from '../../rateLimiter.ts';
 
 function wrap(handler: (req: Request, res: Response, next: NextFunction) => Promise<void> | void) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(handler(req, res, next)).catch(next);
-  };
-}
-
-function createRateLimiter(limit: number, windowMs: number) {
-  const buckets = new Map<string, number[]>();
-  return (req: SessionRequest, res: Response, next: NextFunction): void => {
-    const key = req.sessionId || req.ip || 'anon';
-    const now = Date.now();
-    const recent = (buckets.get(key) ?? []).filter((ts) => ts > now - windowMs);
-    if (recent.length >= limit) {
-      res.status(429).json({
-        ok: false,
-        error: `Limite de ${limit} chamadas de IA por minuto atingido. Aguarde e tente novamente.`,
-      });
-      return;
-    }
-    recent.push(now);
-    buckets.set(key, recent);
-    next();
   };
 }
 
@@ -49,7 +30,11 @@ const ALLOWED_CONFIG_KEYS = new Set([
 
 export function createAiRouter(service: AIService): Router {
   const router = Router();
-  const limiter = createRateLimiter(30, 60_000);
+  const limiter = createSlidingRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 30,
+    message: 'Limite de 30 chamadas de IA por minuto atingido. Aguarde e tente novamente.',
+  });
 
   router.use('/providers', createProviderRouter(service));
 
@@ -62,6 +47,7 @@ export function createAiRouter(service: AIService): Router {
 
   router.put(
     '/config',
+    requireAuthenticatedAdmin,
     wrap((req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const unknown = Object.keys(body).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));

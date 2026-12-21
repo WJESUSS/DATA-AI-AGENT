@@ -2,6 +2,7 @@ import { NextFunction, Request, Response, Router } from 'express';
 import { AIService } from '../service/aiService.ts';
 import { AIProviderId, isAIProviderId } from '../schemas/providerConfig.ts';
 import { AIProviderError } from '../shared/errors.ts';
+import { requireAuthenticatedAdmin } from '../../authGuard.ts';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void> | void;
 
@@ -13,9 +14,20 @@ function wrap(handler: Handler) {
 
 export function sendAiError(res: Response, err: unknown): void {
   const status = err instanceof AIProviderError ? err.statusCode : 500;
+  if (status >= 500) {
+    console.error('[AI API Error]', err);
+    res.status(status).json({
+      ok: false,
+      error:
+        err instanceof AIProviderError && status !== 500
+          ? err.message
+          : 'Erro interno na camada de IA. Tente novamente em instantes.',
+    });
+    return;
+  }
   res.status(status).json({
     ok: false,
-    error: err instanceof Error ? err.message : 'Erro inesperado na camada de IA.',
+    error: err instanceof Error ? err.message : 'Erro na requisição de IA.',
   });
 }
 
@@ -41,6 +53,7 @@ export function createProviderRouter(service: AIService): Router {
 
   router.patch(
     '/:id',
+    requireAuthenticatedAdmin,
     wrap((req, res) => {
       const id = req.params.id as AIProviderId;
       if (!isAIProviderId(id)) {

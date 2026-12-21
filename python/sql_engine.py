@@ -16,39 +16,12 @@ from typing import Any, Dict, List
 import pandas as pd
 
 from data_processor import clean_json_value, read_current_csv
+from sql_guard import validate_readonly_sql
 
 warnings.filterwarnings("ignore")
 
 MAX_ROWS = 200
-FORBIDDEN_KEYWORDS = re.compile(
-    r"\b(DROP|DELETE|UPDATE|INSERT|ALTER|CREATE|REPLACE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|LOAD_EXTENSION|GRANT|REVOKE)\b",
-    re.IGNORECASE,
-)
-
-
-def strip_sql_comments(sql: str) -> str:
-    no_block = re.sub(r"/\*[\s\S]*?\*/", " ", sql)
-    no_line = re.sub(r"--[^\n]*", " ", no_block)
-    return no_line.strip()
-
-
-def validate_readonly_sql(raw_sql: str) -> str:
-    cleaned = strip_sql_comments(raw_sql)
-    if not cleaned:
-        raise ValueError("A consulta SQL está vazia.")
-
-    # Remove apenas ponto-e-vírgula final opcional; bloqueia múltiplos statements
-    without_trailing = cleaned.rstrip().rstrip(";").strip()
-    if ";" in without_trailing:
-        raise ValueError("Apenas uma única instrução SQL SELECT é permitida por consulta.")
-
-    if not re.match(r"^(SELECT|WITH)\b", without_trailing, re.IGNORECASE):
-        raise ValueError("Somente consultas de leitura iniciadas por SELECT ou WITH são permitidas.")
-
-    if FORBIDDEN_KEYWORDS.search(without_trailing):
-        raise ValueError("Operação não permitida. Apenas consultas SELECT de leitura são aceitas.")
-
-    return without_trailing
+MAX_QUERY_SEC = 10.0
 
 
 def load_df_into_sqlite(df: pd.DataFrame) -> sqlite3.Connection:
@@ -97,9 +70,14 @@ def main() -> None:
         raw_sql = str(payload.get("sql") or "")
         safe_sql = validate_readonly_sql(raw_sql)
 
+        deadline = time.monotonic() + MAX_QUERY_SEC
+        conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
         conn.set_authorizer(_readonly_authorizer)
-        cur = conn.execute(safe_sql)
-        conn.set_authorizer(None)
+        try:
+            cur = conn.execute(safe_sql)
+        finally:
+            conn.set_authorizer(None)
+            conn.set_progress_handler(None, 0)
         col_names = [desc[0] for desc in cur.description] if cur.description else []
         fetched = cur.fetchmany(MAX_ROWS + 1)
         truncated = len(fetched) > MAX_ROWS
