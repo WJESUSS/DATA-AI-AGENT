@@ -3,6 +3,7 @@ import "dotenv/config";
 import crypto3 from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
 import fs4 from "node:fs";
+import os from "node:os";
 import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
@@ -1080,7 +1081,7 @@ ${JSON.stringify({ tool: pythonResult.tool, args: pythonResult.arguments, error:
           const replan = await callJsonGemini({
             systemInstruction: [
               "Voc\xEA \xE9 o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas ap\xF3s revis\xE3o do Agente Analista.",
-              "Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations.",
+              "Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.",
               "Forne\xE7a argsJson (string JSON v\xE1lida) somente com colunas reais da base."
             ].join("\n"),
             prompt: [
@@ -1343,7 +1344,7 @@ ${JSON.stringify(params.authorizedSchema)}`
 async function explainSqlWithAi(params) {
   return callJson(
     [
-      "Voc\xEA \xE9 um engenheiro de dados s\xEAnior explicando consultas SQL em portugu\xEAs do Brasil claro.",
+      "Voc\xEA \xE9 um analista de dados s\xEAnior explicando consultas SQL em portugu\xEAs do Brasil claro.",
       "Explique com precis\xE3o t\xE9cnica, sem inventar tabelas ou colunas ausentes.",
       "Aponte poss\xEDveis gargalos de performance (ex.: SELECT *, aus\xEAncia de LIMIT, filtros sem \xEDndice) e observa\xE7\xF5es de seguran\xE7a (uso de par\xE2metros nomeados, somente leitura)."
     ].join("\n"),
@@ -1438,6 +1439,169 @@ ${JSON.stringify(params.datasetMeta.geminiContext)}` : "Nenhuma base carregada (
   return JSON.parse(text);
 }
 
+// server/biAiHelper.ts
+import { GoogleGenAI as GoogleGenAI5 } from "@google/genai";
+var BI_AI_MODEL = "gemini-helium";
+var cachedClient5 = null;
+function getClient3() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    const err = new Error(
+      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para escolher gr\xE1ficos com IA."
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+  if (!cachedClient5) {
+    cachedClient5 = new GoogleGenAI5({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  }
+  return cachedClient5;
+}
+async function recommendChartWithAi(params) {
+  const ai = getClient3();
+  const interaction = await ai.interactions.create({
+    model: BI_AI_MODEL,
+    input: [
+      `PERGUNTA DO USU\xC1RIO: ${params.question}`,
+      `BASE REAL: ${params.datasetName}`,
+      `COLUNAS POR TIPO:
+${JSON.stringify(params.schema)}`,
+      `METADADOS DA BASE:
+${JSON.stringify(params.geminiContext)}`
+    ].join("\n\n"),
+    system_instruction: [
+      "Voc\xEA \xE9 um especialista em Business Intelligence e Visualiza\xE7\xE3o de Dados.",
+      "Escolha o MELHOR tipo de gr\xE1fico e as colunas REAIS da base para responder \xE0 pergunta do usu\xE1rio.",
+      "TIPOS PERMITIDOS:",
+      '- "bar": rankings, totais ou m\xE9dias por categoria.',
+      '- "line": evolu\xE7\xE3o temporal cont\xEDnua ou tend\xEAncias ao longo de datas.',
+      '- "area": volume acumulado ou tend\xEAncia temporal enfatizando magnitude.',
+      '- "pie": participa\xE7\xE3o proporcional com at\xE9 6-8 categorias.',
+      '- "scatter": rela\xE7\xE3o/correla\xE7\xE3o entre duas colunas num\xE9ricas distintas (defina xCol e yCol num\xE9ricas).',
+      '- "histogram": distribui\xE7\xE3o de frequ\xEAncia de uma \xFAnica coluna num\xE9rica (defina yCol num\xE9rica).',
+      '- "heatmap": matriz de intensidade entre 2 dimens\xF5es categ\xF3ricas (xCol, seriesCol, opcional yCol) OU correla\xE7\xE3o de Pearson (defina xCol="__corr__").',
+      '- "comparison": compara\xE7\xE3o lado a lado entre uma dimens\xE3o principal (xCol) e uma s\xE9rie de compara\xE7\xE3o (seriesCol) medindo yCol.',
+      "REGRAS ESTRITAS:",
+      '1. Use APENAS nomes exatos de colunas existentes em allColumns (ou "__period__" para eixo temporal agrupado, ou "__corr__" para matriz de correla\xE7\xE3o).',
+      "2. Nunca invente colunas, n\xFAmeros ou conclus\xF5es.",
+      '3. Se a pergunta pedir algo sem coluna correspondente na base, escolha o gr\xE1fico real mais pr\xF3ximo dispon\xEDvel e explique a limita\xE7\xE3o no campo "warning".',
+      '4. Escreva "title", "rationale" (explicando por que este gr\xE1fico \xE9 ideal para a pergunta e tipo de dado) e "warning" em portugu\xEAs do Brasil claro.'
+    ].join("\n"),
+    store: false,
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          chartType: {
+            type: "string",
+            enum: ["bar", "line", "pie", "scatter", "histogram", "area", "heatmap", "comparison"]
+          },
+          xCol: { type: "string" },
+          yCol: { type: "string" },
+          seriesCol: { type: "string" },
+          agg: {
+            type: "string",
+            enum: ["sum", "mean", "median", "max", "min", "count"]
+          },
+          limit: { type: "integer" },
+          rationale: { type: "string" },
+          warning: { type: "string" }
+        },
+        required: ["title", "chartType", "agg", "limit", "rationale"]
+      }
+    }
+  });
+  const text = interaction.output_text?.trim();
+  if (!text) throw new Error("Resposta vazia do Gemini.");
+  return JSON.parse(text);
+}
+
+// server/reportAiHelper.ts
+import { GoogleGenAI as GoogleGenAI6 } from "@google/genai";
+var REPORT_AI_MODEL = "gemini-helium";
+var cachedClient6 = null;
+function getClient4() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    const err = new Error(
+      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para redigir conclus\xF5es com IA."
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+  if (!cachedClient6) {
+    cachedClient6 = new GoogleGenAI6({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  }
+  return cachedClient6;
+}
+async function generateExecutiveNarrative(params) {
+  const ai = getClient4();
+  const interaction = await ai.interactions.create({
+    model: REPORT_AI_MODEL,
+    input: [
+      `T\xCDTULO DO RELAT\xD3RIO: ${params.title}`,
+      `FOCO / CATEGORIA: ${params.category}`,
+      `BASE REAL ANALISADA: ${params.datasetName}`,
+      `PERFIL DA BASE:
+${JSON.stringify(params.datasetInfo)}`,
+      `RESULTADOS REAIS CALCULADOS PELO PYTHON (KPIs, tend\xEAncias, compara\xE7\xF5es, anomalias, rankings):
+${JSON.stringify(params.overview)}`,
+      params.extraInstructions ? `INSTRU\xC7\xC3O ADICIONAL DO GESTOR: ${params.extraInstructions}` : ""
+    ].filter(Boolean).join("\n\n"),
+    system_instruction: [
+      "Voc\xEA \xE9 um Diretor de Analytics / Consultor Executivo redigindo um relat\xF3rio profissional em portugu\xEAs do Brasil para gestores e diretoria.",
+      "RIGOR ABSOLUTO COM DADOS REAIS:",
+      "1. Use APENAS os n\xFAmeros, categorias, regi\xF5es, datas e anomalias presentes no JSON fornecido. NUNCA invente n\xFAmeros, percentuais ou causas externas n\xE3o comprovadas.",
+      '2. Se a base tiver poucos registros (< 30), valores ausentes relevantes, ou n\xE3o possuir coluna temporal/regi\xE3o, classifique confidenceLevel como "limitada" (ou "moderada") e explique explicitamente em dataLimitations.',
+      '3. NUNCA apresente recomenda\xE7\xF5es como certezas quando os dados n\xE3o forem suficientes: use linguagem prudente ("os dados sugerem", "recomenda-se validar", "h\xE1 ind\xEDcio preliminar").',
+      "4. Escreva textos claros, objetivos, executivos e sem jarg\xF5es t\xE9cnicos desnecess\xE1rios.",
+      "5. Em keyFindings, liste 3 a 5 descobertas concretas com os n\xFAmeros reais. Em recommendations, liste 2 a 4 pr\xF3ximos passos pr\xE1ticos condicionados \xE0 sufici\xEAncia dos dados."
+    ].join("\n"),
+    store: false,
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: {
+        type: "object",
+        properties: {
+          executiveSummary: { type: "string" },
+          comparisonsSummary: { type: "string" },
+          trendsSummary: { type: "string" },
+          anomaliesSummary: { type: "string" },
+          keyFindings: { type: "array", items: { type: "string" } },
+          conclusions: { type: "string" },
+          recommendations: { type: "array", items: { type: "string" } },
+          confidenceLevel: { type: "string", enum: ["alta", "moderada", "limitada"] },
+          dataLimitations: { type: "string" }
+        },
+        required: [
+          "executiveSummary",
+          "comparisonsSummary",
+          "trendsSummary",
+          "anomaliesSummary",
+          "keyFindings",
+          "conclusions",
+          "recommendations",
+          "confidenceLevel",
+          "dataLimitations"
+        ]
+      }
+    }
+  });
+  const text = interaction.output_text?.trim();
+  if (!text) throw new Error("Resposta vazia do Gemini.");
+  return JSON.parse(text);
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
@@ -1452,6 +1616,8 @@ var ANALYTICS_TOOLS_SCRIPT = path3.resolve(__dirname, "python", "analytics_tools
 var SQL_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "sql_engine.py");
 var DB_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "db_engine.py");
 var PYTHON_SANDBOX_SCRIPT = path3.resolve(__dirname, "python", "python_sandbox.py");
+var BI_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "bi_engine.py");
+var REPORT_EXPORTER_SCRIPT = path3.resolve(__dirname, "python", "report_exporter.py");
 var ALLOWED_EXTS = /* @__PURE__ */ new Set([".csv", ".xlsx", ".xls"]);
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -1645,6 +1811,11 @@ function writeDatasetMeta(datasetDir, meta) {
 }
 var app = express();
 app.set("trust proxy", 1);
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
 app.use(cookieParser());
 app.use(express.json({ limit: "5mb" }));
 var upload = multer({
@@ -3257,6 +3428,559 @@ api.delete("/python/history/:id", (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao excluir item." });
+  }
+});
+function runBiEngine(action, payload) {
+  return new Promise((resolve, reject) => {
+    const child = execFile3(
+      "python3",
+      [BI_ENGINE_SCRIPT, "--action", action],
+      { timeout: 3e4, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = "Falha ao calcular visualiza\xE7\xF5es com Python/Pandas.";
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+            } catch {
+              message = stderr.trim().slice(0, 300) || message;
+            }
+          }
+          reject(new Error(message));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout);
+          if (!parsed.ok || !parsed.result) {
+            reject(new Error(parsed.error || "Erro retornado pelo motor de BI."));
+            return;
+          }
+          resolve(parsed.result);
+        } catch {
+          reject(new Error("Resposta inv\xE1lida do motor de BI Python."));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+function getBiDashboardsPath(sessionId) {
+  return path3.join(resolveSessionDir(sessionId), "bi_dashboards.json");
+}
+function readBiDashboards(sessionId) {
+  const file = getBiDashboardsPath(sessionId);
+  if (!fs4.existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(fs4.readFileSync(file, "utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writeBiDashboards(sessionId, list) {
+  fs4.writeFileSync(getBiDashboardsPath(sessionId), JSON.stringify(list.slice(0, 30), null, 2), "utf-8");
+}
+function resolveCurrentCsvForBi(sessionId, datasetId) {
+  if (!datasetId || !SAFE_ID_RE.test(datasetId)) {
+    throw new Error("Selecione uma base de dados importada v\xE1lida.");
+  }
+  const dir = resolveDatasetDir(sessionId, datasetId);
+  const currentCsv = path3.join(dir, "current.csv");
+  const meta = readDatasetMeta(dir);
+  if (!meta || meta.sessionId !== sessionId || !fs4.existsSync(currentCsv)) {
+    throw new Error("Base de dados n\xE3o encontrada nesta sess\xE3o.");
+  }
+  const profile = meta.profile;
+  return {
+    currentCsv,
+    datasetMeta: {
+      id: meta.id,
+      name: meta.name,
+      geminiContext: profile?.geminiContext || {}
+    }
+  };
+}
+api.post("/bi/overview", async (req, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId, datasetId);
+    const config = req.body?.config && typeof req.body.config === "object" ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
+    const overview = await runBiEngine("overview", { currentCsv, config, filters });
+    res.json({ ok: true, datasetName: datasetMeta.name, datasetId: datasetMeta.id, overview });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao gerar indicadores do dashboard."
+    });
+  }
+});
+api.post("/bi/chart", async (req, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { currentCsv } = resolveCurrentCsvForBi(req.sessionId, datasetId);
+    const spec = req.body?.spec && typeof req.body.spec === "object" ? req.body.spec : {};
+    const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
+    const chart = await runBiEngine("chart", { currentCsv, spec, filters });
+    res.json({ ok: true, chart });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao gerar gr\xE1fico personalizado."
+    });
+  }
+});
+api.post("/bi/ai-chart", async (req, res) => {
+  const sessionId = req.sessionId;
+  const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+  const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
+  const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
+  if (!question) {
+    res.status(400).json({ ok: false, error: "Descreva a visualiza\xE7\xE3o ou pergunta desejada." });
+    return;
+  }
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+  chatActiveRequests.add(sessionId);
+  try {
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(sessionId, datasetId);
+    const overview = await runBiEngine("overview", { currentCsv, filters: {}, config: {} });
+    const recommendation = await recommendChartWithAi({
+      question,
+      datasetName: datasetMeta.name,
+      schema: overview.schema,
+      geminiContext: datasetMeta.geminiContext
+    });
+    const chart = await runBiEngine("chart", {
+      currentCsv,
+      spec: recommendation,
+      filters
+    });
+    res.json({ ok: true, recommendation, chart });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+api.get("/bi/dashboards", (req, res) => {
+  try {
+    res.json({ ok: true, dashboards: readBiDashboards(req.sessionId) });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao carregar dashboards salvos."
+    });
+  }
+});
+api.post("/bi/dashboards", (req, res) => {
+  try {
+    const body = req.body;
+    const title = typeof body?.title === "string" ? body.title.trim().slice(0, 120) : "";
+    const datasetId = typeof body?.datasetId === "string" ? body.datasetId.trim() : "";
+    if (!title) {
+      res.status(400).json({ ok: false, error: "Informe um t\xEDtulo para o dashboard personalizado." });
+      return;
+    }
+    const { datasetMeta } = resolveCurrentCsvForBi(req.sessionId, datasetId);
+    const rawWidgets = Array.isArray(body?.widgets) ? body.widgets.slice(0, 12) : [];
+    const allowedTypes = /* @__PURE__ */ new Set(["bar", "line", "pie", "scatter", "histogram", "area", "heatmap", "comparison"]);
+    const allowedAggs = /* @__PURE__ */ new Set(["sum", "mean", "median", "max", "min", "count"]);
+    const widgets = rawWidgets.filter((w) => Boolean(w && typeof w === "object")).map((w) => ({
+      id: typeof w.id === "string" && SAFE_ID_RE.test(w.id) ? w.id : `wdg_${crypto3.randomBytes(6).toString("hex")}`,
+      title: typeof w.title === "string" ? w.title.trim().slice(0, 120) : "Gr\xE1fico",
+      chartType: typeof w.chartType === "string" && allowedTypes.has(w.chartType) ? w.chartType : "bar",
+      xCol: typeof w.xCol === "string" ? w.xCol.slice(0, 120) : void 0,
+      yCol: typeof w.yCol === "string" ? w.yCol.slice(0, 120) : void 0,
+      seriesCol: typeof w.seriesCol === "string" ? w.seriesCol.slice(0, 120) : void 0,
+      agg: typeof w.agg === "string" && allowedAggs.has(w.agg) ? w.agg : "sum",
+      limit: Math.max(3, Math.min(Number(w.limit) || 12, 24)),
+      aiRationale: typeof w.aiRationale === "string" ? w.aiRationale.slice(0, 600) : void 0,
+      question: typeof w.question === "string" ? w.question.slice(0, 240) : void 0
+    }));
+    const existingId = typeof body?.id === "string" && SAFE_ID_RE.test(body.id) ? body.id : "";
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const record = {
+      id: existingId || `bid_${crypto3.randomBytes(6).toString("hex")}`,
+      title,
+      description: typeof body?.description === "string" ? body.description.trim().slice(0, 300) : "",
+      datasetId: datasetMeta.id,
+      datasetName: datasetMeta.name,
+      widgets,
+      updatedAt: now
+    };
+    const list = readBiDashboards(req.sessionId);
+    const next = [record, ...list.filter((d) => d.id !== record.id)];
+    writeBiDashboards(req.sessionId, next);
+    res.status(201).json({ ok: true, dashboard: record, dashboards: next });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao salvar dashboard personalizado."
+    });
+  }
+});
+api.delete("/bi/dashboards/:id", (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const list = readBiDashboards(req.sessionId);
+    const next = list.filter((d) => d.id !== req.params.id);
+    writeBiDashboards(req.sessionId, next);
+    res.json({ ok: true, dashboards: next });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao excluir dashboard."
+    });
+  }
+});
+function getReportsPath(sessionId) {
+  return path3.join(resolveSessionDir(sessionId), "executive_reports.json");
+}
+function readExecutiveReports(sessionId) {
+  const file = getReportsPath(sessionId);
+  if (!fs4.existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(fs4.readFileSync(file, "utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writeExecutiveReports(sessionId, list) {
+  fs4.writeFileSync(getReportsPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), "utf-8");
+}
+function formatBrNumber(v) {
+  if (typeof v !== "number" || Number.isNaN(v)) return "\u2014";
+  if (Math.abs(v - Math.round(v)) < 1e-9) {
+    return Math.round(v).toLocaleString("pt-BR");
+  }
+  return v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function buildReportTablesFromOverview(overview, profile) {
+  const tables = [];
+  const charts = overview.charts || {};
+  if (charts.categoryBar?.data?.length) {
+    const total = charts.categoryBar.data.reduce((s, p) => s + (Number(p.primary) || 0), 0);
+    tables.push({
+      title: `Desempenho \u2014 ${charts.categoryBar.title || "Por categoria"}`,
+      columns: ["Categoria", charts.categoryBar.primaryLabel || "Valor", "Participa\xE7\xE3o (%)"],
+      rows: charts.categoryBar.data.map((p) => [
+        p.label,
+        Number(p.primary) || 0,
+        total > 0 ? Number((Number(p.primary) / total * 100).toFixed(2)) : 0
+      ])
+    });
+  }
+  if (charts.comparison?.data?.length && charts.comparison.seriesKeys?.length) {
+    const keys = charts.comparison.seriesKeys;
+    tables.push({
+      title: charts.comparison.title || "Tabela comparativa",
+      columns: ["Grupo", ...keys],
+      rows: charts.comparison.data.map((row) => [
+        String(row.label),
+        ...keys.map((k) => Number(row[k] ?? 0))
+      ])
+    });
+  }
+  if (charts.regionPie?.data?.length) {
+    const total = charts.regionPie.data.reduce((s, p) => s + (Number(p.primary) || 0), 0);
+    tables.push({
+      title: `Participa\xE7\xE3o \u2014 ${charts.regionPie.title || "Por regi\xE3o"}`,
+      columns: ["Regi\xE3o", charts.regionPie.primaryLabel || "Valor", "Participa\xE7\xE3o (%)"],
+      rows: charts.regionPie.data.map((p) => [
+        p.label,
+        Number(p.primary) || 0,
+        total > 0 ? Number((Number(p.primary) / total * 100).toFixed(2)) : 0
+      ])
+    });
+  }
+  const numStats = Array.isArray(profile.numericStats) ? profile.numericStats : [];
+  if (numStats.length > 0) {
+    tables.push({
+      title: "Estat\xEDsticas descritivas das colunas num\xE9ricas",
+      columns: ["Coluna", "Contagem", "M\xE9dia", "Mediana", "Desvio padr\xE3o", "M\xEDnimo", "M\xE1ximo"],
+      rows: numStats.slice(0, 12).map((s) => [
+        String(s.column ?? ""),
+        Number(s.count ?? 0),
+        Number(s.mean ?? 0),
+        Number(s.median ?? 0),
+        Number(s.std ?? 0),
+        Number(s.min ?? 0),
+        Number(s.max ?? 0)
+      ])
+    });
+  }
+  return tables;
+}
+function buildFactualNarrative(datasetInfo, overview) {
+  const kpis = overview.kpis || {};
+  const trend = kpis.trend || {};
+  const top = kpis.topPerformer || null;
+  const anomalies = overview.anomalies || {};
+  const rowCount = Number(datasetInfo.rowCount ?? 0);
+  const confidenceLevel = rowCount < 30 || !trend.available ? "limitada" : rowCount < 100 ? "moderada" : "alta";
+  const findings = [
+    `Base analisada com ${formatBrNumber(rowCount)} registros e ${formatBrNumber(Number(datasetInfo.columnCount ?? 0))} colunas (qualidade estrutural: ${formatBrNumber(Number(datasetInfo.qualityScore ?? 0))}%).`
+  ];
+  if (kpis.metricColumn && typeof kpis.metricSum === "number") {
+    findings.push(
+      `Soma total de "${String(kpis.metricColumn)}": ${formatBrNumber(kpis.metricSum)} (m\xE9dia ${formatBrNumber(kpis.metricAvg)} e mediana ${formatBrNumber(kpis.metricMedian)}).`
+    );
+  }
+  if (top?.name) {
+    findings.push(
+      `Maior participa\xE7\xE3o em ${top.dimension || "categoria"}: "${top.name}" com ${formatBrNumber(top.value)} (${formatBrNumber(top.sharePct)}%).`
+    );
+  }
+  if (trend.available) {
+    findings.push(
+      `Comportamento temporal classificado como "${String(trend.direction)}" com varia\xE7\xE3o acumulada de ${formatBrNumber(trend.growthPct)}%.`
+    );
+  }
+  if (anomalies.available) {
+    findings.push(
+      `Foram identificados ${Number(anomalies.iqrCount ?? 0)} registro(s) fora da faixa IQR (${Number(anomalies.zScoreCount ?? 0)} com Z-score > 3) em "${anomalies.column}".`
+    );
+  }
+  return {
+    executiveSummary: findings.slice(0, 3).join(" "),
+    comparisonsSummary: top?.name ? `Entre os grupos analisados, "${top.name}" lidera com ${formatBrNumber(top.value)} (${formatBrNumber(top.sharePct)}% do total exibido).` : "N\xE3o h\xE1 colunas categ\xF3ricas suficientes para gerar compara\xE7\xF5es entre grupos.",
+    trendsSummary: trend.available ? `Ao longo de ${Number(trend.periodsCount ?? 0)} per\xEDodos, a s\xE9rie apresenta tend\xEAncia de ${String(trend.direction)} (${formatBrNumber(trend.growthPct)}% do in\xEDcio ao fim).` : "A base n\xE3o possui coluna temporal suficiente para calcular tend\xEAncia estat\xEDstica.",
+    anomaliesSummary: anomalies.available ? `${Number(anomalies.iqrCount ?? 0)} ponto(s) fora da faixa esperada (IQR) em "${anomalies.column}" (${Number(anomalies.zScoreCount ?? 0)} com Z-score > 3).` : "N\xE3o h\xE1 valores num\xE9ricos suficientes para detec\xE7\xE3o de anomalias.",
+    keyFindings: findings,
+    conclusions: "S\xEDntese objetiva produzida a partir dos c\xE1lculos estat\xEDsticos reais da base (sem narrativa gerada por IA). Recomenda-se revisar os valores at\xEDpicos e validar eventuais causas de neg\xF3cio antes de decis\xF5es estrat\xE9gicas.",
+    recommendations: [
+      "Revisar as anomalias listadas na tabela para diferenciar erros de registro de picos reais de opera\xE7\xE3o.",
+      rowCount < 30 ? "Ampliar o volume de registros antes de extrapolar conclus\xF5es de longo prazo." : "Acompanhar a evolu\xE7\xE3o dos principais segmentos nos pr\xF3ximos fechamentos."
+    ],
+    confidenceLevel,
+    dataLimitations: rowCount < 30 ? `Amostra reduzida (${rowCount} registros): os resultados devem ser interpretados como ind\xEDcios preliminares.` : !trend.available ? "Aus\xEAncia de s\xE9rie temporal suficiente impede avaliar sazonalidade ou tend\xEAncias de per\xEDodo." : "An\xE1lise restrita \xE0s colunas dispon\xEDveis na base importada; fatores externos n\xE3o est\xE3o inclu\xEDdos."
+  };
+}
+function runReportExporter(format, reportPayload, outputPath) {
+  return new Promise((resolve, reject) => {
+    const child = execFile3(
+      "python3",
+      [REPORT_EXPORTER_SCRIPT, "--format", format, "--output", outputPath],
+      { timeout: 35e3, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = `Falha ao exportar relat\xF3rio em ${format.toUpperCase()}.`;
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+            } catch {
+              message = stderr.trim().slice(0, 300) || message;
+            }
+          }
+          reject(new Error(message));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          reject(new Error("Resposta inv\xE1lida do exportador de relat\xF3rios."));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(reportPayload));
+    child.stdin?.end();
+  });
+}
+api.get("/reports", (req, res) => {
+  try {
+    res.json({ ok: true, reports: readExecutiveReports(req.sessionId) });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao listar relat\xF3rios."
+    });
+  }
+});
+api.post("/reports/generate", async (req, res) => {
+  const sessionId = req.sessionId;
+  const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+  const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 140) : "";
+  const category = typeof req.body?.category === "string" ? req.body.category.trim().slice(0, 80) : "An\xE1lise Executiva";
+  const author = typeof req.body?.author === "string" ? req.body.author.trim().slice(0, 80) : "DATA AI AGENT";
+  const extraInstructions = typeof req.body?.extraInstructions === "string" ? req.body.extraInstructions.trim().slice(0, 400) : "";
+  const useAi = req.body?.useAi !== false;
+  if (!title) {
+    res.status(400).json({ ok: false, error: "Informe um t\xEDtulo para o relat\xF3rio executivo." });
+    return;
+  }
+  if (useAi) {
+    const limitCheck = checkChatRateLimit(sessionId);
+    if (!limitCheck.ok) {
+      res.status(429).json({ ok: false, error: limitCheck.error });
+      return;
+    }
+    chatActiveRequests.add(sessionId);
+  }
+  try {
+    const dir = resolveDatasetDir(sessionId, datasetId);
+    const meta = readDatasetMeta(dir);
+    const currentCsv = path3.join(dir, "current.csv");
+    if (!meta || meta.sessionId !== sessionId || !fs4.existsSync(currentCsv)) {
+      res.status(404).json({ ok: false, error: "Base de dados n\xE3o encontrada nesta sess\xE3o." });
+      return;
+    }
+    const profile = meta.profile || {};
+    const overview = await runBiEngine("overview", { currentCsv, config: {}, filters: {} });
+    const tables = buildReportTablesFromOverview(overview, profile);
+    const datasetInfo = {
+      id: meta.id,
+      name: meta.name,
+      originalFileName: meta.originalFileName,
+      sourceType: meta.sourceType,
+      sizeLabel: meta.sizeLabel,
+      rowCount: Number(profile.rowCount ?? 0),
+      columnCount: Number(profile.columnCount ?? 0),
+      qualityScore: Number(profile.qualityScore ?? 0),
+      duplicateRowCount: Number(profile.duplicateRowCount ?? 0),
+      totalNullCount: Number(profile.totalNullCount ?? 0)
+    };
+    const narrative = useAi ? await generateExecutiveNarrative({
+      title,
+      category,
+      datasetName: meta.name,
+      datasetInfo,
+      overview: {
+        kpis: overview.kpis,
+        anomalies: overview.anomalies,
+        activeConfig: overview.activeConfig,
+        topTables: tables.slice(0, 3)
+      },
+      extraInstructions
+    }) : buildFactualNarrative(datasetInfo, overview);
+    const kpis = overview.kpis || {};
+    const top = kpis.topPerformer || null;
+    const trend = kpis.trend || {};
+    const metrics = [
+      {
+        label: "Registros analisados",
+        value: formatBrNumber(Number(kpis.totalRows ?? datasetInfo.rowCount)),
+        delta: `${datasetInfo.columnCount} colunas`
+      },
+      {
+        label: kpis.isRevenueMetric ? "Faturamento total" : "Soma da m\xE9trica",
+        value: typeof kpis.metricSum === "number" ? formatBrNumber(kpis.metricSum) : "\u2014",
+        delta: kpis.metricColumn ? `m\xE9dia ${formatBrNumber(kpis.metricAvg)}` : "sem coluna num\xE9rica"
+      },
+      {
+        label: "Qualidade da base",
+        value: `${formatBrNumber(datasetInfo.qualityScore)}%`,
+        delta: `${datasetInfo.totalNullCount} nulos \xB7 ${datasetInfo.duplicateRowCount} dup.`
+      },
+      {
+        label: "Tend\xEAncia",
+        value: trend.available ? String(trend.direction) : "N/D",
+        delta: trend.available && typeof trend.growthPct === "number" ? `${trend.growthPct >= 0 ? "+" : ""}${formatBrNumber(trend.growthPct)}%` : "sem coluna de data"
+      },
+      {
+        label: "Desempenho l\xEDder",
+        value: top?.name || "\u2014",
+        delta: top?.sharePct !== void 0 ? `${formatBrNumber(top.sharePct)}% do total` : void 0
+      },
+      {
+        label: "Anomalias (IQR)",
+        value: formatBrNumber(Number(kpis.anomaliesCount ?? 0)),
+        delta: `${Number(kpis.zScoreAnomaliesCount ?? 0)} com Z-score > 3`
+      }
+    ];
+    const now = /* @__PURE__ */ new Date();
+    const analysisDateLabel = now.toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+    const record = {
+      id: `rep_${crypto3.randomBytes(6).toString("hex")}`,
+      title,
+      category,
+      author,
+      datasetId: meta.id,
+      datasetName: meta.name,
+      datasetInfo,
+      createdAt: now.toISOString(),
+      analysisDateLabel,
+      aiGenerated: useAi,
+      metrics,
+      tables,
+      charts: overview.charts,
+      anomalies: overview.anomalies,
+      ...narrative
+    };
+    const list = readExecutiveReports(sessionId);
+    const next = [record, ...list];
+    writeExecutiveReports(sessionId, next);
+    res.status(201).json({ ok: true, report: record, reports: next });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    if (useAi) chatActiveRequests.delete(sessionId);
+  }
+});
+api.get("/reports/:id/export", async (req, res) => {
+  const sessionId = req.sessionId;
+  const reportId = req.params.id;
+  const format = String(req.query.format || "pdf").toLowerCase() === "xlsx" ? "xlsx" : "pdf";
+  if (!SAFE_ID_RE.test(reportId)) {
+    res.status(400).json({ ok: false, error: "Identificador de relat\xF3rio inv\xE1lido." });
+    return;
+  }
+  const report = readExecutiveReports(sessionId).find((r) => r.id === reportId);
+  if (!report) {
+    res.status(404).json({ ok: false, error: "Relat\xF3rio n\xE3o encontrado." });
+    return;
+  }
+  const tmpDir = fs4.mkdtempSync(path3.join(os.tmpdir(), "dataai_rep_"));
+  const ext = format === "xlsx" ? "xlsx" : "pdf";
+  const outPath = path3.join(tmpDir, `relatorio.${ext}`);
+  const safeFileName = String(report.title || "relatorio").toLowerCase().replace(/[^a-z0-9-_]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "relatorio";
+  try {
+    await runReportExporter(format, report, outPath);
+    const contentType = format === "xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf";
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFileName}.${ext}"`);
+    res.send(fs4.readFileSync(outPath));
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao exportar relat\xF3rio."
+    });
+  } finally {
+    fs4.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+api.delete("/reports/:id", (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const next = readExecutiveReports(req.sessionId).filter((r) => r.id !== req.params.id);
+    writeExecutiveReports(req.sessionId, next);
+    res.json({ ok: true, reports: next });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao excluir relat\xF3rio."
+    });
   }
 });
 api.use((_req, res) => {

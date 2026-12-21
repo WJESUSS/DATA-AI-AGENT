@@ -75,7 +75,7 @@ export const Header: React.FC = () => {
             ·
           </span>
           <span className="text-[#6E7484]">
-            {settings.apiMode === 'local' ? 'Modo local' : 'Backend'}
+            {settings.apiMode === 'local' ? 'Modo local' : 'Backend ativo'}
           </span>
         </div>
 

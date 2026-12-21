@@ -184,9 +184,9 @@ export const Sidebar: React.FC = () => {
             </button>
           ) : (
             <div className="px-2.5 py-2 rounded-lg bg-[#11131C] border border-white/[0.06]">
-              <p className="text-xs font-medium text-white">Ambiente local</p>
+              <p className="text-xs font-medium text-white">Plataforma integrada</p>
               <p className="mt-0.5 text-[11px] text-[#6E7484]">
-                Pronto para Gemini, SQL e Python
+                Gemini, SQL, Python e BI ativos
               </p>
             </div>
           )}

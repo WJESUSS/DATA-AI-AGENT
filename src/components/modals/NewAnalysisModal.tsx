@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { usePlatform } from '../../context/PlatformContext';
-import { runAiAnalysis } from '../../services/analysisService';
+import { runRealAnalysisRun } from '../../services/analysisService';
 import { ErrorBanner, Modal, Button } from '../ui/Primitives';
 
 const QUICK_PROMPTS = [
@@ -44,7 +44,7 @@ export const NewAnalysisModal: React.FC = () => {
     setError(null);
     setSystemStatus('processing');
 
-    const res = await runAiAnalysis(prompt, dataset, mode);
+    const res = await runRealAnalysisRun(prompt, dataset, mode);
     setLoading(false);
     setSystemStatus('online');
 

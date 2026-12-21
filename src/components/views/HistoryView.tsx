@@ -1,9 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, History, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowRight, History, RefreshCw, Search } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
+import { fetchAgentTraces } from '../../services/agentsApi';
+import { fetchSqlHistory } from '../../services/databaseApi';
+import { fetchPythonHistory } from '../../services/pythonApi';
+import { listExecutiveReports } from '../../services/reportsApi';
 import { ActivityItem } from '../../types/platform';
 import { formatDateTime } from '../../utils/formatters';
-import { EmptyState, Panel, SectionHeader } from '../ui/Primitives';
+import { Button, EmptyState, ErrorBanner, Panel, SectionHeader } from '../ui/Primitives';
 
 const TYPE_LABELS: Record<ActivityItem['type'], string> = {
   analysis: 'Análise IA',
@@ -18,9 +22,105 @@ export const HistoryView: React.FC = () => {
   const { activities, setActiveRoute } = usePlatform();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [backendEntries, setBackendEntries] = useState<ActivityItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadBackendHistory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [tracesRes, sqlRes, pyRes, repRes] = await Promise.allSettled([
+        fetchAgentTraces(),
+        fetchSqlHistory(),
+        fetchPythonHistory(),
+        listExecutiveReports(),
+      ]);
+
+      const merged: ActivityItem[] = [];
+      const failed: string[] = [];
+
+      if (tracesRes.status === 'fulfilled') {
+        for (const t of tracesRes.value) {
+          merged.push({
+            id: `srv_trace_${t.id}`,
+            type: 'analysis',
+            title: t.question.slice(0, 80),
+            description: `${t.datasetName || 'Base da sessão'} · ${t.steps.length} etapas · ${t.totalDurationMs} ms`,
+            timestamp: t.createdAt,
+            route: 'process',
+          });
+        }
+      } else {
+        failed.push('processos de IA');
+      }
+
+      if (sqlRes.status === 'fulfilled') {
+        for (const s of sqlRes.value) {
+          merged.push({
+            id: `srv_sql_${s.id}`,
+            type: 'sql',
+            title: s.title || 'Consulta SQL',
+            description: `${s.sourceName} · ${s.rowCount} linha(s) · ${s.executionMs} ms`,
+            timestamp: s.executedAt,
+            route: 'sql',
+          });
+        }
+      } else {
+        failed.push('SQL');
+      }
+
+      if (pyRes.status === 'fulfilled') {
+        for (const p of pyRes.value) {
+          merged.push({
+            id: `srv_py_${p.id}`,
+            type: 'python',
+            title: p.title || 'Execução Python',
+            description: `${p.datasetName || 'Sem base'} · status: ${p.status} · ${p.executionMs} ms`,
+            timestamp: p.executedAt,
+            route: 'python',
+          });
+        }
+      } else {
+        failed.push('Python');
+      }
+
+      if (repRes.status === 'fulfilled') {
+        for (const r of repRes.value) {
+          merged.push({
+            id: `srv_rep_${r.id}`,
+            type: 'report',
+            title: r.title,
+            description: `${r.datasetName} · ${r.category} · confiança ${r.confidenceLevel}`,
+            timestamp: r.createdAt,
+            route: 'reports',
+          });
+        }
+      } else {
+        failed.push('relatórios');
+      }
+
+      setBackendEntries(merged);
+      if (failed.length > 0) {
+        setError(`Não foi possível carregar o histórico de: ${failed.join(', ')}.`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBackendHistory();
+  }, [loadBackendHistory]);
+
+  const combined = useMemo(() => {
+    const all = [...backendEntries, ...activities];
+    all.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    return all;
+  }, [backendEntries, activities]);
 
   const filtered = useMemo(() => {
-    return activities.filter((a) => {
+    return combined.filter((a) => {
       const matchType = typeFilter === 'all' || a.type === typeFilter;
       const q = search.trim().toLowerCase();
       const matchSearch =
@@ -29,14 +129,22 @@ export const HistoryView: React.FC = () => {
         a.description.toLowerCase().includes(q);
       return matchType && matchSearch;
     });
-  }, [activities, search, typeFilter]);
+  }, [combined, search, typeFilter]);
 
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Histórico"
-        description="Registro cronológico de análises, importações, consultas SQL, células Python, relatórios e conversas."
+        description="Registro cronológico unificado de análises multiagente, importações, consultas SQL, execuções Python, relatórios e conversas."
+        action={
+          <Button variant="secondary" size="sm" onClick={() => void loadBackendHistory()} loading={loading}>
+            <RefreshCw className="w-4 h-4" />
+            <span>Atualizar</span>
+          </Button>
+        }
       />
+
+      {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">

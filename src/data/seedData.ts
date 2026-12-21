@@ -639,7 +639,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   autoSaveHistory: true,
   defaultChartType: 'area',
   compactTables: false,
-  apiMode: 'local',
+  apiMode: 'backend',
   backendBaseUrl: '/api',
   pythonKernelUrl: '/api/python',
 };

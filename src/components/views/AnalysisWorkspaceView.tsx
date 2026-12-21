@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 import { uploadDatasetWithProgress } from '../../services/datasetApi';
-import { runAiAnalysis } from '../../services/analysisService';
+import { runRealAnalysisRun } from '../../services/analysisService';
 import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import {
   Button,
@@ -99,7 +99,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
     setAnalysisError(null);
     setSystemStatus('processing');
 
-    const res = await runAiAnalysis(prompt, selectedDataset, mode);
+    const res = await runRealAnalysisRun(prompt, selectedDataset, mode);
     setLoading(false);
     setSystemStatus('online');
 

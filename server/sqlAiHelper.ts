@@ -114,7 +114,7 @@ export async function explainSqlWithAi(params: {
 }): Promise<ExplainedSqlResult> {
   return callJson<ExplainedSqlResult>(
     [
-      'Você é um engenheiro de dados sênior explicando consultas SQL em português do Brasil claro.',
+      'Você é um analista de dados sênior explicando consultas SQL em português do Brasil claro.',
       'Explique com precisão técnica, sem inventar tabelas ou colunas ausentes.',
       'Aponte possíveis gargalos de performance (ex.: SELECT *, ausência de LIMIT, filtros sem índice) e observações de segurança (uso de parâmetros nomeados, somente leitura).',
     ].join('\n'),

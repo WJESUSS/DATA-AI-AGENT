@@ -105,8 +105,8 @@ export const SettingsView: React.FC = () => {
                   }
                   className="w-full h-10 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
                 >
-                  <option value="local">Local (Etapa 1 — Frontend)</option>
-                  <option value="backend">Backend API (/api/*)</option>
+                  <option value="local">Local (somente navegador)</option>
+                  <option value="backend">Backend integrado (/api/*)</option>
                 </select>
               </div>
             </div>
@@ -115,7 +115,7 @@ export const SettingsView: React.FC = () => {
               <div>
                 <p className="text-sm text-white font-medium">Salvar histórico automaticamente</p>
                 <p className="text-xs text-[#6E7484]">
-                  Mantém análises, queries e conversas persistidas localmente.
+                  Registra análises, consultas, execuções Python e relatórios na sessão.
                 </p>
               </div>
               <input

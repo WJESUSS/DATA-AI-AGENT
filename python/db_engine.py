@@ -226,6 +226,8 @@ def validate_external_host(host: str) -> None:
         ip_str = info[4][0]
         try:
             ip = ipaddress.ip_address(ip_str)
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
         except ValueError:
             continue
         if (

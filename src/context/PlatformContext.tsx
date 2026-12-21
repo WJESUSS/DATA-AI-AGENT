@@ -156,9 +156,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [connections, setConnections] = useState<DatabaseConnection[]>(() =>
     loadFromStorage('connections', SEED_CONNECTIONS)
   );
-  const [settings, setSettings] = useState<WorkspaceSettings>(() =>
-    loadFromStorage('settings', DEFAULT_SETTINGS)
-  );
+  const [settings, setSettings] = useState<WorkspaceSettings>(() => {
+    const loaded = loadFromStorage('settings', DEFAULT_SETTINGS);
+    if (loaded.userRole?.trim().toLowerCase() === 'engenheiro de dados') {
+      return { ...loaded, userRole: DEFAULT_SETTINGS.userRole };
+    }
+    return loaded;
+  });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const syncBackendIntoCatalog = useCallback((records: BackendDatasetRecord[]) => {

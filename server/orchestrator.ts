@@ -863,7 +863,7 @@ export async function executeMultiAgentAnalysis(params: {
           const replan = await callJsonGemini<{ tool: string; argsJson: string }>({
             systemInstruction: [
               'Você é o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas após revisão do Agente Analista.',
-              'Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations.',
+              'Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.',
               'Forneça argsJson (string JSON válida) somente com colunas reais da base.',
             ].join('\n'),
             prompt: [

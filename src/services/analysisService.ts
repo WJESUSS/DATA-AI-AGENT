@@ -10,9 +10,114 @@ import {
   SqlExecutionRecord,
 } from '../types/platform';
 import { getCategoricalColumns, getNumericColumns } from './dataParser';
+import { runMultiAgentAnalysis } from './agentsApi';
 import { formatCompactNumber, formatNumber, uid } from '../utils/formatters';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function runRealAnalysisRun(
+  prompt: string,
+  dataset: DatasetRecord,
+  mode: 'ia' | 'sql' | 'python' = 'ia'
+): Promise<ApiResult<AnalysisRun>> {
+  const start = performance.now();
+  const trimmed = prompt.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: 'Digite uma pergunta ou objetivo de análise antes de executar.',
+      durationMs: Math.round(performance.now() - start),
+    };
+  }
+  if (!dataset.isBackendStored) {
+    return {
+      ok: false,
+      error:
+        'Importe um arquivo CSV, XLSX ou XLS real nesta página (ou em Importar dados) para executar análises com Gemini, SQL e Python sobre dados efetivos.',
+      durationMs: Math.round(performance.now() - start),
+    };
+  }
+
+  try {
+    const modeHint =
+      mode === 'sql'
+        ? 'Priorize o uso do Agente SQL para extrair e validar os resultados tabulares.'
+        : mode === 'python'
+        ? 'Priorize o uso do Agente Python (Pandas/SciPy) para cálculos estatísticos.'
+        : undefined;
+
+    const { trace } = await runMultiAgentAnalysis({
+      question: trimmed,
+      datasetId: dataset.id,
+      extraGuidance: modeHint,
+      syncChat: false,
+    });
+
+    const indicators: AnalysisIndicator[] = (trace.metrics || []).map((m) => ({
+      label: m.label,
+      value: m.value,
+      direction: 'neutral',
+    }));
+
+    if (indicators.length === 0) {
+      indicators.push({
+        label: 'Registros da base',
+        value: formatNumber(dataset.rowCount),
+        delta: `${dataset.columnCount} colunas`,
+        direction: 'neutral',
+      });
+    }
+
+    const codeSnippet = trace.sqlResult?.sql
+      ? { language: 'sql' as const, code: trace.sqlResult.sql }
+      : trace.pythonResult?.tool
+      ? {
+          language: 'python' as const,
+          code: `# Ferramenta executada: ${trace.pythonResult.tool}\n# Argumentos: ${JSON.stringify(trace.pythonResult.arguments, null, 2)}`,
+        }
+      : undefined;
+
+    const findings =
+      trace.analyst?.issuesFound && trace.analyst.issuesFound.length > 0
+        ? trace.analyst.issuesFound
+        : trace.steps
+            .filter((s) => s.status === 'completed' || s.status === 'retried')
+            .map((s) => `${s.agentName}: ${s.summary}`);
+
+    const run: AnalysisRun = {
+      id: trace.id,
+      title: trimmed.length > 68 ? `${trimmed.slice(0, 68)}…` : trimmed,
+      prompt: trimmed,
+      datasetId: dataset.id,
+      datasetName: dataset.name,
+      mode,
+      summary: trace.finalAnswer,
+      findings,
+      indicators,
+      chartTitle: trace.chart?.title || 'Visualização dos dados analisados',
+      chartType: trace.chart?.chartType || 'bar',
+      chartSeriesLabels: { primary: trace.chart?.primaryLabel || 'Valor' },
+      chartData: trace.chart?.data || [],
+      codeSnippet,
+      createdAt: trace.createdAt,
+      durationMs: trace.totalDurationMs,
+      status: trace.status === 'failed' ? 'failed' : 'completed',
+      errorMessage: trace.error,
+    };
+
+    return {
+      ok: true,
+      data: run,
+      durationMs: trace.totalDurationMs,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Falha ao executar análise no servidor.',
+      durationMs: Math.round(performance.now() - start),
+    };
+  }
+}
 
 function computeBasicStats(dataset: DatasetRecord, numCol: string) {
   const values = dataset.rows

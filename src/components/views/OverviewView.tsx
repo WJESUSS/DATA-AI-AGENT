@@ -108,7 +108,7 @@ export const OverviewView: React.FC = () => {
         <StatCard
           label="Registros processados"
           value={formatCompactNumber(totalRows)}
-          delta="+14,8%"
+          delta={`${datasets.filter((d) => d.isBackendStored).length} no servidor`}
           meta={`${formatNumber(totalRows)} linhas catalogadas`}
           accent="cyan"
           icon={<Sparkles className="w-4 h-4" />}
