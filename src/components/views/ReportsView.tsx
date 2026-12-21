@@ -187,10 +187,10 @@ export const ReportsView: React.FC = () => {
               <span>Histórico</span>
             </Button>
             <div className="min-w-0">
-              <p className="text-[11px] text-[#7C8292] truncate">
+              <p className="text-[11px] text-ink-subtle truncate">
                 {selected.category} · {selected.analysisDateLabel}
               </p>
-              <h2 className="text-base font-semibold text-white truncate">{selected.title}</h2>
+              <h2 className="text-base font-semibold text-ink truncate">{selected.title}</h2>
             </div>
           </div>
 
@@ -204,7 +204,7 @@ export const ReportsView: React.FC = () => {
               {exportingFormat === 'xlsx' ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <FileSpreadsheet className="w-4 h-4 text-[#00E5FF]" />
+                <FileSpreadsheet className="w-4 h-4 text-brand-blue" />
               )}
               <span>Exportar Excel</span>
             </Button>
@@ -224,24 +224,24 @@ export const ReportsView: React.FC = () => {
         </div>
 
         {/* Documento com identidade visual DATA AI AGENT */}
-        <div className="rounded-xl bg-[#0E1018] border border-white/[0.1] overflow-hidden">
+        <div className="rounded-xl bg-surface-inset border border-line overflow-hidden">
           {/* Cabeçalho executivo fixo */}
-          <div className="bg-[#0A0B10] border-b border-white/[0.08] p-6 relative">
+          <div className="bg-surface-inset border-b border-line p-6 relative">
             <div className="absolute top-0 left-0 right-0 h-[3px] flex">
-              <div className="w-2/3 bg-[#00E5FF]" />
-              <div className="w-1/3 bg-[#7C5CFF]" />
+              <div className="w-2/3 bg-brand-blue" />
+              <div className="w-1/3 bg-brand-purple" />
             </div>
 
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="space-y-1.5">
-                <p className="font-display text-xs font-bold tracking-[0.14em] text-[#00E5FF]">
-                  DATA AI <span className="text-white">AGENT</span> · RELATÓRIO EXECUTIVO
+                <p className="font-display text-xs font-bold tracking-[0.14em] text-brand-blue">
+                  DATA AI <span className="text-ink">AGENT</span> · RELATÓRIO EXECUTIVO
                 </p>
-                <h1 className="font-display text-2xl font-bold text-white leading-tight">
+                <h1 className="font-display text-2xl font-bold text-ink leading-tight">
                   {selected.title}
                 </h1>
-                <p className="text-xs text-[#A0A5B0]">
-                  Base: <span className="text-white">{selected.datasetInfo.name}</span> ({selected.datasetInfo.sourceType.toUpperCase()} · {selected.datasetInfo.sizeLabel})
+                <p className="text-xs text-ink-muted">
+                  Base: <span className="text-ink">{selected.datasetInfo.name}</span> ({selected.datasetInfo.sourceType.toUpperCase()} · {selected.datasetInfo.sizeLabel})
                   {' · '}
                   <span className="tabular-nums">{selected.datasetInfo.rowCount.toLocaleString('pt-BR')}</span> registros
                   {' · '}
@@ -251,12 +251,12 @@ export const ReportsView: React.FC = () => {
                 </p>
               </div>
 
-              <div className="text-left md:text-right text-xs text-[#A0A5B0] space-y-0.5 shrink-0">
-                <p>Data da análise: <span className="text-white tabular-nums">{selected.analysisDateLabel}</span></p>
-                <p>Responsável: <span className="text-white">{selected.author}</span></p>
+              <div className="text-left md:text-right text-xs text-ink-muted space-y-0.5 shrink-0">
+                <p>Data da análise: <span className="text-ink tabular-nums">{selected.analysisDateLabel}</span></p>
+                <p>Responsável: <span className="text-ink">{selected.author}</span></p>
                 <p>
                   Grau de evidência:{' '}
-                  <span className="text-[#00E5FF] font-medium capitalize">{selected.confidenceLevel}</span>
+                  <span className="text-brand-blue font-medium capitalize">{selected.confidenceLevel}</span>
                   {' · '}
                   {selected.aiGenerated ? 'Narrativa com IA' : 'Síntese estatística direta'}
                 </p>
@@ -265,7 +265,7 @@ export const ReportsView: React.FC = () => {
           </div>
 
           {/* Paginação por seções */}
-          <div className="px-6 py-3 bg-[#11131C] border-b border-white/[0.08] flex items-center justify-between gap-3 overflow-x-auto">
+          <div className="px-6 py-3 bg-card border-b border-line flex items-center justify-between gap-3 overflow-x-auto">
             <div className="flex items-center gap-1">
               {REPORT_PAGES.map((p) => (
                 <button
@@ -274,15 +274,15 @@ export const ReportsView: React.FC = () => {
                   onClick={() => setActivePage(p.id)}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                     activePage === p.id
-                      ? 'bg-[#1C2030] text-white'
-                      : 'text-[#A0A5B0] hover:text-white'
+                      ? 'bg-card text-ink'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {p.label}
                 </button>
               ))}
             </div>
-            <span className="text-[11px] text-[#6E7484] whitespace-nowrap tabular-nums shrink-0">
+            <span className="text-[11px] text-ink-subtle whitespace-nowrap tabular-nums shrink-0">
               Página {activePage + 1} de {REPORT_PAGES.length}
             </span>
           </div>
@@ -292,30 +292,30 @@ export const ReportsView: React.FC = () => {
             {activePage === 0 && (
               <>
                 <section className="space-y-2">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">01.</span>Resumo executivo
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">01.</span>Resumo executivo
                   </h3>
-                  <p className="text-sm text-[#D1D5E0] leading-relaxed">
+                  <p className="text-sm text-ink leading-relaxed">
                     {selected.executiveSummary}
                   </p>
                 </section>
 
                 <section className="space-y-3">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">02.</span>Indicadores principais
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">02.</span>Indicadores principais
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     {selected.metrics.map((m) => (
                       <div
                         key={m.label}
-                        className="rounded-lg bg-[#11131C] border border-white/[0.08] p-4"
+                        className="rounded-lg bg-card border border-line p-4"
                       >
-                        <p className="text-xs text-[#A0A5B0]">{m.label}</p>
-                        <p className="mt-1.5 font-display text-2xl font-semibold text-white tabular-nums truncate">
+                        <p className="text-xs text-ink-muted">{m.label}</p>
+                        <p className="mt-1.5 font-display text-2xl font-semibold text-ink tabular-nums truncate">
                           {m.value}
                         </p>
                         {m.delta && (
-                          <p className="mt-1 text-[11px] text-[#00E5FF] tabular-nums">{m.delta}</p>
+                          <p className="mt-1 text-[11px] text-brand-blue tabular-nums">{m.delta}</p>
                         )}
                       </div>
                     ))}
@@ -323,8 +323,8 @@ export const ReportsView: React.FC = () => {
                 </section>
 
                 {selected.dataLimitations && (
-                  <div className="rounded-lg bg-[#181428] border border-[#7C5CFF]/35 p-4 text-xs text-[#D1D5E0] leading-relaxed">
-                    <strong className="text-white">Limites e transparência dos dados:</strong>{' '}
+                  <div className="rounded-lg bg-card border border-brand-purple/35 p-4 text-xs text-ink leading-relaxed">
+                    <strong className="text-ink">Limites e transparência dos dados:</strong>{' '}
                     {selected.dataLimitations}
                   </div>
                 )}
@@ -334,16 +334,16 @@ export const ReportsView: React.FC = () => {
             {activePage === 1 && (
               <div className="space-y-6">
                 <section className="space-y-2">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">03.</span>Comparações e tendências
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">03.</span>Comparações e tendências
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-[#C6CBD6] leading-relaxed">
-                    <div className="rounded-lg bg-[#11131C] border border-white/[0.08] p-4">
-                      <p className="text-xs font-semibold text-white mb-1">Comparações</p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-ink-muted leading-relaxed">
+                    <div className="rounded-lg bg-card border border-line p-4">
+                      <p className="text-xs font-semibold text-ink mb-1">Comparações</p>
                       <p>{selected.comparisonsSummary}</p>
                     </div>
-                    <div className="rounded-lg bg-[#11131C] border border-white/[0.08] p-4">
-                      <p className="text-xs font-semibold text-white mb-1">Tendências</p>
+                    <div className="rounded-lg bg-card border border-line p-4">
+                      <p className="text-xs font-semibold text-ink mb-1">Tendências</p>
                       <p>{selected.trendsSummary}</p>
                     </div>
                   </div>
@@ -369,24 +369,24 @@ export const ReportsView: React.FC = () => {
             {activePage === 2 && (
               <div className="space-y-6">
                 <section className="space-y-4">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">04.</span>Tabelas consolidadas
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">04.</span>Tabelas consolidadas
                   </h3>
                   {selected.tables.length === 0 ? (
-                    <p className="text-xs text-[#A0A5B0]">Nenhuma tabela consolidada disponível.</p>
+                    <p className="text-xs text-ink-muted">Nenhuma tabela consolidada disponível.</p>
                   ) : (
                     selected.tables.map((tbl, ti) => (
                       <div
                         key={ti}
-                        className="rounded-lg bg-[#11131C] border border-white/[0.08] overflow-hidden"
+                        className="rounded-lg bg-card border border-line overflow-hidden"
                       >
-                        <div className="px-4 py-2.5 border-b border-white/[0.08] text-xs font-semibold text-white">
+                        <div className="px-4 py-2.5 border-b border-line text-xs font-semibold text-ink">
                           {tbl.title}
                         </div>
                         <div className="overflow-x-auto">
                           <table className="w-full text-xs">
                             <thead>
-                              <tr className="text-left text-[#7C8292] border-b border-white/[0.06] bg-[#0D0F17]">
+                              <tr className="text-left text-ink-subtle border-b border-line bg-surface-inset">
                                 {tbl.columns.map((c, ci) => (
                                   <th
                                     key={ci}
@@ -399,16 +399,16 @@ export const ReportsView: React.FC = () => {
                                 ))}
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-white/[0.04]">
+                            <tbody className="divide-y divide-line">
                               {tbl.rows.slice(0, 15).map((row, ri) => (
-                                <tr key={ri} className="hover:bg-white/[0.02]">
+                                <tr key={ri} className="hover:bg-fill-subtle">
                                   {row.map((val, ci) => (
                                     <td
                                       key={ci}
                                       className={`py-2 px-3 whitespace-nowrap ${
                                         typeof val === 'number'
-                                          ? 'text-right font-mono tabular-nums text-white'
-                                          : 'text-[#C6CBD6]'
+                                          ? 'text-right font-mono tabular-nums text-ink'
+                                          : 'text-ink-muted'
                                       }`}
                                     >
                                       {typeof val === 'number' ? formatNumber(val) : String(val)}
@@ -426,19 +426,19 @@ export const ReportsView: React.FC = () => {
 
                 <section className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-[#A78BFA]" />
-                    <h3 className="text-sm font-semibold text-white">
-                      <span className="text-[#00E5FF] mr-1">05.</span>Anomalias identificadas
+                    <AlertTriangle className="w-4 h-4 text-brand-purple" />
+                    <h3 className="text-sm font-semibold text-ink">
+                      <span className="text-brand-blue mr-1">05.</span>Anomalias identificadas
                     </h3>
                   </div>
-                  <p className="text-sm text-[#C6CBD6] leading-relaxed">
+                  <p className="text-sm text-ink-muted leading-relaxed">
                     {selected.anomaliesSummary}
                   </p>
                   {selected.anomalies?.samples?.length > 0 && (
-                    <div className="rounded-lg bg-[#11131C] border border-white/[0.08] overflow-x-auto">
+                    <div className="rounded-lg bg-card border border-line overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
-                          <tr className="text-left text-[#7C8292] border-b border-white/[0.06] bg-[#0D0F17]">
+                          <tr className="text-left text-ink-subtle border-b border-line bg-surface-inset">
                             <th className="py-2 px-3 font-medium">Registro</th>
                             <th className="py-2 px-3 font-medium">Referência</th>
                             <th className="py-2 px-3 font-medium">Data</th>
@@ -447,15 +447,15 @@ export const ReportsView: React.FC = () => {
                             <th className="py-2 px-3 font-medium">Desvio</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.04]">
+                        <tbody className="divide-y divide-line">
                           {selected.anomalies.samples.map((a, idx) => (
                             <tr key={idx}>
-                              <td className="py-2 px-3 font-mono text-[#A0A5B0] tabular-nums">#{a.rowIndex}</td>
-                              <td className="py-2 px-3 text-white">{a.label}</td>
-                              <td className="py-2 px-3 text-[#A0A5B0] tabular-nums">{a.date || '—'}</td>
-                              <td className="py-2 px-3 text-right font-mono text-white tabular-nums">{formatNumber(a.value)}</td>
-                              <td className="py-2 px-3 text-right font-mono text-[#00E5FF] tabular-nums">{a.zScore.toFixed(2).replace('.', ',')}</td>
-                              <td className="py-2 px-3 text-[#A78BFA] capitalize">{a.direction}</td>
+                              <td className="py-2 px-3 font-mono text-ink-muted tabular-nums">#{a.rowIndex}</td>
+                              <td className="py-2 px-3 text-ink">{a.label}</td>
+                              <td className="py-2 px-3 text-ink-muted tabular-nums">{a.date || '—'}</td>
+                              <td className="py-2 px-3 text-right font-mono text-ink tabular-nums">{formatNumber(a.value)}</td>
+                              <td className="py-2 px-3 text-right font-mono text-brand-blue tabular-nums">{a.zScore.toFixed(2).replace('.', ',')}</td>
+                              <td className="py-2 px-3 text-brand-purple capitalize">{a.direction}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -469,14 +469,14 @@ export const ReportsView: React.FC = () => {
             {activePage === 3 && (
               <div className="space-y-6">
                 <section className="space-y-2.5">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">06.</span>Principais descobertas
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">06.</span>Principais descobertas
                   </h3>
-                  <ul className="space-y-2 text-sm text-[#D1D5E0]">
+                  <ul className="space-y-2 text-sm text-ink">
                     {selected.keyFindings.map((item, idx) => (
                       <li
                         key={idx}
-                        className="rounded-lg bg-[#11131C] border border-white/[0.06] px-4 py-3 leading-relaxed"
+                        className="rounded-lg bg-card border border-line px-4 py-3 leading-relaxed"
                       >
                         {item}
                       </li>
@@ -485,25 +485,25 @@ export const ReportsView: React.FC = () => {
                 </section>
 
                 <section className="space-y-2">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">07.</span>Conclusões
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">07.</span>Conclusões
                   </h3>
-                  <p className="text-sm text-[#D1D5E0] leading-relaxed">{selected.conclusions}</p>
+                  <p className="text-sm text-ink leading-relaxed">{selected.conclusions}</p>
                 </section>
 
                 <section className="space-y-2">
-                  <h3 className="text-sm font-semibold text-white">
-                    <span className="text-[#00E5FF] mr-2">08.</span>Próximos passos recomendados
+                  <h3 className="text-sm font-semibold text-ink">
+                    <span className="text-brand-blue mr-2">08.</span>Próximos passos recomendados
                   </h3>
-                  <ul className="space-y-1.5 text-sm text-[#C6CBD6] list-disc list-inside">
+                  <ul className="space-y-1.5 text-sm text-ink-muted list-disc list-inside">
                     {selected.recommendations.map((rec, idx) => (
                       <li key={idx} className="leading-relaxed">{rec}</li>
                     ))}
                   </ul>
                 </section>
 
-                <div className="rounded-lg bg-[#181428] border border-[#7C5CFF]/35 p-4 text-xs text-[#D1D5E0] leading-relaxed">
-                  <strong className="text-white">
+                <div className="rounded-lg bg-card border border-brand-purple/35 p-4 text-xs text-ink leading-relaxed">
+                  <strong className="text-ink">
                     Grau de evidência: {selected.confidenceLevel.toUpperCase()}.
                   </strong>{' '}
                   {selected.dataLimitations}
@@ -513,7 +513,7 @@ export const ReportsView: React.FC = () => {
           </div>
 
           {/* Rodapé de paginação */}
-          <div className="px-6 py-3.5 bg-[#0A0B10] border-t border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="px-6 py-3.5 bg-surface-inset border-t border-line flex items-center justify-between gap-3">
             <Button
               variant="ghost"
               size="sm"
@@ -523,7 +523,7 @@ export const ReportsView: React.FC = () => {
               <ChevronLeft className="w-4 h-4" />
               <span>Anterior</span>
             </Button>
-            <span className="text-[11px] text-[#6E7484] tabular-nums">
+            <span className="text-[11px] text-ink-subtle tabular-nums">
               DATA AI AGENT · Página {activePage + 1} de {REPORT_PAGES.length}
             </span>
             <Button
@@ -564,12 +564,12 @@ export const ReportsView: React.FC = () => {
 
       {!backendLoading && backendDatasets.length === 0 ? (
         <Panel className="p-10 text-center space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF]/25 flex items-center justify-center mx-auto">
-            <FileBarChart2 className="w-6 h-6 text-[#00E5FF]" />
+          <div className="w-12 h-12 rounded-xl bg-brand-blue/10 border border-brand-blue/25 flex items-center justify-center mx-auto">
+            <FileBarChart2 className="w-6 h-6 text-brand-blue" />
           </div>
           <div className="space-y-1.5 max-w-md mx-auto">
-            <h3 className="text-base font-semibold text-white">Importe uma base para gerar relatórios</h3>
-            <p className="text-sm text-[#A0A5B0]">
+            <h3 className="text-base font-semibold text-ink">Importe uma base para gerar relatórios</h3>
+            <p className="text-sm text-ink-muted">
               Os relatórios executivos são criados exclusivamente sobre dados reais processados pela plataforma em CSV, XLSX ou XLS.
             </p>
           </div>
@@ -582,29 +582,29 @@ export const ReportsView: React.FC = () => {
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative max-w-sm w-full">
-              <Search className="w-4 h-4 text-[#6E7484] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar no histórico de relatórios..."
-                className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#11131C] border border-white/[0.1] text-xs text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
               />
             </div>
-            <p className="text-xs text-[#6E7484] tabular-nums">
+            <p className="text-xs text-ink-subtle tabular-nums">
               {filteredReports.length} relatório(s) no histórico
             </p>
           </div>
 
           {loadingList ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A0A5B0]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#00E5FF]" />
+            <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
               <span>Carregando histórico...</span>
             </div>
           ) : filteredReports.length === 0 ? (
             <Panel className="p-8 text-center space-y-3">
-              <p className="text-sm font-medium text-white">Nenhum relatório gerado ainda</p>
-              <p className="text-xs text-[#A0A5B0]">
-                Clique em <strong className="text-white">Gerar relatório</strong> para transformar qualquer base importada em um documento executivo pronto para PDF e Excel.
+              <p className="text-sm font-medium text-ink">Nenhum relatório gerado ainda</p>
+              <p className="text-xs text-ink-muted">
+                Clique em <strong className="text-ink">Gerar relatório</strong> para transformar qualquer base importada em um documento executivo pronto para PDF e Excel.
               </p>
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <FileBarChart2 className="w-4 h-4" />
@@ -616,24 +616,24 @@ export const ReportsView: React.FC = () => {
               {filteredReports.map((rep) => (
                 <Panel key={rep.id} className="p-5 flex flex-col justify-between gap-4">
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-3 text-[11px] text-[#7C8292]">
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-ink-subtle">
                       <span className="truncate">
                         {rep.category} · {rep.datasetName}
                       </span>
-                      <span className="capitalize shrink-0 text-[#00E5FF]">
+                      <span className="capitalize shrink-0 text-brand-blue">
                         Evidência {rep.confidenceLevel}
                       </span>
                     </div>
-                    <h3 className="text-base font-semibold text-white">{rep.title}</h3>
-                    <p className="text-xs text-[#A0A5B0] line-clamp-2 leading-relaxed">
+                    <h3 className="text-base font-semibold text-ink">{rep.title}</h3>
+                    <p className="text-xs text-ink-muted line-clamp-2 leading-relaxed">
                       {rep.executiveSummary}
                     </p>
-                    <p className="text-[11px] text-[#6E7484] tabular-nums">
+                    <p className="text-[11px] text-ink-subtle tabular-nums">
                       {formatDateTime(rep.createdAt)} · {rep.datasetInfo.rowCount.toLocaleString('pt-BR')} reg. · {rep.author}
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <Button
                         variant="ghost"
@@ -671,7 +671,7 @@ export const ReportsView: React.FC = () => {
                             type="button"
                             onClick={() => setPendingDeleteId(rep.id)}
                             title="Remover do histórico"
-                            className="h-8 w-8 rounded-lg border border-white/[0.08] text-[#7C8292] hover:text-white hover:border-white/[0.2] inline-flex items-center justify-center cursor-pointer"
+                            className="h-8 w-8 rounded-lg border border-line text-ink-subtle hover:text-ink hover:border-line inline-flex items-center justify-center cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -716,21 +716,21 @@ export const ReportsView: React.FC = () => {
           {formError && <ErrorBanner message={formError} onDismiss={() => setFormError(null)} />}
 
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">Título do relatório</label>
+            <label className="block text-xs text-ink-muted mb-1">Título do relatório</label>
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ex.: Fechamento Executivo de Vendas — Trimestre"
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">Base de dados real</label>
+            <label className="block text-xs text-ink-muted mb-1">Base de dados real</label>
             <select
               value={datasetId}
               onChange={(e) => setDatasetId(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
             >
               {backendDatasets.map((ds) => (
                 <option key={ds.id} value={ds.id}>
@@ -742,25 +742,25 @@ export const ReportsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Foco / Categoria</label>
+              <label className="block text-xs text-ink-muted mb-1">Foco / Categoria</label>
               <input
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Responsável</label>
+              <label className="block text-xs text-ink-muted mb-1">Responsável</label>
               <input
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">
+            <label className="block text-xs text-ink-muted mb-1">
               Orientação adicional para a análise (opcional)
             </label>
             <textarea
@@ -768,7 +768,7 @@ export const ReportsView: React.FC = () => {
               onChange={(e) => setExtraInstructions(e.target.value)}
               rows={2}
               placeholder="Ex.: Destacar concentração por região e riscos de outliers."
-              className="w-full p-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] resize-none"
+              className="w-full p-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue resize-none"
             />
           </div>
 
@@ -777,11 +777,11 @@ export const ReportsView: React.FC = () => {
               type="checkbox"
               checked={useAi}
               onChange={(e) => setUseAi(e.target.checked)}
-              className="mt-0.5 accent-[#00E5FF]"
+              className="mt-0.5 accent-[#4169FF]"
             />
-            <span className="text-xs text-[#C6CBD6] leading-relaxed">
+            <span className="text-xs text-ink-muted leading-relaxed">
               Redigir resumo, descobertas e conclusões fundamentadas com IA (Gemini).
-              <span className="block text-[11px] text-[#6E7484]">
+              <span className="block text-[11px] text-ink-subtle">
                 Quando desmarcado, gera síntese estatística direta apenas com os números reais do Python.
               </span>
             </span>

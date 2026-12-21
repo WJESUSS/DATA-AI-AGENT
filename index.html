@@ -3,17 +3,41 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DATA AI AGENT — Plataforma de Análise de Dados com IA</title>
-    <meta name="description" content="Plataforma profissional de análise de dados com inteligência artificial, consultas SQL, notebooks Python, dashboards e chat analítico." />
-    <meta property="og:title" content="DATA AI AGENT — Plataforma de Análise de Dados com IA" />
-    <meta property="og:description" content="Plataforma profissional de análise de dados com inteligência artificial, consultas SQL, notebooks Python, dashboards e chat analítico." />
+    <title>DATA AI AGENT 2.0 — Plataforma de Análise de Dados com IA</title>
+    <meta name="description" content="Plataforma futurista de análise de dados com inteligência artificial, consultas SQL, laboratório Python, dashboards dinâmicos, relatórios executivos e chat analítico." />
+    <meta property="og:title" content="DATA AI AGENT 2.0 — Plataforma de Análise de Dados com IA" />
+    <meta property="og:description" content="Plataforma futurista de análise de dados com inteligência artificial, consultas SQL, laboratório Python, dashboards dinâmicos, relatórios executivos e chat analítico." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('data_ai_agent_theme');
+          if (!saved) {
+            var rawSettings = localStorage.getItem('data_ai_agent_v1_settings');
+            if (rawSettings) {
+              var parsed = JSON.parse(rawSettings);
+              if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) {
+                saved = parsed.theme;
+              }
+            }
+          }
+          var theme = saved === 'light' ? 'light' : 'dark';
+          var root = document.documentElement;
+          root.classList.toggle('dark', theme === 'dark');
+          root.setAttribute('data-theme', theme);
+          root.style.colorScheme = theme;
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      })();
+    </script>
   </head>
-  <body class="bg-[#0A0B10] text-white antialiased selection:bg-[#00E5FF]/25 selection:text-white">
+  <body class="bg-canvas text-ink antialiased selection:bg-[#4169FF]/25 selection:text-ink">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -58,31 +58,31 @@ const AGENT_META: Record<
     label: 'Agente Orquestrador',
     shortLabel: 'Orquestrador',
     icon: GitBranch,
-    color: 'text-[#00E5FF]',
+    color: 'text-brand-blue',
   },
   sql_agent: {
     label: 'Agente SQL',
     shortLabel: 'SQL',
     icon: Database,
-    color: 'text-[#38BDF8]',
+    color: 'text-brand-blue',
   },
   python_agent: {
     label: 'Agente Python',
     shortLabel: 'Python',
     icon: Code2,
-    color: 'text-[#7C5CFF]',
+    color: 'text-brand-purple',
   },
   viz_agent: {
     label: 'Agente Visualização',
     shortLabel: 'Visualização',
     icon: BarChart3,
-    color: 'text-[#A78BFA]',
+    color: 'text-brand-purple',
   },
   analyst_agent: {
     label: 'Agente Analista',
     shortLabel: 'Analista',
     icon: ShieldCheck,
-    color: 'text-emerald-400',
+    color: 'text-status-success',
   },
 };
 
@@ -100,23 +100,23 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
 };
 
 const STATUS_STYLE: Record<StepStatus, { label: string; className: string }> = {
-  completed: { label: 'Concluída', className: 'text-emerald-400' },
-  retried: { label: 'Reexecutada', className: 'text-[#00E5FF]' },
-  skipped: { label: 'Dispensada', className: 'text-[#6E7484]' },
-  failed: { label: 'Falha', className: 'text-rose-400' },
+  completed: { label: 'Concluída', className: 'text-status-success' },
+  retried: { label: 'Reexecutada', className: 'text-brand-blue' },
+  skipped: { label: 'Dispensada', className: 'text-ink-subtle' },
+  failed: { label: 'Falha', className: 'text-status-danger' },
 };
 
 const TRACE_STATUS_STYLE: Record<AnalysisTrace['status'], { label: string; className: string }> = {
-  completed: { label: 'Concluída', className: 'text-emerald-400' },
-  partial: { label: 'Parcial', className: 'text-amber-300' },
-  failed: { label: 'Falha', className: 'text-rose-400' },
+  completed: { label: 'Concluída', className: 'text-status-success' },
+  partial: { label: 'Parcial', className: 'text-status-warning' },
+  failed: { label: 'Falha', className: 'text-status-danger' },
 };
 
 const LOG_LEVEL_STYLE: Record<AgentLogEntry['level'], { label: string; className: string }> = {
-  info: { label: 'INFO', className: 'text-[#A0A5B0]' },
-  success: { label: 'OK', className: 'text-emerald-400' },
-  warn: { label: 'AVISO', className: 'text-amber-300' },
-  error: { label: 'ERRO', className: 'text-rose-400' },
+  info: { label: 'INFO', className: 'text-ink-muted' },
+  success: { label: 'OK', className: 'text-status-success' },
+  warn: { label: 'AVISO', className: 'text-status-warning' },
+  error: { label: 'ERRO', className: 'text-status-danger' },
 };
 
 function formatTimeOnly(iso: string): string {
@@ -134,7 +134,7 @@ function formatTimeOnly(iso: string): string {
 function renderFormattedText(text: string): React.ReactNode {
   const lines = text.split('\n');
   return (
-    <div className="space-y-1.5 text-sm text-[#D7DBE3] leading-relaxed">
+    <div className="space-y-1.5 text-sm text-ink leading-relaxed">
       {lines.map((raw, i) => {
         const line = raw.trim();
         if (!line) return <div key={i} className="h-1" />;
@@ -142,7 +142,7 @@ function renderFormattedText(text: string): React.ReactNode {
           content.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, idx) => {
             if (part.startsWith('**') && part.endsWith('**')) {
               return (
-                <strong key={idx} className="font-semibold text-white">
+                <strong key={idx} className="font-semibold text-ink">
                   {part.slice(2, -2)}
                 </strong>
               );
@@ -151,7 +151,7 @@ function renderFormattedText(text: string): React.ReactNode {
               return (
                 <code
                   key={idx}
-                  className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[12px] text-[#00E5FF]"
+                  className="px-1.5 py-0.5 rounded bg-fill-hover font-mono text-[12px] text-brand-blue"
                 >
                   {part.slice(1, -1)}
                 </code>
@@ -162,14 +162,14 @@ function renderFormattedText(text: string): React.ReactNode {
 
         if (line.startsWith('### ')) {
           return (
-            <h4 key={i} className="text-sm font-semibold text-white pt-1.5">
+            <h4 key={i} className="text-sm font-semibold text-ink pt-1.5">
               {renderInline(line.slice(4))}
             </h4>
           );
         }
         if (line.startsWith('## ')) {
           return (
-            <h3 key={i} className="text-[15px] font-semibold text-white pt-2">
+            <h3 key={i} className="text-[15px] font-semibold text-ink pt-2">
               {renderInline(line.slice(3))}
             </h3>
           );
@@ -177,7 +177,7 @@ function renderFormattedText(text: string): React.ReactNode {
         if (line.startsWith('- ') || line.startsWith('* ')) {
           return (
             <div key={i} className="flex items-start gap-2 pl-1">
-              <span className="mt-2 w-1 h-1 rounded-full bg-[#00E5FF] shrink-0" />
+              <span className="mt-2 w-1 h-1 rounded-full bg-brand-blue shrink-0" />
               <p>{renderInline(line.slice(2))}</p>
             </div>
           );
@@ -196,26 +196,26 @@ const StepCard: React.FC<{ step: AgentStepRecord; index: number }> = ({ step, in
   const hasPayload = Boolean(step.inputPreview || step.outputPreview || step.error);
 
   return (
-    <div className="rounded-xl bg-[#0D0F17] border border-white/[0.08] overflow-hidden">
+    <div className="rounded-xl bg-surface-inset border border-line overflow-hidden">
       <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#141724] border border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-8 h-8 rounded-lg bg-card border border-line flex items-center justify-center shrink-0 mt-0.5">
             <Icon className={`w-4 h-4 ${meta.color}`} />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-[11px] text-[#6E7484] tabular-nums">
+              <span className="text-[11px] text-ink-subtle tabular-nums">
                 {String(index + 1).padStart(2, '0')}
               </span>
-              <span className="text-xs font-semibold text-white">{step.agentName}</span>
-              <span className="text-xs text-[#6E7484]">·</span>
-              <span className="text-xs text-[#D7DBE3]">{step.title}</span>
+              <span className="text-xs font-semibold text-ink">{step.agentName}</span>
+              <span className="text-xs text-ink-subtle">·</span>
+              <span className="text-xs text-ink">{step.title}</span>
             </div>
-            <p className="mt-1 text-xs text-[#A0A5B0] leading-relaxed">{step.summary}</p>
+            <p className="mt-1 text-xs text-ink-muted leading-relaxed">{step.summary}</p>
             {step.toolsUsed.length > 0 && (
-              <p className="mt-1.5 text-[11px] text-[#6E7484]">
+              <p className="mt-1.5 text-[11px] text-ink-subtle">
                 Ferramenta{step.toolsUsed.length > 1 ? 's' : ''}:{' '}
-                <span className="text-[#C7CCD6] font-mono">
+                <span className="text-ink-muted font-mono">
                   {step.toolsUsed.map((t) => TOOL_DISPLAY_NAMES[t] || t).join(', ')}
                 </span>
               </p>
@@ -226,7 +226,7 @@ const StepCard: React.FC<{ step: AgentStepRecord; index: number }> = ({ step, in
         <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pl-11 sm:pl-0">
           <div className="text-right">
             <p className={`text-xs font-medium ${st.className}`}>{st.label}</p>
-            <p className="text-[11px] text-[#6E7484] tabular-nums">
+            <p className="text-[11px] text-ink-subtle tabular-nums">
               {formatNumber(step.durationMs)} ms
             </p>
           </div>
@@ -234,7 +234,7 @@ const StepCard: React.FC<{ step: AgentStepRecord; index: number }> = ({ step, in
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="p-1.5 rounded-lg text-[#A0A5B0] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle cursor-pointer"
               aria-label={expanded ? 'Ocultar detalhes técnicos' : 'Ver detalhes técnicos'}
             >
               {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -244,9 +244,9 @@ const StepCard: React.FC<{ step: AgentStepRecord; index: number }> = ({ step, in
       </div>
 
       {expanded && hasPayload && (
-        <div className="px-4 pb-4 pt-2 border-t border-white/[0.06] space-y-3 bg-[#090A0F]">
+        <div className="px-4 pb-4 pt-2 border-t border-line space-y-3 bg-surface-inset">
           {step.error && (
-            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200 font-mono">
+            <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-status-danger font-mono">
               {step.error}
             </div>
           )}
@@ -461,7 +461,7 @@ export const AnalysisProcessView: React.FC = () => {
             }}
             disabled={backendDatasets.length === 0 || running}
             aria-label="Base de dados para análise"
-            className="h-10 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] lg:w-[230px] shrink-0 disabled:opacity-50"
+            className="h-10 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue lg:w-[230px] shrink-0 disabled:opacity-50"
           >
             {backendDatasets.length === 0 ? (
               <option value="">Nenhuma base importada</option>
@@ -478,7 +478,7 @@ export const AnalysisProcessView: React.FC = () => {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Envie uma pergunta para o Agente Orquestrador coordenar SQL, Python, Visualização e Analista..."
-            className="flex-1 h-10 px-3.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF]"
+            className="flex-1 h-10 px-3.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
           />
           <Button type="submit" loading={running} className="h-10">
             <Play className="w-4 h-4" />
@@ -500,7 +500,7 @@ export const AnalysisProcessView: React.FC = () => {
           }
         />
       ) : loading ? (
-        <Panel className="p-8 text-center text-sm text-[#A0A5B0]">
+        <Panel className="p-8 text-center text-sm text-ink-muted">
           Carregando histórico de execuções multiagente...
         </Panel>
       ) : traces.length === 0 ? (
@@ -518,11 +518,11 @@ export const AnalysisProcessView: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Coluna esquerda: lista de execuções */}
           <Panel className="lg:col-span-3 overflow-hidden">
-            <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
-              <p className="text-xs font-semibold text-white">Execuções</p>
-              <span className="text-[11px] text-[#6E7484] tabular-nums">{traces.length}</span>
+            <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+              <p className="text-xs font-semibold text-ink">Execuções</p>
+              <span className="text-[11px] text-ink-subtle tabular-nums">{traces.length}</span>
             </div>
-            <div className="max-h-[760px] overflow-y-auto divide-y divide-white/[0.06]">
+            <div className="max-h-[760px] overflow-y-auto divide-y divide-line">
               {traces.map((tr) => {
                 const isActive = activeTrace?.id === tr.id;
                 const ts = TRACE_STATUS_STYLE[tr.status];
@@ -530,7 +530,7 @@ export const AnalysisProcessView: React.FC = () => {
                   <div
                     key={tr.id}
                     className={`group px-3.5 py-3 flex items-start justify-between gap-2 transition-colors ${
-                      isActive ? 'bg-[#00E5FF]/[0.08]' : 'hover:bg-white/[0.03]'
+                      isActive ? 'bg-brand-blue/[0.08]' : 'hover:bg-fill-subtle'
                     }`}
                   >
                     <button
@@ -538,21 +538,21 @@ export const AnalysisProcessView: React.FC = () => {
                       onClick={() => setActiveTraceId(tr.id)}
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
-                      <p className="text-xs font-medium text-white line-clamp-2 leading-snug">
+                      <p className="text-xs font-medium text-ink line-clamp-2 leading-snug">
                         {tr.question}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
                         <span className={ts.className}>{ts.label}</span>
-                        <span className="text-[#6E7484] tabular-nums">
+                        <span className="text-ink-subtle tabular-nums">
                           {(tr.totalDurationMs / 1000).toFixed(1)}s
                         </span>
                         {tr.retryCount > 0 && (
-                          <span className="text-[#00E5FF] tabular-nums">
+                          <span className="text-brand-blue tabular-nums">
                             {tr.retryCount}x reexec.
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-[10.5px] text-[#6E7484] tabular-nums">
+                      <p className="mt-0.5 text-[10.5px] text-ink-subtle tabular-nums">
                         {tr.datasetName ? `${tr.datasetName} · ` : ''}
                         {formatRelativeTime(tr.createdAt)}
                       </p>
@@ -561,7 +561,7 @@ export const AnalysisProcessView: React.FC = () => {
                       type="button"
                       onClick={() => handleDeleteTrace(tr.id)}
                       aria-label="Excluir execução"
-                      className="opacity-0 group-hover:opacity-100 p-1 text-[#6E7484] hover:text-rose-400 transition-opacity cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -578,11 +578,11 @@ export const AnalysisProcessView: React.FC = () => {
               <Panel className="p-5">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-[#A0A5B0]">Pergunta recebida</p>
-                    <h2 className="mt-1 text-lg font-semibold text-white leading-snug">
+                    <p className="text-xs font-medium text-ink-muted">Pergunta recebida</p>
+                    <h2 className="mt-1 text-lg font-semibold text-ink leading-snug">
                       {activeTrace.question}
                     </h2>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#A0A5B0] tabular-nums">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted tabular-nums">
                       <span className={TRACE_STATUS_STYLE[activeTrace.status].className}>
                         Status: {TRACE_STATUS_STYLE[activeTrace.status].label}
                       </span>
@@ -605,35 +605,35 @@ export const AnalysisProcessView: React.FC = () => {
 
                 {/* Planejamento do Agente Orquestrador */}
                 {activeTrace.plan && (
-                  <div className="mt-5 pt-4 border-t border-white/[0.08] space-y-3">
+                  <div className="mt-5 pt-4 border-t border-line space-y-3">
                     <div className="flex items-center gap-2">
-                      <GitBranch className="w-4 h-4 text-[#00E5FF]" />
-                      <h3 className="text-sm font-semibold text-white">
+                      <GitBranch className="w-4 h-4 text-brand-blue" />
+                      <h3 className="text-sm font-semibold text-ink">
                         Planejamento do Agente Orquestrador
                       </h3>
                     </div>
-                    <p className="text-sm text-[#D7DBE3] leading-relaxed">
-                      <strong className="text-white font-medium">Intenção:</strong>{' '}
+                    <p className="text-sm text-ink leading-relaxed">
+                      <strong className="text-ink font-medium">Intenção:</strong>{' '}
                       {activeTrace.plan.intent}
                     </p>
-                    <p className="text-xs text-[#A0A5B0] leading-relaxed">
+                    <p className="text-xs text-ink-muted leading-relaxed">
                       {activeTrace.plan.rationale}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                      <div className="p-3 rounded-lg bg-[#0D0F17] border border-white/[0.07]">
-                        <p className="text-[11px] text-[#6E7484]">Agente SQL</p>
-                        <p className="mt-0.5 text-xs font-medium text-white">
+                      <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                        <p className="text-[11px] text-ink-subtle">Agente SQL</p>
+                        <p className="mt-0.5 text-xs font-medium text-ink">
                           {activeTrace.plan.requiresSql ? 'Acionado' : 'Dispensado'}
                         </p>
                         {activeTrace.plan.sqlGoal && (
-                          <p className="mt-1 text-[11px] text-[#A0A5B0] line-clamp-2">
+                          <p className="mt-1 text-[11px] text-ink-muted line-clamp-2">
                             {activeTrace.plan.sqlGoal}
                           </p>
                         )}
                       </div>
-                      <div className="p-3 rounded-lg bg-[#0D0F17] border border-white/[0.07]">
-                        <p className="text-[11px] text-[#6E7484]">Agente Python</p>
-                        <p className="mt-0.5 text-xs font-medium text-white">
+                      <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                        <p className="text-[11px] text-ink-subtle">Agente Python</p>
+                        <p className="mt-0.5 text-xs font-medium text-ink">
                           {activeTrace.plan.requiresPython
                             ? TOOL_DISPLAY_NAMES[activeTrace.plan.pythonTool || ''] ||
                               activeTrace.plan.pythonTool ||
@@ -641,20 +641,20 @@ export const AnalysisProcessView: React.FC = () => {
                             : 'Dispensado'}
                         </p>
                         {activeTrace.plan.pythonGoal && (
-                          <p className="mt-1 text-[11px] text-[#A0A5B0] line-clamp-2">
+                          <p className="mt-1 text-[11px] text-ink-muted line-clamp-2">
                             {activeTrace.plan.pythonGoal}
                           </p>
                         )}
                       </div>
-                      <div className="p-3 rounded-lg bg-[#0D0F17] border border-white/[0.07]">
-                        <p className="text-[11px] text-[#6E7484]">Agente Visualização</p>
-                        <p className="mt-0.5 text-xs font-medium text-white">
+                      <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                        <p className="text-[11px] text-ink-subtle">Agente Visualização</p>
+                        <p className="mt-0.5 text-xs font-medium text-ink">
                           {activeTrace.plan.requiresVisualization
                             ? `Gráfico (${activeTrace.plan.preferredChartType || 'bar'})`
                             : 'Dispensado'}
                         </p>
                         {activeTrace.plan.vizGoal && (
-                          <p className="mt-1 text-[11px] text-[#A0A5B0] line-clamp-2">
+                          <p className="mt-1 text-[11px] text-ink-muted line-clamp-2">
                             {activeTrace.plan.vizGoal}
                           </p>
                         )}
@@ -662,8 +662,8 @@ export const AnalysisProcessView: React.FC = () => {
                     </div>
 
                     {activeTrace.plan.missingDataWarning && (
-                      <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200">
-                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-status-warning">
+                        <AlertTriangle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" />
                         <p className="leading-relaxed">{activeTrace.plan.missingDataWarning}</p>
                       </div>
                     )}
@@ -674,10 +674,10 @@ export const AnalysisProcessView: React.FC = () => {
               {/* 2. Etapas e agentes acionados */}
               <Panel className="p-5 space-y-3.5">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="text-sm font-semibold text-ink">
                     Agentes acionados e etapas de execução
                   </h3>
-                  <span className="text-xs text-[#6E7484] tabular-nums">
+                  <span className="text-xs text-ink-subtle tabular-nums">
                     {activeTrace.steps.filter((s) => s.status !== 'skipped').length} de{' '}
                     {activeTrace.steps.length} etapas executadas
                   </span>
@@ -693,15 +693,15 @@ export const AnalysisProcessView: React.FC = () => {
               <Panel className="p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <h3 className="text-sm font-semibold text-white">
+                    <ShieldCheck className="w-4 h-4 text-status-success" />
+                    <h3 className="text-sm font-semibold text-ink">
                       Síntese validada pelo Agente Analista
                     </h3>
                   </div>
                   {activeTrace.analyst && (
                     <span
                       className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                        activeTrace.analyst.approved ? 'text-emerald-400' : 'text-amber-300'
+                        activeTrace.analyst.approved ? 'text-status-success' : 'text-status-warning'
                       }`}
                     >
                       {activeTrace.analyst.approved ? (
@@ -721,10 +721,10 @@ export const AnalysisProcessView: React.FC = () => {
                     {activeTrace.metrics.map((m) => (
                       <div
                         key={m.label}
-                        className="p-3.5 rounded-lg bg-[#0D0F17] border border-white/[0.08]"
+                        className="p-3.5 rounded-lg bg-surface-inset border border-line"
                       >
-                        <p className="text-[11px] text-[#A0A5B0]">{m.label}</p>
-                        <p className="mt-1 font-display text-lg font-semibold text-white tabular-nums">
+                        <p className="text-[11px] text-ink-muted">{m.label}</p>
+                        <p className="mt-1 font-display text-lg font-semibold text-ink tabular-nums">
                           {m.value}
                         </p>
                       </div>
@@ -736,10 +736,10 @@ export const AnalysisProcessView: React.FC = () => {
 
                 {activeTrace.analyst && activeTrace.analyst.issuesFound.length > 0 && (
                   <div className="p-3.5 rounded-lg bg-amber-500/[0.08] border border-amber-500/20 space-y-1.5">
-                    <p className="text-xs font-medium text-amber-200">
+                    <p className="text-xs font-medium text-status-warning">
                       Observações de auditoria do Agente Analista
                     </p>
-                    <ul className="space-y-1 text-xs text-amber-100/90">
+                    <ul className="space-y-1 text-xs text-status-warning">
                       {activeTrace.analyst.issuesFound.map((issue, idx) => (
                         <li key={idx} className="flex items-start gap-2">
                           <span className="mt-1.5 w-1 h-1 rounded-full bg-amber-400 shrink-0" />
@@ -755,10 +755,10 @@ export const AnalysisProcessView: React.FC = () => {
               {activeTrace.chart && activeTrace.chart.data.length > 0 && (
                 <Panel className="p-5">
                   <div className="flex items-center justify-between gap-2 mb-4">
-                    <h3 className="text-sm font-semibold text-white">
+                    <h3 className="text-sm font-semibold text-ink">
                       {activeTrace.chart.title}
                     </h3>
-                    <span className="text-[11px] text-[#6E7484] tabular-nums">
+                    <span className="text-[11px] text-ink-subtle tabular-nums">
                       {activeTrace.chart.data.length} ponto(s) reais · {activeTrace.chart.chartType}
                     </span>
                   </div>
@@ -784,10 +784,10 @@ export const AnalysisProcessView: React.FC = () => {
               {activeTrace.sqlResult && (
                 <Panel className="p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-white">
+                    <h3 className="text-sm font-semibold text-ink">
                       Resultado real do Agente SQL
                     </h3>
-                    <span className="text-xs text-[#6E7484] tabular-nums">
+                    <span className="text-xs text-ink-subtle tabular-nums">
                       {activeTrace.sqlResult.rowCount} linha(s) ·{' '}
                       {activeTrace.sqlResult.executionMs} ms ·{' '}
                       {activeTrace.sqlResult.attempts} tentativa(s)
@@ -803,10 +803,10 @@ export const AnalysisProcessView: React.FC = () => {
                   )}
                   {activeTrace.sqlResult.columns.length > 0 &&
                     activeTrace.sqlResult.rows.length > 0 && (
-                      <div className="rounded-lg border border-white/[0.08] overflow-x-auto bg-[#0A0B10]">
+                      <div className="rounded-lg border border-line overflow-x-auto bg-surface-inset">
                         <table className="w-full text-xs text-left">
                           <thead>
-                            <tr className="border-b border-white/[0.06] text-[#A0A5B0]">
+                            <tr className="border-b border-line text-ink-muted">
                               {activeTrace.sqlResult.columns.map((c) => (
                                 <th key={c} className="px-3.5 py-2 font-medium whitespace-nowrap">
                                   {c}
@@ -814,13 +814,13 @@ export const AnalysisProcessView: React.FC = () => {
                               ))}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-white/[0.05]">
+                          <tbody className="divide-y divide-line">
                             {activeTrace.sqlResult.rows.slice(0, 15).map((row, rIdx) => (
-                              <tr key={rIdx} className="hover:bg-white/[0.02]">
+                              <tr key={rIdx} className="hover:bg-fill-subtle">
                                 {row.map((cell, cIdx) => (
                                   <td
                                     key={cIdx}
-                                    className="px-3.5 py-2 text-[#E4E7EE] tabular-nums whitespace-nowrap"
+                                    className="px-3.5 py-2 text-ink tabular-nums whitespace-nowrap"
                                   >
                                     {cell === null
                                       ? 'NULL'
@@ -846,13 +846,13 @@ export const AnalysisProcessView: React.FC = () => {
               {activeTrace.pythonResult && (
                 <Panel className="p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-white">
+                    <h3 className="text-sm font-semibold text-ink">
                       Resultado real do Agente Python (
                       {TOOL_DISPLAY_NAMES[activeTrace.pythonResult.tool] ||
                         activeTrace.pythonResult.tool}
                       )
                     </h3>
-                    <span className="text-xs text-[#6E7484] tabular-nums">
+                    <span className="text-xs text-ink-subtle tabular-nums">
                       {activeTrace.pythonResult.durationMs} ms
                     </span>
                   </div>
@@ -876,8 +876,8 @@ export const AnalysisProcessView: React.FC = () => {
 
               {/* 7. Logs estruturados */}
               <Panel className="overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <h3 className="text-sm font-semibold text-white">
+                <div className="px-5 py-3.5 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-ink">
                     Logs de execução ({filteredLogs.length})
                   </h3>
                   <div className="flex flex-wrap items-center gap-2">
@@ -885,7 +885,7 @@ export const AnalysisProcessView: React.FC = () => {
                       value={logAgentFilter}
                       onChange={(e) => setLogAgentFilter(e.target.value as 'all' | AgentRoleId)}
                       aria-label="Filtrar log por agente"
-                      className="h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]"
+                      className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
                     >
                       <option value="all">Todos os agentes</option>
                       {Object.entries(AGENT_META).map(([id, m]) => (
@@ -900,7 +900,7 @@ export const AnalysisProcessView: React.FC = () => {
                         setLogLevelFilter(e.target.value as 'all' | AgentLogEntry['level'])
                       }
                       aria-label="Filtrar log por nível"
-                      className="h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]"
+                      className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
                     >
                       <option value="all">Todos os níveis</option>
                       <option value="info">INFO</option>
@@ -910,9 +910,9 @@ export const AnalysisProcessView: React.FC = () => {
                     </select>
                   </div>
                 </div>
-                <div className="max-h-[300px] overflow-y-auto divide-y divide-white/[0.04] bg-[#090A0F] font-mono text-[11.5px]">
+                <div className="max-h-[300px] overflow-y-auto divide-y divide-line bg-surface-inset font-mono text-[11.5px]">
                   {filteredLogs.length === 0 ? (
-                    <p className="p-4 text-[#6E7484]">Nenhum log corresponde aos filtros atuais.</p>
+                    <p className="p-4 text-ink-subtle">Nenhum log corresponde aos filtros atuais.</p>
                   ) : (
                     filteredLogs.map((entry) => {
                       const lv = LOG_LEVEL_STYLE[entry.level];
@@ -922,14 +922,14 @@ export const AnalysisProcessView: React.FC = () => {
                           key={entry.id}
                           className="px-4 py-2 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-3"
                         >
-                          <span className="text-[#6E7484] tabular-nums shrink-0">
+                          <span className="text-ink-subtle tabular-nums shrink-0">
                             {formatTimeOnly(entry.timestamp)}
                           </span>
                           <span className={`font-semibold w-12 shrink-0 ${lv.className}`}>
                             {lv.label}
                           </span>
                           <span className={`w-24 shrink-0 ${ag.color}`}>{ag.shortLabel}</span>
-                          <span className="text-[#D7DBE3] break-words">{entry.message}</span>
+                          <span className="text-ink break-words">{entry.message}</span>
                         </div>
                       );
                     })
@@ -967,15 +967,15 @@ export const AnalysisProcessView: React.FC = () => {
       >
         <div className="space-y-3">
           {activeTrace && (
-            <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.08] text-xs text-[#D7DBE3]">
-              <span className="text-[#6E7484] block mb-1">Pergunta original</span>
+            <div className="p-3 rounded-lg bg-surface-inset border border-line text-xs text-ink">
+              <span className="text-ink-subtle block mb-1">Pergunta original</span>
               {activeTrace.question}
             </div>
           )}
           <div>
             <label
               htmlFor="retry-guidance-input"
-              className="block text-xs font-medium text-[#A0A5B0] mb-1.5"
+              className="block text-xs font-medium text-ink-muted mb-1.5"
             >
               Orientação adicional para o Orquestrador (opcional)
             </label>
@@ -985,7 +985,7 @@ export const AnalysisProcessView: React.FC = () => {
               value={retryGuidance}
               onChange={(e) => setRetryGuidance(e.target.value)}
               placeholder="Ex.: Revise os filtros de data, use agrupamento mensal e confirme os totais via SQL..."
-              className="w-full px-3 py-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF] resize-none"
+              className="w-full px-3 py-2.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-none"
             />
           </div>
         </div>

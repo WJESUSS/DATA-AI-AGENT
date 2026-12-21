@@ -148,15 +148,15 @@ export const HistoryView: React.FC = () => {
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#6E7484] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filtrar eventos no histórico..."
-            className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#11131C] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF]"
+            className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
           />
         </div>
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#11131C] border border-white/[0.08] overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-line overflow-x-auto">
           {[
             { id: 'all', label: 'Todos' },
             { id: 'analysis', label: 'Análises' },
@@ -172,8 +172,8 @@ export const HistoryView: React.FC = () => {
               onClick={() => setTypeFilter(tab.id)}
               className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
                 typeFilter === tab.id
-                  ? 'bg-[#1C2030] text-white'
-                  : 'text-[#A0A5B0] hover:text-white'
+                  ? 'bg-card text-ink'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               {tab.label}
@@ -192,31 +192,31 @@ export const HistoryView: React.FC = () => {
         <Panel className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead>
-              <tr className="border-b border-white/[0.08] text-xs text-[#A0A5B0]">
+              <tr className="border-b border-line text-xs text-ink-muted">
                 <th className="px-5 py-3 font-medium">Atividade</th>
                 <th className="px-4 py-3 font-medium">Módulo</th>
                 <th className="px-4 py-3 font-medium">Data e hora</th>
                 <th className="px-5 py-3 font-medium text-right">Ação</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-line">
               {filtered.map((item) => (
-                <tr key={item.id} className="hover:bg-white/[0.025]">
+                <tr key={item.id} className="hover:bg-fill-subtle transition-colors">
                   <td className="px-5 py-3.5 min-w-[260px]">
-                    <p className="font-medium text-white">{item.title}</p>
-                    <p className="text-xs text-[#A0A5B0] mt-0.5">{item.description}</p>
+                    <p className="font-medium text-ink">{item.title}</p>
+                    <p className="text-xs text-ink-muted mt-0.5">{item.description}</p>
                   </td>
-                  <td className="px-4 py-3.5 text-xs text-[#A0A5B0] whitespace-nowrap">
+                  <td className="px-4 py-3.5 text-xs text-ink-muted whitespace-nowrap">
                     {TYPE_LABELS[item.type]}
                   </td>
-                  <td className="px-4 py-3.5 text-xs text-[#6E7484] tabular-nums whitespace-nowrap">
+                  <td className="px-4 py-3.5 text-xs text-ink-subtle tabular-nums whitespace-nowrap">
                     {formatDateTime(item.timestamp)}
                   </td>
                   <td className="px-5 py-3.5 text-right whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => setActiveRoute(item.route)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#00E5FF] hover:text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-brand-blue hover:text-ink cursor-pointer"
                     >
                       Abrir
                       <ArrowRight className="w-3.5 h-3.5" />

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Cpu,
   MessageSquarePlus,
   Send,
   Sparkles,
@@ -54,7 +55,7 @@ function renderInlineMarkdown(line: string): React.ReactNode[] {
   return line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="font-semibold text-white">
+        <strong key={idx} className="font-semibold text-ink">
           {part.slice(2, -2)}
         </strong>
       );
@@ -63,7 +64,7 @@ function renderInlineMarkdown(line: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[12px] text-[#00E5FF]"
+          className="px-1.5 py-0.5 rounded bg-fill-hover font-mono text-[12px] text-brand-blue"
         >
           {part.slice(1, -1)}
         </code>
@@ -82,14 +83,14 @@ function renderFormattedText(text: string): React.ReactNode {
         if (!line) return <div key={i} className="h-1" />;
         if (line.startsWith('### ')) {
           return (
-            <h4 key={i} className="text-sm font-semibold text-white pt-1.5">
+            <h4 key={i} className="text-sm font-semibold text-ink pt-1.5">
               {renderInlineMarkdown(line.slice(4))}
             </h4>
           );
         }
         if (line.startsWith('## ')) {
           return (
-            <h3 key={i} className="text-[15px] font-semibold text-white pt-2">
+            <h3 key={i} className="text-[15px] font-semibold text-ink pt-2">
               {renderInlineMarkdown(line.slice(3))}
             </h3>
           );
@@ -97,7 +98,7 @@ function renderFormattedText(text: string): React.ReactNode {
         if (line.startsWith('- ') || line.startsWith('* ')) {
           return (
             <div key={i} className="flex items-start gap-2 pl-1">
-              <span className="text-[#00E5FF] mt-1.5 w-1 h-1 rounded-full bg-[#00E5FF] shrink-0" />
+              <span className="text-brand-blue mt-1.5 w-1 h-1 rounded-full bg-brand-blue shrink-0" />
               <p className="leading-relaxed">{renderInlineMarkdown(line.slice(2))}</p>
             </div>
           );
@@ -124,14 +125,14 @@ const ToolTraceBox: React.FC<{ trace: ToolTraceItem[] }> = ({ trace }) => {
   if (!trace || trace.length === 0) return null;
 
   return (
-    <div className="mt-3 rounded-lg border border-white/[0.07] bg-[#0B0D14] overflow-hidden">
+    <div className="mt-3 rounded-lg border border-line bg-surface-inset overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-[#A0A5B0] hover:text-white cursor-pointer"
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer"
       >
         <span className="flex items-center gap-1.5">
-          <Wrench className="w-3.5 h-3.5 text-[#7C5CFF]" />
+          <Wrench className="w-3.5 h-3.5 text-brand-purple" />
           <span>
             {trace.length} ferramenta{trace.length > 1 ? 's' : ''} Pandas executada
             {trace.length > 1 ? 's' : ''} sobre os dados reais
@@ -140,13 +141,13 @@ const ToolTraceBox: React.FC<{ trace: ToolTraceItem[] }> = ({ trace }) => {
         {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
       </button>
       {open && (
-        <div className="border-t border-white/[0.06] divide-y divide-white/[0.05] px-3 py-1">
+        <div className="border-t border-line divide-y divide-line px-3 py-1">
           {trace.map((item, idx) => (
             <div key={idx} className="py-2 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-              <span className="text-white font-medium">
+              <span className="text-ink font-medium">
                 {TOOL_LABELS[item.tool] || item.tool}
               </span>
-              <span className={item.ok ? 'text-[#A0A5B0]' : 'text-amber-400'}>
+              <span className={item.ok ? 'text-ink-muted' : 'text-status-warning'}>
                 {item.summary}
               </span>
             </div>
@@ -164,10 +165,10 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
         {att.metrics.map((m) => (
           <div
             key={m.label}
-            className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.08]"
+            className="p-3 rounded-lg bg-surface-inset border border-line"
           >
-            <p className="text-[11px] text-[#A0A5B0]">{m.label}</p>
-            <p className="mt-1 font-display text-base font-semibold text-white tabular-nums">
+            <p className="text-[11px] text-ink-muted">{m.label}</p>
+            <p className="mt-1 font-display text-base font-semibold text-ink tabular-nums">
               {m.value}
             </p>
           </div>
@@ -178,9 +179,9 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
 
   if (att.type === 'chart' && att.chartData) {
     return (
-      <div className="mt-3 p-4 rounded-lg bg-[#0A0B10] border border-white/[0.08]">
+      <div className="mt-3 p-4 rounded-lg bg-surface-inset border border-line">
         {att.title && (
-          <p className="text-xs font-medium text-white mb-3">{att.title}</p>
+          <p className="text-xs font-medium text-ink mb-3">{att.title}</p>
         )}
         {att.chartType === 'area' ? (
           <AnalyticsAreaChart
@@ -204,15 +205,15 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
 
   if (att.type === 'table' && att.columns && att.rows) {
     return (
-      <div className="mt-3 rounded-lg border border-white/[0.08] overflow-x-auto bg-[#0A0B10]">
+      <div className="mt-3 rounded-lg border border-line overflow-x-auto bg-surface-inset">
         {att.title && (
-          <div className="px-3.5 py-2 border-b border-white/[0.06] text-xs font-medium text-white">
+          <div className="px-3.5 py-2 border-b border-line text-xs font-medium text-ink">
             {att.title}
           </div>
         )}
         <table className="w-full text-xs text-left">
           <thead>
-            <tr className="border-b border-white/[0.06] text-[#A0A5B0]">
+            <tr className="border-b border-line text-ink-muted">
               {att.columns.map((c) => (
                 <th key={c} className="px-3.5 py-2 font-medium whitespace-nowrap">
                   {c}
@@ -220,13 +221,13 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.05]">
+          <tbody className="divide-y divide-line">
             {att.rows.map((row, idx) => (
-              <tr key={idx} className="hover:bg-white/[0.02]">
+              <tr key={idx} className="hover:bg-fill-subtle">
                 {row.map((cell, cIdx) => (
                   <td
                     key={cIdx}
-                    className="px-3.5 py-2 text-[#E4E7EE] tabular-nums whitespace-nowrap"
+                    className="px-3.5 py-2 text-ink tabular-nums whitespace-nowrap"
                   >
                     {typeof cell === 'number' ? formatNumber(cell) : cell}
                   </td>
@@ -398,8 +399,8 @@ export const ChatView: React.FC = () => {
       )}
 
       {backendDatasets.length === 0 && (
-        <Panel className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[#7C5CFF]/30 bg-[#121220]">
-          <p className="text-xs text-[#D7DBE3] leading-relaxed">
+        <Panel className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-brand-purple/30 bg-card">
+          <p className="text-xs text-ink leading-relaxed">
             Nenhuma base real carregada nesta sessão. O Gemini não usa dados fictícios — importe um arquivo CSV, XLSX ou XLS para analisar números reais.
           </p>
           <Button size="sm" onClick={() => setActiveRoute('import')}>
@@ -412,19 +413,19 @@ export const ChatView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[calc(100vh-260px)]">
         {/* Lista lateral de conversas salvas no servidor */}
         <Panel className="lg:col-span-3 flex flex-col overflow-hidden max-h-[680px]">
-          <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
-            <p className="text-xs font-semibold text-white">Histórico</p>
+          <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+            <p className="text-xs font-semibold text-ink">Histórico</p>
             {statusInfo && (
-              <span className="text-[11px] text-[#6E7484] tabular-nums">
+              <span className="text-[11px] text-ink-subtle tabular-nums">
                 {statusInfo.remainingInWindow}/{statusInfo.rateLimitPerMinute} min
               </span>
             )}
           </div>
-          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
+          <div className="flex-1 overflow-y-auto divide-y divide-line">
             {loadingList ? (
-              <p className="p-4 text-xs text-[#6E7484]">Carregando conversas...</p>
+              <p className="p-4 text-xs text-ink-subtle">Carregando conversas...</p>
             ) : sessions.length === 0 ? (
-              <p className="p-4 text-xs text-[#6E7484] leading-relaxed">
+              <p className="p-4 text-xs text-ink-subtle leading-relaxed">
                 Suas conversas desta sessão aparecerão aqui e serão mantidas entre recarregamentos.
               </p>
             ) : (
@@ -434,7 +435,7 @@ export const ChatView: React.FC = () => {
                   <div
                     key={session.id}
                     className={`group flex items-start justify-between gap-2 px-3.5 py-3 transition-colors ${
-                      isActive ? 'bg-[#00E5FF]/[0.08]' : 'hover:bg-white/[0.03]'
+                      isActive ? 'bg-brand-blue/[0.08]' : 'hover:bg-fill-subtle'
                     }`}
                   >
                     <button
@@ -447,10 +448,10 @@ export const ChatView: React.FC = () => {
                       }}
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
-                      <p className="text-xs font-medium text-white truncate">
+                      <p className="text-xs font-medium text-ink truncate">
                         {session.title}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-[#6E7484] tabular-nums">
+                      <p className="mt-0.5 text-[11px] text-ink-subtle tabular-nums">
                         {session.messages.length} msg · {formatRelativeTime(session.updatedAt)}
                       </p>
                     </button>
@@ -458,7 +459,7 @@ export const ChatView: React.FC = () => {
                       type="button"
                       onClick={() => handleDeleteConversation(session.id)}
                       aria-label="Excluir conversa"
-                      className="opacity-0 group-hover:opacity-100 p-1 text-[#6E7484] hover:text-rose-400 transition-opacity cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -471,19 +472,19 @@ export const ChatView: React.FC = () => {
 
         {/* Área principal da conversa */}
         <Panel className="lg:col-span-9 flex flex-col overflow-hidden h-[680px]">
-          <div className="px-5 py-3 border-b border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+          <div className="px-5 py-3 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-white truncate">
+              <p className="text-sm font-semibold text-ink truncate">
                 {activeSession?.title || 'Nova conversa analítica'}
               </p>
-              <p className="text-[11px] text-[#6E7484]">
+              <p className="text-[11px] text-ink-subtle">
                 {statusInfo
                   ? `${statusInfo.model} · Orquestrador + SQL + Python + Visualização + Analista`
                   : 'Arquitetura multiagente'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <label htmlFor="chat-real-dataset" className="text-[11px] text-[#A0A5B0]">
+              <label htmlFor="chat-real-dataset" className="text-[11px] text-ink-muted">
                 Base ativa:
               </label>
               <select
@@ -494,7 +495,7 @@ export const ChatView: React.FC = () => {
                   setActiveExplorerDatasetId(e.target.value);
                 }}
                 disabled={backendDatasets.length === 0}
-                className="h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] max-w-[220px] disabled:opacity-50"
+                className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue max-w-[200px] disabled:opacity-50"
               >
                 {backendDatasets.length === 0 ? (
                   <option value="">Nenhuma base importada</option>
@@ -506,19 +507,28 @@ export const ChatView: React.FC = () => {
                   ))
                 )}
               </select>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setActiveRoute('multi_ai')}
+                className="hidden sm:inline-flex"
+              >
+                <Cpu className="w-3.5 h-3.5 text-brand-blue" />
+                <span>Comparar IAs</span>
+              </Button>
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
             {(!activeSession || activeSession.messages.length === 0) && (
               <div className="h-full flex flex-col items-center justify-center text-center max-w-2xl mx-auto py-6">
-                <div className="w-11 h-11 rounded-xl bg-[#00E5FF]/[0.1] border border-[#00E5FF]/25 flex items-center justify-center mb-4">
-                  <Sparkles className="w-5 h-5 text-[#00E5FF]" />
+                <div className="w-11 h-11 rounded-xl bg-brand-blue/[0.1] border border-brand-blue/25 flex items-center justify-center mb-4">
+                  <Sparkles className="w-5 h-5 text-brand-blue" />
                 </div>
-                <h3 className="text-base font-semibold text-white">
+                <h3 className="text-base font-semibold text-ink">
                   Pergunte sobre os seus dados reais
                 </h3>
-                <p className="mt-1.5 text-sm text-[#A0A5B0] leading-relaxed max-w-lg">
+                <p className="mt-1.5 text-sm text-ink-muted leading-relaxed max-w-lg">
                   O Gemini consulta metadados, planeja a análise e solicita cálculos reais ao motor Python/Pandas antes de responder. Quando não houver coluna suficiente, ele informa claramente.
                 </p>
                 <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
@@ -528,7 +538,7 @@ export const ChatView: React.FC = () => {
                       type="button"
                       disabled={sending}
                       onClick={() => handleSend(q)}
-                      className="px-3.5 py-2.5 rounded-lg bg-[#0D0F17] border border-white/[0.08] hover:border-[#00E5FF]/40 text-xs text-[#D1D5DB] hover:text-white text-left transition-colors cursor-pointer disabled:opacity-50"
+                      className="px-3.5 py-2.5 rounded-lg bg-surface-inset border border-line hover:border-brand-blue/40 text-xs text-ink hover:text-ink text-left transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {q}
                     </button>
@@ -545,18 +555,21 @@ export const ChatView: React.FC = () => {
                 <div
                   className={`max-w-[94%] sm:max-w-[85%] rounded-xl px-4 py-3.5 text-sm leading-relaxed ${
                     msg.role === 'user'
-                      ? 'bg-[#7C5CFF]/20 border border-[#7C5CFF]/35 text-white'
-                      : 'bg-[#141724] border border-white/[0.08] text-[#D7DBE3] w-full'
+                      ? 'bg-brand-purple/20 border border-brand-purple/35 text-ink'
+                      : 'bg-card border border-line text-ink w-full'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 mb-2 text-[11px]">
-                    <span className="font-medium text-white">
+                    <span className="font-medium text-ink">
                       {msg.role === 'user' ? 'Você' : 'DATA AI AGENT'}
+                      {msg.role === 'assistant' && statusInfo?.model && (
+                        <span className="font-mono text-brand-blue/85"> · {statusInfo.model}</span>
+                      )}
                       {msg.datasetName && (
-                        <span className="font-normal text-[#A0A5B0]"> · {msg.datasetName}</span>
+                        <span className="font-normal text-ink-muted"> · {msg.datasetName}</span>
                       )}
                     </span>
-                    <span className="text-[#6E7484] tabular-nums">
+                    <span className="text-ink-subtle tabular-nums">
                       {msg.durationMs ? `${(msg.durationMs / 1000).toFixed(1)}s · ` : ''}
                       {formatRelativeTime(msg.timestamp)}
                     </span>
@@ -573,7 +586,7 @@ export const ChatView: React.FC = () => {
                   )}
 
                   {msg.role === 'assistant' && msg.traceId && (
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#A0A5B0]">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
                       <span className="truncate">
                         {msg.agentsUsed && msg.agentsUsed.length > 0
                           ? `Agentes: ${msg.agentsUsed.map((a) => a.replace('Agente ', '')).join(' · ')}`
@@ -585,7 +598,7 @@ export const ChatView: React.FC = () => {
                           setActiveTraceId(msg.traceId!);
                           setActiveRoute('process');
                         }}
-                        className="inline-flex items-center gap-1.5 text-[#00E5FF] hover:text-[#66EEFF] font-medium cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1.5 text-brand-blue hover:text-brand-blue font-medium cursor-pointer shrink-0"
                       >
                         <Workflow className="w-3.5 h-3.5" />
                         <span>Ver processo da análise</span>
@@ -602,9 +615,14 @@ export const ChatView: React.FC = () => {
 
             {sending && (
               <div className="flex justify-start">
-                <div className="rounded-xl px-4 py-3 bg-[#141724] border border-white/[0.08] text-xs text-[#A0A5B0] flex items-center gap-2.5">
-                  <span className="w-3.5 h-3.5 rounded-full border-2 border-[#00E5FF] border-t-transparent animate-spin" />
-                  <span>Orquestrador coordenando Agentes SQL, Python, Visualização e Analista...</span>
+                <div className="rounded-xl px-4 py-3.5 bg-card border border-brand-blue/25 text-xs text-ink w-full max-w-md space-y-2.5 backdrop-blur-md">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-3.5 h-3.5 rounded-full border-2 border-brand-blue border-t-transparent animate-spin shrink-0" />
+                    <span>IA analisando e coordenando SQL, Python e Visualização...</span>
+                  </div>
+                  <div className="h-1 w-full rounded-full overflow-hidden bg-fill-hover">
+                    <div className="h-full w-full ai-shimmer-bar" />
+                  </div>
                 </div>
               </div>
             )}
@@ -612,7 +630,7 @@ export const ChatView: React.FC = () => {
             <div ref={endRef} />
           </div>
 
-          <div className="p-4 border-t border-white/[0.08] bg-[#0D0F17] shrink-0 space-y-2.5">
+          <div className="p-4 border-t border-line bg-surface-inset backdrop-blur-xl shrink-0 space-y-2.5">
             {error && (
               <ErrorBanner
                 message={error}
@@ -625,7 +643,7 @@ export const ChatView: React.FC = () => {
                 e.preventDefault();
                 handleSend();
               }}
-              className="flex items-end gap-2.5"
+              className="flex items-end gap-2.5 p-1.5 rounded-xl bg-surface-inset border border-line focus-within:border-brand-blue/55 focus-within:shadow-[0_0_24px_-10px_rgba(65,105,255,0.55)] transition-all"
             >
               <textarea
                 rows={1}
@@ -642,9 +660,9 @@ export const ChatView: React.FC = () => {
                     ? `Pergunte sobre "${activeDataset.name}"...`
                     : 'Faça uma pergunta (importe uma base para análises com números reais)...'
                 }
-                className="flex-1 min-h-[42px] max-h-32 px-3.5 py-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF] resize-none"
+                className="flex-1 min-h-[40px] max-h-32 px-3 py-2 bg-transparent text-sm text-ink placeholder:text-ink-subtle focus:outline-none resize-none"
               />
-              <Button type="submit" loading={sending} className="h-[42px] px-4">
+              <Button type="submit" loading={sending} className="h-[40px] px-4">
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">Enviar</span>
               </Button>

@@ -436,14 +436,14 @@ export const SqlView: React.FC = () => {
           <div className="xl:col-span-3 space-y-4">
             <Panel className="p-4 space-y-4">
               <div>
-                <label htmlFor="sql-source" className="block text-xs font-medium text-[#A0A5B0] mb-1.5">
+                <label htmlFor="sql-source" className="block text-xs font-medium text-ink-muted mb-1.5">
                   Fonte de dados ativa
                 </label>
                 <select
                   id="sql-source"
                   value={sourceKey}
                   onChange={(e) => setSourceKey(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]"
+                  className="w-full h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
                 >
                   {connections.length > 0 && (
                     <optgroup label="PostgreSQL / Supabase">
@@ -469,13 +469,13 @@ export const SqlView: React.FC = () => {
               {schemaError && <ErrorBanner message={schemaError} />}
 
               <div>
-                <p className="text-xs font-semibold text-white mb-2">
+                <p className="text-xs font-semibold text-ink mb-2">
                   Tabelas autorizadas ({schemaInfo?.tables.length ?? 0})
                 </p>
                 {schemaLoading ? (
-                  <p className="text-xs text-[#6E7484]">Carregando schema...</p>
+                  <p className="text-xs text-ink-subtle">Carregando schema...</p>
                 ) : !schemaInfo || schemaInfo.tables.length === 0 ? (
-                  <p className="text-xs text-[#6E7484]">Nenhuma tabela autorizada disponível.</p>
+                  <p className="text-xs text-ink-subtle">Nenhuma tabela autorizada disponível.</p>
                 ) : (
                   <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-1">
                     {schemaInfo.tables.map((tbl) => {
@@ -483,27 +483,27 @@ export const SqlView: React.FC = () => {
                       return (
                         <div
                           key={tbl.name}
-                          className="rounded-lg border border-white/[0.06] bg-[#0A0B10] overflow-hidden"
+                          className="rounded-lg border border-line bg-surface-inset overflow-hidden"
                         >
                           <button
                             type="button"
                             onClick={() => setExpandedTable(open ? '' : tbl.name)}
-                            className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-xs hover:bg-white/[0.03] cursor-pointer"
+                            className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-xs hover:bg-fill-subtle cursor-pointer"
                           >
                             <span className="flex items-center gap-1.5 min-w-0">
                               {open ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-[#00E5FF] shrink-0" />
+                                <ChevronDown className="w-3.5 h-3.5 text-brand-blue shrink-0" />
                               ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-[#6E7484] shrink-0" />
+                                <ChevronRight className="w-3.5 h-3.5 text-ink-subtle shrink-0" />
                               )}
-                              <span className="font-mono text-white truncate">{tbl.name}</span>
+                              <span className="font-mono text-ink truncate">{tbl.name}</span>
                             </span>
-                            <span className="text-[10.5px] text-[#6E7484] tabular-nums shrink-0">
+                            <span className="text-[10.5px] text-ink-subtle tabular-nums shrink-0">
                               {tbl.columnCount}
                             </span>
                           </button>
                           {open && (
-                            <div className="border-t border-white/[0.05] px-2.5 py-1.5 space-y-1">
+                            <div className="border-t border-line px-2.5 py-1.5 space-y-1">
                               {tbl.columns.map((c) => (
                                 <button
                                   key={c.name}
@@ -514,15 +514,15 @@ export const SqlView: React.FC = () => {
                                         `${prev}${prev.endsWith(' ') || !prev ? '' : ' '}${/\s/.test(c.name) ? `"${c.name}"` : c.name}`
                                     )
                                   }
-                                  className="w-full flex items-center justify-between gap-2 py-0.5 text-[11px] hover:text-[#00E5FF] text-left cursor-pointer"
+                                  className="w-full flex items-center justify-between gap-2 py-0.5 text-[11px] hover:text-brand-blue text-left cursor-pointer"
                                   title="Inserir coluna no editor"
                                 >
-                                  <span className="flex items-center gap-1 font-mono text-[#D7DBE3] truncate">
-                                    {c.primaryKey && <KeyRound className="w-3 h-3 text-[#00E5FF] shrink-0" />}
-                                    {c.foreignKey && <Link2 className="w-3 h-3 text-[#7C5CFF] shrink-0" />}
+                                  <span className="flex items-center gap-1 font-mono text-ink truncate">
+                                    {c.primaryKey && <KeyRound className="w-3 h-3 text-brand-blue shrink-0" />}
+                                    {c.foreignKey && <Link2 className="w-3 h-3 text-brand-purple shrink-0" />}
                                     <span className="truncate">{c.name}</span>
                                   </span>
-                                  <span className="text-[10px] text-[#6E7484] shrink-0">
+                                  <span className="text-[10px] text-ink-subtle shrink-0">
                                     {c.type.split('(')[0]}
                                   </span>
                                 </button>
@@ -537,12 +537,12 @@ export const SqlView: React.FC = () => {
               </div>
 
               {schemaInfo && schemaInfo.relationships.length > 0 && (
-                <div className="pt-3 border-t border-white/[0.08]">
-                  <p className="text-xs font-semibold text-white mb-2 flex items-center gap-1.5">
-                    <Link2 className="w-3.5 h-3.5 text-[#7C5CFF]" />
+                <div className="pt-3 border-t border-line">
+                  <p className="text-xs font-semibold text-ink mb-2 flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-brand-purple" />
                     Relacionamentos ({schemaInfo.relationships.length})
                   </p>
-                  <ul className="space-y-1.5 text-[11px] font-mono text-[#A0A5B0] max-h-[120px] overflow-y-auto">
+                  <ul className="space-y-1.5 text-[11px] font-mono text-ink-muted max-h-[120px] overflow-y-auto">
                     {schemaInfo.relationships.map((r) => (
                       <li key={r.name} className="truncate">
                         {r.fromTable}.{r.fromColumns[0]} → {r.toTable}.{r.toColumns[0]}
@@ -555,20 +555,20 @@ export const SqlView: React.FC = () => {
 
             {/* Histórico salvo no servidor */}
             <Panel className="overflow-hidden">
-              <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
-                <p className="text-xs font-semibold text-white">Histórico</p>
-                <span className="text-[11px] text-[#6E7484] tabular-nums">{history.length}</span>
+              <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+                <p className="text-xs font-semibold text-ink">Histórico</p>
+                <span className="text-[11px] text-ink-subtle tabular-nums">{history.length}</span>
               </div>
-              <div className="max-h-[260px] overflow-y-auto divide-y divide-white/[0.05]">
+              <div className="max-h-[260px] overflow-y-auto divide-y divide-line">
                 {history.length === 0 ? (
-                  <p className="p-4 text-xs text-[#6E7484]">
+                  <p className="p-4 text-xs text-ink-subtle">
                     As consultas executadas serão salvas aqui automaticamente.
                   </p>
                 ) : (
                   history.map((item) => (
                     <div
                       key={item.id}
-                      className="group px-3.5 py-2.5 flex items-start justify-between gap-2 hover:bg-white/[0.03]"
+                      className="group px-3.5 py-2.5 flex items-start justify-between gap-2 hover:bg-fill-subtle"
                     >
                       <button
                         type="button"
@@ -579,9 +579,9 @@ export const SqlView: React.FC = () => {
                         }}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
-                        <p className="text-xs font-mono text-white truncate">{item.title}</p>
-                        <p className="mt-0.5 text-[10.5px] text-[#6E7484] tabular-nums">
-                          <span className={item.status === 'success' ? 'text-emerald-400' : 'text-rose-400'}>
+                        <p className="text-xs font-mono text-ink truncate">{item.title}</p>
+                        <p className="mt-0.5 text-[10.5px] text-ink-subtle tabular-nums">
+                          <span className={item.status === 'success' ? 'text-status-success' : 'text-status-danger'}>
                             {item.status === 'success' ? `${item.rowCount} reg.` : 'Erro'}
                           </span>
                           {' · '}
@@ -592,7 +592,7 @@ export const SqlView: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteHistory(item.id)}
                         aria-label="Excluir consulta"
-                        className="opacity-0 group-hover:opacity-100 p-1 text-[#6E7484] hover:text-rose-400 cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -612,10 +612,10 @@ export const SqlView: React.FC = () => {
                   value={aiPrompt}
                   onChange={(e) => setAiPrompt(e.target.value)}
                   placeholder="Peça SQL com IA: ex. 'Liste os 10 produtos com maior faturamento usando parâmetro :ano'"
-                  className="flex-1 h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#7C5CFF]"
+                  className="flex-1 h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple"
                 />
                 <Button variant="secondary" size="sm" type="submit" loading={generatingSql} className="h-9">
-                  <Sparkles className="w-3.5 h-3.5 text-[#7C5CFF]" />
+                  <Sparkles className="w-3.5 h-3.5 text-brand-purple" />
                   <span>Gerar SQL com IA</span>
                 </Button>
               </form>
@@ -623,12 +623,12 @@ export const SqlView: React.FC = () => {
 
             {/* Editor SQL */}
             <Panel className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.08] bg-[#0D0F17]">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#A0A5B0]">
-                  <span className="font-semibold text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-surface-inset">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
+                  <span className="font-semibold text-ink">
                     Editor SQL · {schemaInfo?.dialect === 'postgresql' ? 'PostgreSQL' : 'SQLAlchemy / SQLite'}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <span className="inline-flex items-center gap-1 text-status-success">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     {activeConn && !activeConn.permissions.allowOnlySelect
                       ? 'Personalizado'
@@ -639,12 +639,12 @@ export const SqlView: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[11px] text-[#6E7484] flex items-center gap-1.5">
+                  <label className="text-[11px] text-ink-subtle flex items-center gap-1.5">
                     Limite:
                     <select
                       value={maxRows}
                       onChange={(e) => setMaxRows(Number(e.target.value))}
-                      className="h-7 px-1.5 rounded bg-[#0A0B10] border border-white/[0.1] text-xs text-white tabular-nums"
+                      className="h-7 px-1.5 rounded bg-surface-inset border border-line text-xs text-ink tabular-nums"
                     >
                       {[25, 50, 100, 200, 500].map((n) => (
                         <option key={n} value={n}>
@@ -658,13 +658,13 @@ export const SqlView: React.FC = () => {
                     <span>Validar</span>
                   </Button>
                   <Button variant="ghost" size="sm" onClick={handleExplain} loading={explaining}>
-                    <Sparkles className="w-3.5 h-3.5 text-[#00E5FF]" />
+                    <Sparkles className="w-3.5 h-3.5 text-brand-blue" />
                     <span>Explicar</span>
                   </Button>
                   <button
                     type="button"
                     onClick={() => setQuery('')}
-                    className="inline-flex items-center gap-1 text-xs text-[#6E7484] hover:text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs text-ink-subtle hover:text-ink cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Limpar
@@ -681,19 +681,19 @@ export const SqlView: React.FC = () => {
                 }}
                 spellCheck={false}
                 placeholder="SELECT coluna1, COUNT(*) AS total FROM tabela WHERE status = :status GROUP BY coluna1 LIMIT 25;"
-                className="w-full p-4 bg-[#090A0F] font-mono text-[13px] leading-relaxed text-[#E4E7EE] focus:outline-none resize-y"
+                className="w-full p-4 bg-surface-inset font-mono text-[13px] leading-relaxed text-ink focus:outline-none resize-y"
               />
 
               {/* Parâmetros nomeados detectados automaticamente */}
               {detectedParams.length > 0 && (
-                <div className="px-4 py-3 border-t border-white/[0.08] bg-[#0D0F17] space-y-2">
-                  <p className="text-[11px] font-medium text-[#00E5FF]">
+                <div className="px-4 py-3 border-t border-line bg-surface-inset space-y-2">
+                  <p className="text-[11px] font-medium text-brand-blue">
                     Parâmetros nomeados detectados (executados com bind seguro anti-SQL Injection)
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {detectedParams.map((p) => (
                       <div key={p}>
-                        <label className="block text-[11px] font-mono text-[#A0A5B0] mb-1">
+                        <label className="block text-[11px] font-mono text-ink-muted mb-1">
                           :{p}
                         </label>
                         <input
@@ -702,7 +702,7 @@ export const SqlView: React.FC = () => {
                             setParamValues((prev) => ({ ...prev, [p]: e.target.value }))
                           }
                           placeholder={`Valor para :${p}`}
-                          className="w-full h-8 px-2.5 rounded-md bg-[#0A0B10] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                          className="w-full h-8 px-2.5 rounded-md bg-surface-inset border border-line text-xs font-mono text-ink focus:outline-none focus:border-brand-blue"
                         />
                       </div>
                     ))}
@@ -716,15 +716,15 @@ export const SqlView: React.FC = () => {
             )}
 
             {validation && warnings.length === 0 && validation.warnings.length > 0 && (
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-200">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-status-warning">
+                <AlertTriangle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" />
                 <span>{validation.warnings.join(' ')}</span>
               </div>
             )}
 
             {warnings.length > 0 && (
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-200">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-status-warning">
+                <AlertTriangle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" />
                 <span>{warnings.join(' ')}</span>
               </div>
             )}
@@ -732,20 +732,20 @@ export const SqlView: React.FC = () => {
             {/* Resultado real da consulta */}
             {result && result.status === 'success' && (
               <Panel className="overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-white/[0.08]">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#A0A5B0] tabular-nums">
-                    <span className="text-white font-semibold">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-line">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
+                    <span className="text-ink font-semibold">
                       {formatNumber(result.rowCount)} registro{result.rowCount === 1 ? '' : 's'}
                     </span>
                     <span>{result.executionMs} ms</span>
                     <span className="uppercase">{result.dialect}</span>
                     {result.truncated && (
-                      <span className="text-amber-300">
+                      <span className="text-status-warning">
                         Resultado limitado ao máximo permitido
                       </span>
                     )}
                     {result.paramsUsed && result.paramsUsed.length > 0 && (
-                      <span className="text-[#00E5FF]">
+                      <span className="text-brand-blue">
                         Parâmetros: {result.paramsUsed.map((p) => `:${p}`).join(', ')}
                       </span>
                     )}
@@ -755,7 +755,7 @@ export const SqlView: React.FC = () => {
                       value={resultFilter}
                       onChange={(e) => setResultFilter(e.target.value)}
                       placeholder="Filtrar resultado..."
-                      className="h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF] w-44"
+                      className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue w-44"
                     />
                     <Button variant="ghost" size="sm" onClick={handleExportCsv}>
                       <Download className="w-3.5 h-3.5" />
@@ -764,14 +764,14 @@ export const SqlView: React.FC = () => {
                   </div>
                 </div>
                 {result.columns.length === 0 ? (
-                  <p className="p-4 text-xs text-[#A0A5B0]">
+                  <p className="p-4 text-xs text-ink-muted">
                     Consulta executada sem colunas retornadas.
                   </p>
                 ) : (
                   <div className="overflow-x-auto max-h-[420px]">
                     <table className="w-full text-xs text-left">
-                      <thead className="sticky top-0 bg-[#0D0F17]">
-                        <tr className="border-b border-white/[0.08] text-[#A0A5B0]">
+                      <thead className="sticky top-0 bg-surface-inset">
+                        <tr className="border-b border-line text-ink-muted">
                           {result.columns.map((col) => (
                             <th key={col} className="px-4 py-2.5 font-mono font-medium whitespace-nowrap">
                               {col}
@@ -779,16 +779,16 @@ export const SqlView: React.FC = () => {
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-white/[0.05]">
+                      <tbody className="divide-y divide-line">
                         {filteredRows.map((row, idx) => (
-                          <tr key={idx} className="hover:bg-white/[0.025]">
+                          <tr key={idx} className="hover:bg-fill-subtle transition-colors">
                             {row.map((val, cIdx) => (
                               <td
                                 key={cIdx}
-                                className="px-4 py-2 text-[#E4E7EE] font-mono tabular-nums whitespace-nowrap"
+                                className="px-4 py-2 text-ink font-mono tabular-nums whitespace-nowrap"
                               >
                                 {val === null ? (
-                                  <span className="text-[#6E7484]">NULL</span>
+                                  <span className="text-ink-subtle">NULL</span>
                                 ) : (
                                   String(val)
                                 )}
@@ -807,26 +807,26 @@ export const SqlView: React.FC = () => {
             {aiExplanation && (
               <Panel className="p-5 space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#00E5FF]" />
+                  <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-brand-blue" />
                     Explicação da IA
                   </h3>
                   <button
                     type="button"
                     onClick={() => setAiExplanation(null)}
-                    className="text-xs text-[#6E7484] hover:text-white cursor-pointer"
+                    className="text-xs text-ink-subtle hover:text-ink cursor-pointer"
                   >
                     Ocultar
                   </button>
                 </div>
-                <p className="text-sm text-[#D7DBE3] leading-relaxed">{aiExplanation.summary}</p>
+                <p className="text-sm text-ink leading-relaxed">{aiExplanation.summary}</p>
                 {aiExplanation.steps.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-white mb-1.5">Passo a passo</p>
-                    <ul className="space-y-1 text-xs text-[#C7CCD6]">
+                    <p className="text-xs font-semibold text-ink mb-1.5">Passo a passo</p>
+                    <ul className="space-y-1 text-xs text-ink-muted">
                       {aiExplanation.steps.map((s, i) => (
                         <li key={i} className="flex items-start gap-2">
-                          <span className="text-[#00E5FF] tabular-nums">{i + 1}.</span>
+                          <span className="text-brand-blue tabular-nums">{i + 1}.</span>
                           <span>{s}</span>
                         </li>
                       ))}
@@ -835,9 +835,9 @@ export const SqlView: React.FC = () => {
                 )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                   {aiExplanation.performanceTips.length > 0 && (
-                    <div className="p-3 rounded-lg bg-[#0D0F17] border border-white/[0.07]">
-                      <p className="text-xs font-medium text-white mb-1">Performance</p>
-                      <ul className="space-y-1 text-xs text-[#A0A5B0]">
+                    <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                      <p className="text-xs font-medium text-ink mb-1">Performance</p>
+                      <ul className="space-y-1 text-xs text-ink-muted">
                         {aiExplanation.performanceTips.map((t, i) => (
                           <li key={i}>• {t}</li>
                         ))}
@@ -845,9 +845,9 @@ export const SqlView: React.FC = () => {
                     </div>
                   )}
                   {aiExplanation.securityNotes.length > 0 && (
-                    <div className="p-3 rounded-lg bg-[#0D0F17] border border-white/[0.07]">
-                      <p className="text-xs font-medium text-emerald-400 mb-1">Segurança</p>
-                      <ul className="space-y-1 text-xs text-[#A0A5B0]">
+                    <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                      <p className="text-xs font-medium text-status-success mb-1">Segurança</p>
+                      <ul className="space-y-1 text-xs text-ink-muted">
                         {aiExplanation.securityNotes.map((t, i) => (
                           <li key={i}>• {t}</li>
                         ))}

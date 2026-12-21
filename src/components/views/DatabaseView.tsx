@@ -60,9 +60,9 @@ const CONN_STATUS_META: Record<
   PublicDbConnection['status'],
   { label: string; className: string }
 > = {
-  connected: { label: 'Conectado', className: 'text-emerald-400' },
-  error: { label: 'Erro', className: 'text-rose-400' },
-  pending: { label: 'Pendente', className: 'text-amber-300' },
+  connected: { label: 'Conectado', className: 'text-status-success' },
+  error: { label: 'Erro', className: 'text-status-danger' },
+  pending: { label: 'Pendente', className: 'text-status-warning' },
 };
 
 export const DatabaseView: React.FC = () => {
@@ -450,17 +450,17 @@ export const DatabaseView: React.FC = () => {
       {/* Conexões PostgreSQL / Supabase reais */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-white">
+          <h2 className="text-sm font-semibold text-ink">
             Conexões PostgreSQL &amp; Supabase ({pgConnections.length})
           </h2>
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#6E7484]">
-            <Lock className="w-3.5 h-3.5 text-[#00E5FF]" />
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-subtle">
+            <Lock className="w-3.5 h-3.5 text-brand-blue" />
             Credenciais criptografadas com AES-256-GCM no servidor (nunca exibidas na interface)
           </span>
         </div>
 
         {connLoading ? (
-          <Panel className="p-6 text-xs text-[#A0A5B0]">Carregando conexões da sessão...</Panel>
+          <Panel className="p-6 text-xs text-ink-muted">Carregando conexões da sessão...</Panel>
         ) : pgConnections.length === 0 ? (
           <EmptyState
             icon={<Database className="w-5 h-5" />}
@@ -488,15 +488,15 @@ export const DatabaseView: React.FC = () => {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-white truncate">{conn.name}</p>
-                        <span className="text-[11px] text-[#00E5FF] font-medium uppercase">
+                        <p className="text-sm font-semibold text-ink truncate">{conn.name}</p>
+                        <span className="text-[11px] text-brand-blue font-medium uppercase">
                           {conn.engine}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#A0A5B0] font-mono truncate">
+                      <p className="mt-1 text-xs text-ink-muted font-mono truncate">
                         {conn.host}:{conn.port} / {conn.database} ({conn.schema})
                       </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#6E7484] tabular-nums">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-subtle tabular-nums">
                         <span className={`font-medium ${st.className}`}>{st.label}</span>
                         <span>SSL: {conn.sslMode}</span>
                         <span>Perfil: {ROLE_LABELS[conn.permissions.role]}</span>
@@ -511,14 +511,14 @@ export const DatabaseView: React.FC = () => {
                         </span>
                       </div>
                       {conn.lastError && (
-                        <p className="mt-2 text-xs text-rose-300 leading-relaxed">
+                        <p className="mt-2 text-xs text-status-danger leading-relaxed">
                           {conn.lastError}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Button
                         variant="secondary"
@@ -561,7 +561,7 @@ export const DatabaseView: React.FC = () => {
                         type="button"
                         onClick={() => setDeleteConnTarget(conn)}
                         aria-label="Remover conexão"
-                        className="p-2 rounded-lg text-[#6E7484] hover:text-rose-400 hover:bg-white/[0.06] cursor-pointer"
+                        className="p-2 rounded-lg text-ink-subtle hover:text-status-danger hover:bg-fill-subtle cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -575,11 +575,11 @@ export const DatabaseView: React.FC = () => {
       </div>
 
       {/* Catálogo de bases importadas / locais */}
-      <div className="space-y-4 pt-2 border-t border-white/[0.08]">
+      <div className="space-y-4 pt-2 border-t border-line">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-white">Bases catalogadas na sessão</h2>
-            <p className="text-xs text-[#6E7484]">
+            <h2 className="text-sm font-semibold text-ink">Bases catalogadas na sessão</h2>
+            <p className="text-xs text-ink-subtle">
               Arquivos CSV, XLSX e XLS importados podem ser consultados diretamente com SQLAlchemy na página Consultas SQL.
             </p>
           </div>
@@ -591,15 +591,15 @@ export const DatabaseView: React.FC = () => {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-[#6E7484] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar base ou schema..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg bg-[#11131C] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
             />
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[#11131C] border border-white/[0.08] overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-line overflow-x-auto">
             {[
               { id: 'all', label: 'Todas' },
               { id: 'csv', label: 'CSV' },
@@ -612,8 +612,8 @@ export const DatabaseView: React.FC = () => {
                 onClick={() => setSourceFilter(tab.id)}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
                   sourceFilter === tab.id
-                    ? 'bg-[#1C2030] text-white'
-                    : 'text-[#A0A5B0] hover:text-white'
+                    ? 'bg-card text-ink'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 {tab.label}
@@ -632,7 +632,7 @@ export const DatabaseView: React.FC = () => {
           <Panel className="overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
-                <tr className="border-b border-white/[0.08] text-xs text-[#A0A5B0]">
+                <tr className="border-b border-line text-xs text-ink-muted">
                   <th className="px-5 py-3 font-medium">Base / Schema</th>
                   <th className="px-4 py-3 font-medium">Origem</th>
                   <th className="px-4 py-3 font-medium text-right">Registros</th>
@@ -642,26 +642,26 @@ export const DatabaseView: React.FC = () => {
                   <th className="px-5 py-3 font-medium text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06]">
+              <tbody className="divide-y divide-line">
                 {filtered.map((ds) => (
-                  <tr key={ds.id} className="hover:bg-white/[0.025] transition-colors">
+                  <tr key={ds.id} className="hover:bg-fill-subtle transition-colors">
                     <td className="px-5 py-3.5 min-w-[220px]">
-                      <p className="font-medium text-white">{ds.name}</p>
-                      <p className="text-xs text-[#6E7484] font-mono mt-0.5">{ds.schemaName}</p>
+                      <p className="font-medium text-ink">{ds.name}</p>
+                      <p className="text-xs text-ink-subtle font-mono mt-0.5">{ds.schemaName}</p>
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-[#A0A5B0] uppercase">
+                    <td className="px-4 py-3.5 text-xs text-ink-muted uppercase">
                       {ds.sourceType}
                     </td>
-                    <td className="px-4 py-3.5 text-right text-white tabular-nums font-mono text-xs">
+                    <td className="px-4 py-3.5 text-right text-ink tabular-nums font-mono text-xs">
                       {formatNumber(ds.rowCount)}
                     </td>
-                    <td className="px-4 py-3.5 text-right text-[#A0A5B0] tabular-nums font-mono text-xs">
+                    <td className="px-4 py-3.5 text-right text-ink-muted tabular-nums font-mono text-xs">
                       {ds.columnCount}
                     </td>
-                    <td className="px-4 py-3.5 text-right text-[#A0A5B0] tabular-nums text-xs">
+                    <td className="px-4 py-3.5 text-right text-ink-muted tabular-nums text-xs">
                       {ds.sizeLabel}
                     </td>
-                    <td className="px-4 py-3.5 text-xs text-[#6E7484] whitespace-nowrap">
+                    <td className="px-4 py-3.5 text-xs text-ink-subtle whitespace-nowrap">
                       {formatRelativeTime(ds.updatedAt)}
                     </td>
                     <td className="px-5 py-3.5 text-right">
@@ -670,7 +670,7 @@ export const DatabaseView: React.FC = () => {
                           type="button"
                           onClick={() => openQueryOnDataset(ds)}
                           title="Consultar no Editor SQL"
-                          className="p-1.5 rounded-md text-[#A0A5B0] hover:text-[#00E5FF] hover:bg-white/[0.06] cursor-pointer"
+                          className="p-1.5 rounded-md text-ink-muted hover:text-brand-blue hover:bg-fill-subtle cursor-pointer"
                         >
                           <TerminalSquare className="w-4 h-4" />
                         </button>
@@ -678,7 +678,7 @@ export const DatabaseView: React.FC = () => {
                           type="button"
                           onClick={() => setPreviewDataset(ds)}
                           title="Inspecionar"
-                          className="p-1.5 rounded-md text-[#A0A5B0] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+                          className="p-1.5 rounded-md text-ink-muted hover:text-ink hover:bg-fill-subtle cursor-pointer"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
@@ -686,7 +686,7 @@ export const DatabaseView: React.FC = () => {
                           type="button"
                           onClick={() => handleExport(ds)}
                           title="Exportar CSV"
-                          className="p-1.5 rounded-md text-[#A0A5B0] hover:text-[#00E5FF] hover:bg-white/[0.06] cursor-pointer"
+                          className="p-1.5 rounded-md text-ink-muted hover:text-brand-blue hover:bg-fill-subtle cursor-pointer"
                         >
                           <Download className="w-4 h-4" />
                         </button>
@@ -694,7 +694,7 @@ export const DatabaseView: React.FC = () => {
                           type="button"
                           onClick={() => setDeleteTarget(ds)}
                           title="Remover"
-                          className="p-1.5 rounded-md text-[#A0A5B0] hover:text-rose-400 hover:bg-white/[0.06] cursor-pointer"
+                          className="p-1.5 rounded-md text-ink-muted hover:text-status-danger hover:bg-fill-subtle cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -733,16 +733,16 @@ export const DatabaseView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Nome da conexão</label>
+              <label className="block text-xs text-ink-muted mb-1">Nome da conexão</label>
               <input
                 value={connName}
                 onChange={(e) => setConnName(e.target.value)}
                 placeholder="Ex.: Supabase Produção (Leitura)"
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Banco / Provedor</label>
+              <label className="block text-xs text-ink-muted mb-1">Banco / Provedor</label>
               <select
                 value={connEngine}
                 onChange={(e) => {
@@ -750,7 +750,7 @@ export const DatabaseView: React.FC = () => {
                   setConnEngine(val);
                   if (val === 'supabase') setConnSsl('require');
                 }}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
               >
                 <option value="postgresql">PostgreSQL</option>
                 <option value="supabase">Supabase (PostgreSQL)</option>
@@ -758,12 +758,12 @@ export const DatabaseView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0A0B10] border border-white/[0.08] w-fit">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-surface-inset border border-line w-fit">
             <button
               type="button"
               onClick={() => setInputMode('fields')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
-                inputMode === 'fields' ? 'bg-[#1C2030] text-white' : 'text-[#A0A5B0] hover:text-white'
+                inputMode === 'fields' ? 'bg-card text-ink' : 'text-ink-muted hover:text-ink'
               }`}
             >
               Campos separados
@@ -772,7 +772,7 @@ export const DatabaseView: React.FC = () => {
               type="button"
               onClick={() => setInputMode('uri')}
               className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
-                inputMode === 'uri' ? 'bg-[#1C2030] text-white' : 'text-[#A0A5B0] hover:text-white'
+                inputMode === 'uri' ? 'bg-card text-ink' : 'text-ink-muted hover:text-ink'
               }`}
             >
               URI de conexão
@@ -782,7 +782,7 @@ export const DatabaseView: React.FC = () => {
           {inputMode === 'uri' ? (
             <div className="space-y-3">
               <div>
-                <label className="block text-xs text-[#A0A5B0] mb-1">
+                <label className="block text-xs text-ink-muted mb-1">
                   String de conexão (postgresql://...)
                 </label>
                 <input
@@ -791,16 +791,16 @@ export const DatabaseView: React.FC = () => {
                   onChange={(e) => setConnUri(e.target.value)}
                   autoComplete="new-password"
                   placeholder="postgresql://usuario:senha@db.xxx.supabase.co:5432/postgres"
-                  className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                  className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue"
                 />
               </div>
               <div className="max-w-xs">
-                <label className="block text-xs text-[#A0A5B0] mb-1">Schema padrão</label>
+                <label className="block text-xs text-ink-muted mb-1">Schema padrão</label>
                 <input
                   value={connSchema}
                   onChange={(e) => setConnSchema(e.target.value)}
                   placeholder="public"
-                  className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                  className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue"
                 />
               </div>
             </div>
@@ -808,7 +808,7 @@ export const DatabaseView: React.FC = () => {
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div className="sm:col-span-3">
-                  <label className="block text-xs text-[#A0A5B0] mb-1">Host / Endpoint</label>
+                  <label className="block text-xs text-ink-muted mb-1">Host / Endpoint</label>
                   <input
                     value={connHost}
                     onChange={(e) => setConnHost(e.target.value)}
@@ -817,45 +817,45 @@ export const DatabaseView: React.FC = () => {
                         ? 'db.seuprojeto.supabase.co'
                         : 'seu-banco.exemplo.com'
                     }
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A0A5B0] mb-1">Porta</label>
+                  <label className="block text-xs text-ink-muted mb-1">Porta</label>
                   <input
                     type="number"
                     value={connPort}
                     onChange={(e) => setConnPort(e.target.value)}
                     placeholder="5432"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF] tabular-nums"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue tabular-nums"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs text-[#A0A5B0] mb-1">Database</label>
+                  <label className="block text-xs text-ink-muted mb-1">Database</label>
                   <input
                     value={connDb}
                     onChange={(e) => setConnDb(e.target.value)}
                     placeholder="postgres"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A0A5B0] mb-1">Schema</label>
+                  <label className="block text-xs text-ink-muted mb-1">Schema</label>
                   <input
                     value={connSchema}
                     onChange={(e) => setConnSchema(e.target.value)}
                     placeholder="public"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A0A5B0] mb-1">SSL Mode</label>
+                  <label className="block text-xs text-ink-muted mb-1">SSL Mode</label>
                   <select
                     value={connSsl}
                     onChange={(e) => setConnSsl(e.target.value as DbSslMode)}
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
                   >
                     <option value="require">require (recomendado)</option>
                     <option value="verify-ca">verify-ca</option>
@@ -867,39 +867,39 @@ export const DatabaseView: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-[#A0A5B0] mb-1">Usuário</label>
+                  <label className="block text-xs text-ink-muted mb-1">Usuário</label>
                   <input
                     value={connUser}
                     onChange={(e) => setConnUser(e.target.value)}
                     autoComplete="off"
                     placeholder="readonly_user"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A0A5B0] mb-1">Senha</label>
+                  <label className="block text-xs text-ink-muted mb-1">Senha</label>
                   <input
                     type="password"
                     value={connPass}
                     onChange={(e) => setConnPass(e.target.value)}
                     autoComplete="new-password"
                     placeholder="••••••••"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
               </div>
             </div>
           )}
 
-          <div className="pt-3 border-t border-white/[0.08] space-y-3">
-            <p className="text-xs font-semibold text-white">Permissões e limites de execução</p>
+          <div className="pt-3 border-t border-line space-y-3">
+            <p className="text-xs font-semibold text-ink">Permissões e limites de execução</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs text-[#A0A5B0] mb-1">Perfil de acesso</label>
+                <label className="block text-xs text-ink-muted mb-1">Perfil de acesso</label>
                 <select
                   value={connRole}
                   onChange={(e) => setConnRole(e.target.value as DbPermissionRole)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]"
+                  className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
                 >
                   <option value="viewer">Visualizador (máx. 100 linhas)</option>
                   <option value="analyst">Analista (máx. 500 linhas)</option>
@@ -907,35 +907,35 @@ export const DatabaseView: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-[#A0A5B0] mb-1">Limite de linhas</label>
+                <label className="block text-xs text-ink-muted mb-1">Limite de linhas</label>
                 <input
                   type="number"
                   min={1}
                   max={connRole === 'viewer' ? 100 : 500}
                   value={connMaxRows}
                   onChange={(e) => setConnMaxRows(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#00E5FF]"
+                  className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs font-mono text-ink tabular-nums focus:outline-none focus:border-brand-blue"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#A0A5B0] mb-1">Timeout (segundos)</label>
+                <label className="block text-xs text-ink-muted mb-1">Timeout (segundos)</label>
                 <input
                   type="number"
                   min={2}
                   max={15}
                   value={connTimeout}
                   onChange={(e) => setConnTimeout(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#00E5FF]"
+                  className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs font-mono text-ink tabular-nums focus:outline-none focus:border-brand-blue"
                 />
               </div>
             </div>
-            <div className="flex flex-wrap gap-5 pt-1 text-xs text-[#D7DBE3]">
+            <div className="flex flex-wrap gap-5 pt-1 text-xs text-ink">
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={connOnlySelect}
                   onChange={(e) => setConnOnlySelect(e.target.checked)}
-                  className="accent-[#00E5FF]"
+                  className="accent-[#4169FF]"
                 />
                 <span>Permitir somente SELECT (recomendado)</span>
               </label>
@@ -944,7 +944,7 @@ export const DatabaseView: React.FC = () => {
                   type="checkbox"
                   checked={connAllowAi}
                   onChange={(e) => setConnAllowAi(e.target.checked)}
-                  className="accent-[#00E5FF]"
+                  className="accent-[#4169FF]"
                 />
                 <span>Autorizar geração de SQL com IA</span>
               </label>
@@ -997,7 +997,7 @@ export const DatabaseView: React.FC = () => {
         }
       >
         {schemaLoading ? (
-          <p className="py-8 text-center text-xs text-[#A0A5B0]">
+          <p className="py-8 text-center text-xs text-ink-muted">
             Inspecionando tabelas, colunas e relacionamentos com SQLAlchemy...
           </p>
         ) : schemaError ? (
@@ -1006,20 +1006,20 @@ export const DatabaseView: React.FC = () => {
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               {/* Lista de tabelas com toggle de autorização */}
-              <div className="md:col-span-5 rounded-lg border border-white/[0.08] bg-[#0A0B10] overflow-hidden">
-                <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between text-xs">
-                  <span className="font-semibold text-white">
+              <div className="md:col-span-5 rounded-lg border border-line bg-surface-inset overflow-hidden">
+                <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between text-xs">
+                  <span className="font-semibold text-ink">
                     Tabelas e Views ({schemaData.tables.length})
                   </span>
-                  <span className="text-[11px] text-[#6E7484]">
+                  <span className="text-[11px] text-ink-subtle">
                     {draftAllowedTables.length === 0
                       ? 'Todas liberadas'
                       : `${draftAllowedTables.length} autorizada(s)`}
                   </span>
                 </div>
-                <div className="max-h-[320px] overflow-y-auto divide-y divide-white/[0.05]">
+                <div className="max-h-[320px] overflow-y-auto divide-y divide-line">
                   {schemaData.tables.length === 0 ? (
-                    <p className="p-3.5 text-xs text-[#6E7484]">
+                    <p className="p-3.5 text-xs text-ink-subtle">
                       Nenhuma tabela encontrada no schema "{schemaData.schema}".
                     </p>
                   ) : (
@@ -1031,7 +1031,7 @@ export const DatabaseView: React.FC = () => {
                         <div
                           key={tbl.name}
                           className={`px-3 py-2 flex items-center gap-2.5 text-xs ${
-                            isSelected ? 'bg-[#00E5FF]/[0.08]' : 'hover:bg-white/[0.03]'
+                            isSelected ? 'bg-brand-blue/[0.08]' : 'hover:bg-fill-subtle'
                           }`}
                         >
                           <input
@@ -1039,15 +1039,15 @@ export const DatabaseView: React.FC = () => {
                             checked={isChecked}
                             onChange={() => handleToggleAuthorizedTable(tbl.name)}
                             aria-label={`Autorizar tabela ${tbl.name}`}
-                            className="accent-[#00E5FF] shrink-0 cursor-pointer"
+                            className="accent-[#4169FF] shrink-0 cursor-pointer"
                           />
                           <button
                             type="button"
                             onClick={() => setSelectedTableName(tbl.name)}
                             className="flex-1 min-w-0 text-left cursor-pointer"
                           >
-                            <p className="font-mono text-white truncate">{tbl.name}</p>
-                            <p className="text-[10.5px] text-[#6E7484] tabular-nums">
+                            <p className="font-mono text-ink truncate">{tbl.name}</p>
+                            <p className="text-[10.5px] text-ink-subtle tabular-nums">
                               {tbl.type} · {tbl.columnCount} col.
                             </p>
                           </button>
@@ -1061,44 +1061,44 @@ export const DatabaseView: React.FC = () => {
               {/* Estrutura da tabela selecionada */}
               <div className="md:col-span-7 space-y-3">
                 {selectedTable && (
-                  <div className="rounded-lg border border-white/[0.08] bg-[#0A0B10] overflow-hidden">
-                    <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between text-xs">
-                      <span className="font-mono font-semibold text-white">
+                  <div className="rounded-lg border border-line bg-surface-inset overflow-hidden">
+                    <div className="px-3.5 py-2.5 border-b border-line flex items-center justify-between text-xs">
+                      <span className="font-mono font-semibold text-ink">
                         {selectedTable.name}
                       </span>
-                      <span className="text-[11px] text-[#6E7484]">
+                      <span className="text-[11px] text-ink-subtle">
                         {selectedTable.columns.length} colunas
                       </span>
                     </div>
                     <div className="max-h-[260px] overflow-y-auto">
                       <table className="w-full text-xs text-left">
                         <thead>
-                          <tr className="border-b border-white/[0.06] text-[#A0A5B0]">
+                          <tr className="border-b border-line text-ink-muted">
                             <th className="px-3 py-2 font-medium">Coluna</th>
                             <th className="px-3 py-2 font-medium">Tipo</th>
                             <th className="px-3 py-2 font-medium">Chave</th>
                             <th className="px-3 py-2 font-medium">Nulo</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.05]">
+                        <tbody className="divide-y divide-line">
                           {selectedTable.columns.map((c) => (
                             <tr key={c.name}>
-                              <td className="px-3 py-2 font-mono text-white">{c.name}</td>
-                              <td className="px-3 py-2 font-mono text-[#A0A5B0]">{c.type}</td>
+                              <td className="px-3 py-2 font-mono text-ink">{c.name}</td>
+                              <td className="px-3 py-2 font-mono text-ink-muted">{c.type}</td>
                               <td className="px-3 py-2 text-[11px]">
                                 {c.primaryKey ? (
-                                  <span className="inline-flex items-center gap-1 text-[#00E5FF]">
+                                  <span className="inline-flex items-center gap-1 text-brand-blue">
                                     <KeyRound className="w-3 h-3" /> PK
                                   </span>
                                 ) : c.foreignKey ? (
-                                  <span className="inline-flex items-center gap-1 text-[#7C5CFF]">
+                                  <span className="inline-flex items-center gap-1 text-brand-purple">
                                     <Link2 className="w-3 h-3" /> FK
                                   </span>
                                 ) : (
-                                  <span className="text-[#6E7484]">—</span>
+                                  <span className="text-ink-subtle">—</span>
                                 )}
                               </td>
-                              <td className="px-3 py-2 text-[#6E7484]">
+                              <td className="px-3 py-2 text-ink-subtle">
                                 {c.nullable ? 'Sim' : 'Não'}
                               </td>
                             </tr>
@@ -1110,24 +1110,24 @@ export const DatabaseView: React.FC = () => {
                 )}
 
                 {/* Relacionamentos identificados */}
-                <div className="rounded-lg border border-white/[0.08] bg-[#0A0B10] p-3.5">
-                  <p className="text-xs font-semibold text-white mb-2 flex items-center gap-1.5">
-                    <Link2 className="w-3.5 h-3.5 text-[#7C5CFF]" />
+                <div className="rounded-lg border border-line bg-surface-inset p-3.5">
+                  <p className="text-xs font-semibold text-ink mb-2 flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-brand-purple" />
                     Relacionamentos (Foreign Keys) ({schemaData.relationships.length})
                   </p>
                   {schemaData.relationships.length === 0 ? (
-                    <p className="text-xs text-[#6E7484]">
+                    <p className="text-xs text-ink-subtle">
                       Nenhuma chave estrangeira detectada neste schema.
                     </p>
                   ) : (
-                    <ul className="space-y-1.5 text-xs font-mono text-[#D7DBE3] max-h-[120px] overflow-y-auto">
+                    <ul className="space-y-1.5 text-xs font-mono text-ink max-h-[120px] overflow-y-auto">
                       {schemaData.relationships.map((rel) => (
                         <li key={rel.name} className="truncate">
-                          <span className="text-white">{rel.fromTable}</span>
-                          <span className="text-[#00E5FF]">({rel.fromColumns.join(', ')})</span>
-                          <span className="mx-1.5 text-[#6E7484]">→</span>
-                          <span className="text-white">{rel.toTable}</span>
-                          <span className="text-[#7C5CFF]">({rel.toColumns.join(', ')})</span>
+                          <span className="text-ink">{rel.fromTable}</span>
+                          <span className="text-brand-blue">({rel.fromColumns.join(', ')})</span>
+                          <span className="mx-1.5 text-ink-subtle">→</span>
+                          <span className="text-ink">{rel.toTable}</span>
+                          <span className="text-brand-purple">({rel.toColumns.join(', ')})</span>
                         </li>
                       ))}
                     </ul>
@@ -1159,11 +1159,11 @@ export const DatabaseView: React.FC = () => {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">Perfil de usuário</label>
+            <label className="block text-xs text-ink-muted mb-1">Perfil de usuário</label>
             <select
               value={permRole}
               onChange={(e) => setPermRole(e.target.value as DbPermissionRole)}
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
             >
               <option value="viewer">Visualizador (máx. 100 linhas)</option>
               <option value="analyst">Analista (máx. 500 linhas)</option>
@@ -1172,35 +1172,35 @@ export const DatabaseView: React.FC = () => {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Máx. linhas por consulta</label>
+              <label className="block text-xs text-ink-muted mb-1">Máx. linhas por consulta</label>
               <input
                 type="number"
                 min={1}
                 max={permRole === 'viewer' ? 100 : 500}
                 value={permMaxRows}
                 onChange={(e) => setPermMaxRows(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white tabular-nums focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink tabular-nums focus:outline-none focus:border-brand-blue"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Timeout (segundos)</label>
+              <label className="block text-xs text-ink-muted mb-1">Timeout (segundos)</label>
               <input
                 type="number"
                 min={2}
                 max={15}
                 value={permTimeout}
                 onChange={(e) => setPermTimeout(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm font-mono text-white tabular-nums focus:outline-none focus:border-[#00E5FF]"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm font-mono text-ink tabular-nums focus:outline-none focus:border-brand-blue"
               />
             </div>
           </div>
-          <div className="space-y-2.5 text-xs text-[#D7DBE3]">
+          <div className="space-y-2.5 text-xs text-ink">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={permOnlySelect}
                 onChange={(e) => setPermOnlySelect(e.target.checked)}
-                className="accent-[#00E5FF]"
+                className="accent-[#4169FF]"
               />
               <span>Permitir somente SELECT (bloqueia alterações e exclusões)</span>
             </label>
@@ -1209,7 +1209,7 @@ export const DatabaseView: React.FC = () => {
                 type="checkbox"
                 checked={permAllowAi}
                 onChange={(e) => setPermAllowAi(e.target.checked)}
-                className="accent-[#00E5FF]"
+                className="accent-[#4169FF]"
               />
               <span>Autorizar geração de SQL com IA (apenas tabelas liberadas)</span>
             </label>
@@ -1246,48 +1246,48 @@ export const DatabaseView: React.FC = () => {
         {previewDataset && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                <p className="text-[#6E7484]">Registros</p>
-                <p className="mt-1 font-mono text-white tabular-nums text-sm">
+              <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                <p className="text-ink-subtle">Registros</p>
+                <p className="mt-1 font-mono text-ink tabular-nums text-sm">
                   {formatNumber(previewDataset.rowCount)}
                 </p>
               </div>
-              <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                <p className="text-[#6E7484]">Colunas</p>
-                <p className="mt-1 font-mono text-white tabular-nums text-sm">
+              <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                <p className="text-ink-subtle">Colunas</p>
+                <p className="mt-1 font-mono text-ink tabular-nums text-sm">
                   {previewDataset.columnCount}
                 </p>
               </div>
-              <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                <p className="text-[#6E7484]">Tamanho</p>
-                <p className="mt-1 text-white text-sm">{previewDataset.sizeLabel}</p>
+              <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                <p className="text-ink-subtle">Tamanho</p>
+                <p className="mt-1 text-ink text-sm">{previewDataset.sizeLabel}</p>
               </div>
-              <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                <p className="text-[#6E7484]">Schema</p>
-                <p className="mt-1 font-mono text-white text-xs truncate">
+              <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                <p className="text-ink-subtle">Schema</p>
+                <p className="mt-1 font-mono text-ink text-xs truncate">
                   {previewDataset.schemaName}
                 </p>
               </div>
             </div>
-            <div className="rounded-lg border border-white/[0.08] overflow-x-auto bg-[#0A0B10]">
+            <div className="rounded-lg border border-line overflow-x-auto bg-surface-inset">
               <table className="w-full text-xs text-left">
                 <thead>
-                  <tr className="border-b border-white/[0.08] text-[#A0A5B0]">
+                  <tr className="border-b border-line text-ink-muted">
                     {previewDataset.columns.map((c) => (
                       <th key={c.name} className="px-3 py-2 font-medium whitespace-nowrap">
                         {c.name}{' '}
-                        <span className="text-[#6E7484] font-normal">({c.type})</span>
+                        <span className="text-ink-subtle font-normal">({c.type})</span>
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.05]">
+                <tbody className="divide-y divide-line">
                   {previewDataset.rows.slice(0, 8).map((row, idx) => (
                     <tr key={idx}>
                       {previewDataset.columns.map((c) => (
                         <td
                           key={c.name}
-                          className="px-3 py-2 text-[#D7DBE3] tabular-nums whitespace-nowrap"
+                          className="px-3 py-2 text-ink tabular-nums whitespace-nowrap"
                         >
                           {row[c.name] === null ? '—' : String(row[c.name])}
                         </td>
@@ -1318,8 +1318,8 @@ export const DatabaseView: React.FC = () => {
           </>
         }
       >
-        <p className="text-sm text-[#C7CBD4] leading-relaxed">
-          Deseja remover a conexão <strong className="text-white">{deleteConnTarget?.name}</strong> e apagar suas credenciais criptografadas da sessão?
+        <p className="text-sm text-ink-muted leading-relaxed">
+          Deseja remover a conexão <strong className="text-ink">{deleteConnTarget?.name}</strong> e apagar suas credenciais criptografadas da sessão?
         </p>
       </Modal>
 
@@ -1354,8 +1354,8 @@ export const DatabaseView: React.FC = () => {
           </>
         }
       >
-        <p className="text-sm text-[#C7CBD4] leading-relaxed">
-          Deseja remover <strong className="text-white">{deleteTarget?.name}</strong> do catálogo?
+        <p className="text-sm text-ink-muted leading-relaxed">
+          Deseja remover <strong className="text-ink">{deleteTarget?.name}</strong> do catálogo?
         </p>
       </Modal>
 

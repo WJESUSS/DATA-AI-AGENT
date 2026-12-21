@@ -433,12 +433,12 @@ export const DashboardsView: React.FC = () => {
           description="Business Intelligence dinâmico conectado exclusivamente às bases reais importadas e processadas em Python/Pandas."
         />
         <Panel className="p-10 text-center space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-[#00E5FF]/10 border border-[#00E5FF]/25 flex items-center justify-center mx-auto">
-            <LayoutGrid className="w-6 h-6 text-[#00E5FF]" />
+          <div className="w-12 h-12 rounded-xl bg-brand-blue/10 border border-brand-blue/25 flex items-center justify-center mx-auto">
+            <LayoutGrid className="w-6 h-6 text-brand-blue" />
           </div>
           <div className="space-y-1.5 max-w-md mx-auto">
-            <h3 className="text-base font-semibold text-white">Nenhuma base processada disponível</h3>
-            <p className="text-sm text-[#A0A5B0]">
+            <h3 className="text-base font-semibold text-ink">Nenhuma base processada disponível</h3>
+            <p className="text-sm text-ink-muted">
               Importe um arquivo CSV, XLSX ou XLS para gerar indicadores, tendências, anomalias e os 8 tipos de gráficos com dados reais — sem valores fictícios.
             </p>
           </div>
@@ -492,7 +492,7 @@ export const DashboardsView: React.FC = () => {
 
       {/* Navegação por abas + Seletor de base */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-[#11131C] border border-white/[0.08] w-fit overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-line w-fit overflow-x-auto max-w-full">
           {([
             { id: 'overview', label: 'Visão inteligente' },
             { id: 'ai', label: 'Gráfico com IA' },
@@ -503,7 +503,7 @@ export const DashboardsView: React.FC = () => {
               type="button"
               onClick={() => setTab(item.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
-                tab === item.id ? 'bg-[#1C2030] text-white' : 'text-[#A0A5B0] hover:text-white'
+                tab === item.id ? 'bg-card text-ink' : 'text-ink-muted hover:text-ink'
               }`}
             >
               {item.label}
@@ -516,7 +516,7 @@ export const DashboardsView: React.FC = () => {
             value={selectedDatasetId}
             onChange={(e) => handleDatasetChange(e.target.value)}
             aria-label="Base de dados ativa"
-            className="h-9 px-3 rounded-lg bg-[#11131C] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] max-w-[260px]"
+            className="h-9 px-3 rounded-lg bg-card border border-line text-xs text-ink focus:outline-none focus:border-brand-blue max-w-[260px]"
           >
             {backendDatasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
@@ -530,8 +530,8 @@ export const DashboardsView: React.FC = () => {
             onClick={() => setShowColumnConfig((v) => !v)}
             className={`h-9 px-3 rounded-lg border text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               showColumnConfig
-                ? 'bg-[#00E5FF]/10 border-[#00E5FF]/40 text-white'
-                : 'bg-[#11131C] border-white/[0.1] text-[#A0A5B0] hover:text-white'
+                ? 'bg-brand-blue/10 border-brand-blue/40 text-ink'
+                : 'bg-card border-line text-ink-muted hover:text-ink'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -544,12 +544,12 @@ export const DashboardsView: React.FC = () => {
       <Panel className="p-4 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
-            <label className="block text-[11px] text-[#7C8292] mb-1">Período inicial</label>
+            <label className="block text-[11px] text-ink-subtle mb-1">Período inicial</label>
             <select
               value={periodFrom}
               onChange={(e) => setPeriodFrom(e.target.value)}
               disabled={!overview || overview.filterOptions.periods.length === 0}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] disabled:opacity-45"
+              className="w-full h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue disabled:opacity-45"
             >
               <option value="">
                 {overview?.filterOptions.periods.length ? 'Início da base' : 'Sem coluna de data'}
@@ -561,12 +561,12 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-[#7C8292] mb-1">Período final</label>
+            <label className="block text-[11px] text-ink-subtle mb-1">Período final</label>
             <select
               value={periodTo}
               onChange={(e) => setPeriodTo(e.target.value)}
               disabled={!overview || overview.filterOptions.periods.length === 0}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] disabled:opacity-45"
+              className="w-full h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue disabled:opacity-45"
             >
               <option value="">
                 {overview?.filterOptions.periods.length ? 'Final da base' : 'Sem coluna de data'}
@@ -578,14 +578,14 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-[#7C8292] mb-1">
+            <label className="block text-[11px] text-ink-subtle mb-1">
               Categoria {overview?.activeConfig.categoryCol ? `(${overview.activeConfig.categoryCol})` : ''}
             </label>
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
               disabled={!overview || overview.filterOptions.categories.length === 0}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] disabled:opacity-45"
+              className="w-full h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue disabled:opacity-45"
             >
               <option value="">
                 {overview?.filterOptions.categories.length ? 'Todas as categorias' : 'Sem coluna categórica'}
@@ -597,14 +597,14 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-[#7C8292] mb-1">
+            <label className="block text-[11px] text-ink-subtle mb-1">
               Região {overview?.activeConfig.regionCol ? `(${overview.activeConfig.regionCol})` : ''}
             </label>
             <select
               value={selectedRegion}
               onChange={(e) => setSelectedRegion(e.target.value)}
               disabled={!overview || overview.filterOptions.regions.length === 0}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] disabled:opacity-45"
+              className="w-full h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue disabled:opacity-45"
             >
               <option value="">
                 {overview?.filterOptions.regions.length ? 'Todas as regiões' : 'Sem coluna de região'}
@@ -616,7 +616,7 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-[#7C8292] mb-1">Comparar resultados</label>
+            <label className="block text-[11px] text-ink-subtle mb-1">Comparar resultados</label>
             <select
               value={config.compareMode || 'category'}
               onChange={(e) =>
@@ -625,7 +625,7 @@ export const DashboardsView: React.FC = () => {
                   compareMode: e.target.value as 'category' | 'region' | 'period',
                 }))
               }
-              className="w-full h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
             >
               <option value="category">Por categoria</option>
               <option value="region">Por região</option>
@@ -635,20 +635,20 @@ export const DashboardsView: React.FC = () => {
         </div>
 
         {showColumnConfig && overview && (
-          <div className="pt-3 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="pt-3 border-t border-line grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label className="block text-[11px] text-[#A0A5B0] mb-1">Coluna de faturamento / métrica</label>
+              <label className="block text-[11px] text-ink-muted mb-1">Coluna de faturamento / métrica</label>
               <select
                 value={config.metricCol ?? overview.activeConfig.metricCol ?? ''}
                 onChange={(e) => setConfig((prev) => ({ ...prev, metricCol: e.target.value || null }))}
-                className="w-full h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Contagem de registros</option>
                 {numCols.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-[#A0A5B0] mb-1">Coluna de data / período</label>
+              <label className="block text-[11px] text-ink-muted mb-1">Coluna de data / período</label>
               <select
                 value={config.dateCol ?? overview.activeConfig.dateCol ?? ''}
                 onChange={(e) => {
@@ -656,7 +656,7 @@ export const DashboardsView: React.FC = () => {
                   setPeriodTo('');
                   setConfig((prev) => ({ ...prev, dateCol: e.target.value || null }));
                 }}
-                className="w-full h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Nenhuma</option>
                 {dateCols.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -664,28 +664,28 @@ export const DashboardsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-[#A0A5B0] mb-1">Coluna de categoria</label>
+              <label className="block text-[11px] text-ink-muted mb-1">Coluna de categoria</label>
               <select
                 value={config.categoryCol ?? overview.activeConfig.categoryCol ?? ''}
                 onChange={(e) => {
                   setSelectedCategory('');
                   setConfig((prev) => ({ ...prev, categoryCol: e.target.value || null }));
                 }}
-                className="w-full h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Nenhuma</option>
                 {catCols.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-[#A0A5B0] mb-1">Coluna de região</label>
+              <label className="block text-[11px] text-ink-muted mb-1">Coluna de região</label>
               <select
                 value={config.regionCol ?? overview.activeConfig.regionCol ?? ''}
                 onChange={(e) => {
                   setSelectedRegion('');
                   setConfig((prev) => ({ ...prev, regionCol: e.target.value || null }));
                 }}
-                className="w-full h-8 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Nenhuma</option>
                 {catCols.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -695,10 +695,10 @@ export const DashboardsView: React.FC = () => {
         )}
 
         {hasActiveFilters && (
-          <div className="flex items-center justify-between text-xs text-[#A0A5B0] pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between text-xs text-ink-muted pt-2 border-t border-line">
             <span>
               Filtros ativos · exibindo{' '}
-              <strong className="text-white tabular-nums">
+              <strong className="text-ink tabular-nums">
                 {overview?.kpis.filteredRows.toLocaleString('pt-BR') ?? '—'}
               </strong>{' '}
               de{' '}
@@ -710,7 +710,7 @@ export const DashboardsView: React.FC = () => {
             <button
               type="button"
               onClick={handleClearFilters}
-              className="text-[#00E5FF] hover:underline cursor-pointer"
+              className="text-brand-blue hover:underline cursor-pointer"
             >
               Limpar filtros
             </button>
@@ -725,47 +725,47 @@ export const DashboardsView: React.FC = () => {
         <div className="space-y-6">
           {/* KPIs dinâmicos reais */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-            <div className="rounded-xl bg-[#11131C] border border-white/[0.08] p-4">
-              <p className="text-xs text-[#A0A5B0]">
+            <div className="rounded-xl bg-card border border-line p-4">
+              <p className="text-xs text-ink-muted">
                 {overview?.kpis.isRevenueMetric ? 'Faturamento total' : 'Soma da métrica'}
               </p>
-              <p className="mt-2 font-display text-2xl font-semibold text-white tabular-nums truncate">
+              <p className="mt-2 font-display text-2xl font-semibold text-ink tabular-nums truncate">
                 {loading && !overview
                   ? '—'
                   : overview?.kpis.metricSum !== null && overview?.kpis.metricSum !== undefined
                     ? formatCompactNumber(overview.kpis.metricSum)
                     : '—'}
               </p>
-              <p className="mt-1 text-[11px] text-[#6E7484] tabular-nums truncate">
+              <p className="mt-1 text-[11px] text-ink-subtle tabular-nums truncate">
                 {overview?.kpis.metricColumn
                   ? `${overview.kpis.metricColumn} · média ${formatCompactNumber(overview.kpis.metricAvg ?? 0)}`
                   : 'Sem coluna numérica'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#11131C] border border-white/[0.08] p-4">
-              <p className="text-xs text-[#A0A5B0]">Registros processados</p>
-              <p className="mt-2 font-display text-2xl font-semibold text-white tabular-nums">
+            <div className="rounded-xl bg-card border border-line p-4">
+              <p className="text-xs text-ink-muted">Registros processados</p>
+              <p className="mt-2 font-display text-2xl font-semibold text-ink tabular-nums">
                 {overview ? overview.kpis.filteredRows.toLocaleString('pt-BR') : '—'}
               </p>
-              <p className="mt-1 text-[11px] text-[#6E7484] tabular-nums">
+              <p className="mt-1 text-[11px] text-ink-subtle tabular-nums">
                 {overview
                   ? `${allCols.length} colunas · total ${overview.kpis.totalRows.toLocaleString('pt-BR')}`
                   : 'Aguardando cálculo'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#11131C] border border-white/[0.08] p-4">
-              <p className="text-xs text-[#A0A5B0]">Tendência</p>
+            <div className="rounded-xl bg-card border border-line p-4">
+              <p className="text-xs text-ink-muted">Tendência</p>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-display text-2xl font-semibold text-white capitalize truncate">
+                <span className="font-display text-2xl font-semibold text-ink capitalize truncate">
                   {overview?.kpis.trend.available ? overview.kpis.trend.direction : 'N/D'}
                 </span>
                 {overview?.kpis.trend.available &&
                   typeof overview.kpis.trend.growthPct === 'number' && (
                     <span
                       className={`text-xs font-mono tabular-nums inline-flex items-center ${
-                        overview.kpis.trend.growthPct >= 0 ? 'text-[#00E5FF]' : 'text-[#A78BFA]'
+                        overview.kpis.trend.growthPct >= 0 ? 'text-brand-blue' : 'text-brand-purple'
                       }`}
                     >
                       {overview.kpis.trend.growthPct >= 0 ? (
@@ -777,31 +777,31 @@ export const DashboardsView: React.FC = () => {
                     </span>
                   )}
               </div>
-              <p className="mt-1 text-[11px] text-[#6E7484] truncate">
+              <p className="mt-1 text-[11px] text-ink-subtle truncate">
                 {overview?.kpis.trend.peakPeriod
                   ? `Pico: ${overview.kpis.trend.peakPeriod.label}`
                   : 'Requer coluna de data'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#11131C] border border-white/[0.08] p-4">
-              <p className="text-xs text-[#A0A5B0]">Melhor desempenho</p>
-              <p className="mt-2 font-display text-xl font-semibold text-white truncate">
+            <div className="rounded-xl bg-card border border-line p-4">
+              <p className="text-xs text-ink-muted">Melhor desempenho</p>
+              <p className="mt-2 font-display text-xl font-semibold text-ink truncate">
                 {overview?.kpis.topPerformer?.name || '—'}
               </p>
-              <p className="mt-1 text-[11px] text-[#6E7484] tabular-nums truncate">
+              <p className="mt-1 text-[11px] text-ink-subtle tabular-nums truncate">
                 {overview?.kpis.topPerformer
                   ? `${formatCompactNumber(overview.kpis.topPerformer.value)} · ${overview.kpis.topPerformer.sharePct ?? 0}%`
                   : 'Sem dimensão categórica'}
               </p>
             </div>
 
-            <div className="rounded-xl bg-[#11131C] border border-white/[0.08] p-4">
-              <p className="text-xs text-[#A0A5B0]">Anomalias detectadas</p>
-              <p className="mt-2 font-display text-2xl font-semibold text-white tabular-nums">
+            <div className="rounded-xl bg-card border border-line p-4">
+              <p className="text-xs text-ink-muted">Anomalias detectadas</p>
+              <p className="mt-2 font-display text-2xl font-semibold text-ink tabular-nums">
                 {overview ? overview.kpis.anomaliesCount.toLocaleString('pt-BR') : '—'}
               </p>
-              <p className="mt-1 text-[11px] text-[#6E7484] tabular-nums">
+              <p className="mt-1 text-[11px] text-ink-subtle tabular-nums">
                 {overview?.anomalies.available
                   ? `IQR · ${overview.kpis.zScoreAnomaliesCount} com Z-score > 3`
                   : 'Requer ≥ 4 valores numéricos'}
@@ -810,8 +810,8 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           {loading && !overview ? (
-            <div className="flex items-center justify-center gap-2 py-16 text-sm text-[#A0A5B0]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#00E5FF]" />
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-muted">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
               <span>Processando indicadores e gráficos reais em Python...</span>
             </div>
           ) : overview ? (
@@ -922,14 +922,14 @@ export const DashboardsView: React.FC = () => {
               {/* Anomalias reais detectadas */}
               {overview.anomalies.available && (
                 <Panel className="p-5 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-line">
                     <div className="flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-[#A78BFA]" />
-                      <h3 className="text-sm font-semibold text-white">
+                      <AlertTriangle className="w-4 h-4 text-brand-purple" />
+                      <h3 className="text-sm font-semibold text-ink">
                         Anomalias detectadas em {overview.anomalies.column}
                       </h3>
                     </div>
-                    <p className="text-xs text-[#A0A5B0] tabular-nums">
+                    <p className="text-xs text-ink-muted tabular-nums">
                       Faixa esperada (IQR):{' '}
                       {overview.anomalies.bounds
                         ? `${formatNumber(overview.anomalies.bounds[0] ?? 0)} a ${formatNumber(overview.anomalies.bounds[1] ?? 0)}`
@@ -938,14 +938,14 @@ export const DashboardsView: React.FC = () => {
                   </div>
 
                   {overview.anomalies.samples.length === 0 ? (
-                    <p className="text-xs text-[#A0A5B0]">
+                    <p className="text-xs text-ink-muted">
                       Nenhum valor fora da faixa esperada (IQR) foi identificado com os filtros atuais.
                     </p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
-                          <tr className="text-left text-[#7C8292] border-b border-white/[0.06]">
+                          <tr className="text-left text-ink-subtle border-b border-line">
                             <th className="py-2 pr-3 font-medium">Registro</th>
                             <th className="py-2 pr-3 font-medium">Referência</th>
                             <th className="py-2 pr-3 font-medium">Data</th>
@@ -954,23 +954,23 @@ export const DashboardsView: React.FC = () => {
                             <th className="py-2 font-medium">Desvio</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.04]">
+                        <tbody className="divide-y divide-line">
                           {overview.anomalies.samples.map((s, idx) => (
-                            <tr key={idx} className="hover:bg-white/[0.02]">
-                              <td className="py-2 pr-3 font-mono text-[#A0A5B0] tabular-nums">
+                            <tr key={idx} className="hover:bg-fill-subtle">
+                              <td className="py-2 pr-3 font-mono text-ink-muted tabular-nums">
                                 #{s.rowIndex}
                               </td>
-                              <td className="py-2 pr-3 text-white">{s.label}</td>
-                              <td className="py-2 pr-3 text-[#A0A5B0] tabular-nums">
+                              <td className="py-2 pr-3 text-ink">{s.label}</td>
+                              <td className="py-2 pr-3 text-ink-muted tabular-nums">
                                 {s.date || '—'}
                               </td>
-                              <td className="py-2 pr-3 text-right font-mono text-white tabular-nums">
+                              <td className="py-2 pr-3 text-right font-mono text-ink tabular-nums">
                                 {formatNumber(s.value)}
                               </td>
-                              <td className="py-2 pr-3 text-right font-mono text-[#00E5FF] tabular-nums">
+                              <td className="py-2 pr-3 text-right font-mono text-brand-blue tabular-nums">
                                 {s.zScore.toFixed(2).replace('.', ',')}
                               </td>
-                              <td className="py-2 text-[#A78BFA] capitalize">
+                              <td className="py-2 text-brand-purple capitalize">
                                 {s.direction} do limite
                               </td>
                             </tr>
@@ -991,8 +991,8 @@ export const DashboardsView: React.FC = () => {
         <div className="space-y-5">
           <Panel className="p-5 space-y-4">
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-white">Escolha automática do gráfico pela IA</h3>
-              <p className="text-xs text-[#A0A5B0]">
+              <h3 className="text-sm font-semibold text-ink">Escolha automática do gráfico pela IA</h3>
+              <p className="text-xs text-ink-muted">
                 Faça uma pergunta sobre a base ativa. A IA analisa as colunas reais e seleciona o formato ideal entre barras, linhas, pizza, dispersão, histograma, área, mapa de calor e comparativo.
               </p>
             </div>
@@ -1008,7 +1008,7 @@ export const DashboardsView: React.FC = () => {
                 value={aiQuestion}
                 onChange={(e) => setAiQuestion(e.target.value)}
                 placeholder="Ex.: Compare o faturamento mensal por região e destaque tendências"
-                className="flex-1 h-10 px-3.5 rounded-lg bg-[#0A0B10] border border-white/[0.12] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF]"
+                className="flex-1 h-10 px-3.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
               />
               <Button type="submit" size="sm" disabled={aiLoading || !aiQuestion.trim()}>
                 {aiLoading ? (
@@ -1027,7 +1027,7 @@ export const DashboardsView: React.FC = () => {
                   type="button"
                   onClick={() => void handleAskAiChart(q)}
                   disabled={aiLoading}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0D0F17] border border-white/[0.08] text-xs text-[#A0A5B0] hover:text-white hover:border-[#00E5FF]/40 cursor-pointer transition-colors"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-inset border border-line text-xs text-ink-muted hover:text-ink hover:border-brand-blue/40 cursor-pointer transition-colors"
                 >
                   {q}
                 </button>
@@ -1048,22 +1048,22 @@ export const DashboardsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void handlePinAiWidget()}
-                    className="h-7 px-2.5 rounded-md bg-[#00E5FF]/12 border border-[#00E5FF]/35 text-[#00E5FF] hover:bg-[#00E5FF]/20 inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors"
+                    className="h-7 px-2.5 rounded-md bg-brand-blue/12 border border-brand-blue/35 text-brand-blue hover:bg-brand-blue/20 inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors"
                   >
                     <Pin className="w-3 h-3" />
                     <span className="hidden sm:inline">Fixar</span>
                   </button>
                 }
                 footer={
-                  <div className="pt-3 border-t border-white/[0.06] space-y-1 text-xs">
-                    <p className="text-[#C6CBD6]">
-                      <span className="text-[#00E5FF] font-medium">
+                  <div className="pt-3 border-t border-line space-y-1 text-xs">
+                    <p className="text-ink-muted">
+                      <span className="text-brand-blue font-medium">
                         Motivo da escolha ({BI_CHART_TYPE_LABELS[aiResult.recommendation.chartType]}):
                       </span>{' '}
                       {aiResult.recommendation.rationale}
                     </p>
                     {aiResult.recommendation.warning && (
-                      <p className="text-[#A78BFA]">{aiResult.recommendation.warning}</p>
+                      <p className="text-brand-purple">{aiResult.recommendation.warning}</p>
                     )}
                   </div>
                 }
@@ -1078,8 +1078,8 @@ export const DashboardsView: React.FC = () => {
         <div className="space-y-5">
           {savedDashboards.length === 0 ? (
             <Panel className="p-8 text-center space-y-3">
-              <h3 className="text-sm font-semibold text-white">Nenhum dashboard personalizado ainda</h3>
-              <p className="text-xs text-[#A0A5B0] max-w-md mx-auto">
+              <h3 className="text-sm font-semibold text-ink">Nenhum dashboard personalizado ainda</h3>
+              <p className="text-xs text-ink-muted max-w-md mx-auto">
                 Crie um painel para combinar qualquer um dos 8 tipos de gráficos sobre suas bases reais, ou fixe gráficos recomendados na aba Gráfico com IA.
               </p>
               <Button size="sm" onClick={() => setNewDashModalOpen(true)}>
@@ -1102,16 +1102,16 @@ export const DashboardsView: React.FC = () => {
                       }}
                       className={`p-4 rounded-xl border text-left transition-colors cursor-pointer ${
                         selected
-                          ? 'bg-[#141724] border-[#00E5FF]/45'
-                          : 'bg-[#11131C] border-white/[0.08] hover:border-white/[0.18]'
+                          ? 'bg-card border-brand-blue/45'
+                          : 'bg-card border-line hover:border-line'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[11px] text-[#7C8292]">
+                      <div className="flex items-center justify-between text-[11px] text-ink-subtle">
                         <span className="truncate">{d.datasetName}</span>
                         <span className="tabular-nums shrink-0">{d.widgets.length} gráficos</span>
                       </div>
-                      <h4 className="mt-1.5 text-sm font-semibold text-white truncate">{d.title}</h4>
-                      <p className="mt-1 text-[11px] text-[#6E7484]">
+                      <h4 className="mt-1.5 text-sm font-semibold text-ink truncate">{d.title}</h4>
+                      <p className="mt-1 text-[11px] text-ink-subtle">
                         Atualizado {formatRelativeTime(d.updatedAt)}
                       </p>
                     </button>
@@ -1123,8 +1123,8 @@ export const DashboardsView: React.FC = () => {
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-base font-semibold text-white">{activeDashboard.title}</h3>
-                      <p className="text-xs text-[#A0A5B0]">
+                      <h3 className="text-base font-semibold text-ink">{activeDashboard.title}</h3>
+                      <p className="text-xs text-ink-muted">
                         {activeDashboard.description || `Vinculado à base ${activeDashboard.datasetName}`}
                       </p>
                     </div>
@@ -1164,12 +1164,12 @@ export const DashboardsView: React.FC = () => {
                   </div>
 
                   {activeDashboard.widgets.length === 0 ? (
-                    <Panel className="p-8 text-center text-xs text-[#A0A5B0]">
-                      Este painel ainda não possui gráficos. Clique em <strong className="text-white">Adicionar gráfico</strong> ou fixe uma visualização da aba <strong className="text-white">Gráfico com IA</strong>.
+                    <Panel className="p-8 text-center text-xs text-ink-muted">
+                      Este painel ainda não possui gráficos. Clique em <strong className="text-ink">Adicionar gráfico</strong> ou fixe uma visualização da aba <strong className="text-ink">Gráfico com IA</strong>.
                     </Panel>
                   ) : widgetLoading ? (
-                    <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#A0A5B0]">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#00E5FF]" />
+                    <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
+                      <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
                       <span>Atualizando widgets com os dados reais...</span>
                     </div>
                   ) : (
@@ -1180,11 +1180,11 @@ export const DashboardsView: React.FC = () => {
                           return (
                             <Panel key={w.id} className="p-4 space-y-2">
                               <div className="flex items-center justify-between">
-                                <h4 className="text-sm font-semibold text-white">{w.title}</h4>
+                                <h4 className="text-sm font-semibold text-ink">{w.title}</h4>
                                 <button
                                   type="button"
                                   onClick={() => void handleRemoveWidget(w.id)}
-                                  className="text-[#7C8292] hover:text-white cursor-pointer"
+                                  className="text-ink-subtle hover:text-ink cursor-pointer"
                                   title="Remover widget"
                                 >
                                   <Trash2 className="w-4 h-4" />
@@ -1205,7 +1205,7 @@ export const DashboardsView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => void handleRemoveWidget(w.id)}
-                                className="h-7 w-7 rounded-md border border-white/[0.08] text-[#7C8292] hover:text-white hover:border-white/[0.2] inline-flex items-center justify-center cursor-pointer"
+                                className="h-7 w-7 rounded-md border border-line text-ink-subtle hover:text-ink hover:border-line inline-flex items-center justify-center cursor-pointer"
                                 title="Remover gráfico do painel"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1213,7 +1213,7 @@ export const DashboardsView: React.FC = () => {
                             }
                             footer={
                               w.aiRationale ? (
-                                <p className="pt-2 border-t border-white/[0.06] text-[11px] text-[#A0A5B0]">
+                                <p className="pt-2 border-t border-line text-[11px] text-ink-muted">
                                   {w.aiRationale}
                                 </p>
                               ) : undefined
@@ -1249,21 +1249,21 @@ export const DashboardsView: React.FC = () => {
       >
         <form onSubmit={handleCreateCustomDashboard} className="space-y-4">
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">Título do painel</label>
+            <label className="block text-xs text-ink-muted mb-1">Título do painel</label>
             <input
               value={newDashTitle}
               onChange={(e) => setNewDashTitle(e.target.value)}
               placeholder="Ex.: Acompanhamento Comercial Regional"
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
             />
           </div>
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">Descrição (opcional)</label>
+            <label className="block text-xs text-ink-muted mb-1">Descrição (opcional)</label>
             <input
               value={newDashDesc}
               onChange={(e) => setNewDashDesc(e.target.value)}
               placeholder="Objetivo ou métricas acompanhadas"
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
             />
           </div>
         </form>
@@ -1288,23 +1288,23 @@ export const DashboardsView: React.FC = () => {
       >
         <form onSubmit={handleAddManualWidget} className="space-y-3.5">
           <div>
-            <label className="block text-xs text-[#A0A5B0] mb-1">Título</label>
+            <label className="block text-xs text-ink-muted mb-1">Título</label>
             <input
               value={widgetForm.title}
               onChange={(e) => setWidgetForm((p) => ({ ...p, title: e.target.value }))}
               placeholder="Ex.: Distribuição por categoria"
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Tipo de gráfico</label>
+              <label className="block text-xs text-ink-muted mb-1">Tipo de gráfico</label>
               <select
                 value={widgetForm.chartType}
                 onChange={(e) =>
                   setWidgetForm((p) => ({ ...p, chartType: e.target.value as BiChartType }))
                 }
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 {(Object.keys(BI_CHART_TYPE_LABELS) as BiChartType[]).map((t) => (
                   <option key={t} value={t}>{BI_CHART_TYPE_LABELS[t]}</option>
@@ -1312,11 +1312,11 @@ export const DashboardsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Agregação</label>
+              <label className="block text-xs text-ink-muted mb-1">Agregação</label>
               <select
                 value={widgetForm.agg}
                 onChange={(e) => setWidgetForm((p) => ({ ...p, agg: e.target.value as BiAggType }))}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="sum">Soma</option>
                 <option value="mean">Média</option>
@@ -1329,11 +1329,11 @@ export const DashboardsView: React.FC = () => {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Eixo X / Linha</label>
+              <label className="block text-xs text-ink-muted mb-1">Eixo X / Linha</label>
               <select
                 value={widgetForm.xCol}
                 onChange={(e) => setWidgetForm((p) => ({ ...p, xCol: e.target.value }))}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Automático</option>
                 <option value="__period__">Período (agrupado)</option>
@@ -1342,11 +1342,11 @@ export const DashboardsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">Eixo Y / Métrica</label>
+              <label className="block text-xs text-ink-muted mb-1">Eixo Y / Métrica</label>
               <select
                 value={widgetForm.yCol}
                 onChange={(e) => setWidgetForm((p) => ({ ...p, yCol: e.target.value }))}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Automático</option>
                 {numCols.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -1355,13 +1355,13 @@ export const DashboardsView: React.FC = () => {
           </div>
           {(widgetForm.chartType === 'comparison' || widgetForm.chartType === 'heatmap' || widgetForm.chartType === 'scatter') && (
             <div>
-              <label className="block text-xs text-[#A0A5B0] mb-1">
+              <label className="block text-xs text-ink-muted mb-1">
                 {widgetForm.chartType === 'scatter' ? 'Rótulo do ponto (opcional)' : 'Série / Coluna de comparação'}
               </label>
               <select
                 value={widgetForm.seriesCol}
                 onChange={(e) => setWidgetForm((p) => ({ ...p, seriesCol: e.target.value }))}
-                className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white"
+                className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink"
               >
                 <option value="">Automático</option>
                 {allCols.map((c) => <option key={c} value={c}>{c}</option>)}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
+import { AmbientBackdrop } from './components/layout/AmbientBackdrop';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { NewAnalysisModal } from './components/modals/NewAnalysisModal';
@@ -17,6 +18,7 @@ import { SqlView } from './components/views/SqlView';
 import { PythonView } from './components/views/PythonView';
 import { DashboardsView } from './components/views/DashboardsView';
 import { ReportsView } from './components/views/ReportsView';
+import { MultiAiView } from './components/views/MultiAiView';
 import { HistoryView } from './components/views/HistoryView';
 import { SettingsView } from './components/views/SettingsView';
 import { AICenterView } from './components/views/AICenterView';
@@ -49,6 +51,8 @@ const WorkspaceContent: React.FC = () => {
         return <DashboardsView />;
       case 'reports':
         return <ReportsView />;
+      case 'multi_ai':
+        return <MultiAiView />;
       case 'history':
         return <HistoryView />;
       case 'ai_center':
@@ -63,18 +67,19 @@ const WorkspaceContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0A0B10] text-white flex">
+    <div className="relative min-h-screen w-full bg-canvas text-ink flex overflow-x-clip">
+      <AmbientBackdrop />
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
         <Header />
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeRoute}
-              initial={{ opacity: 0, y: 6 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             >
               {renderView()}
             </motion.div>

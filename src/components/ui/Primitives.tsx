@@ -27,17 +27,16 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const base =
-    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF]/60 disabled:opacity-50 disabled:cursor-not-allowed';
+    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/50 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.985]';
 
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-    primary:
-      'bg-[#00E5FF] text-[#0A0B10] hover:bg-[#33EAFF] active:scale-[0.99] font-semibold',
+    primary: 'neon-btn font-semibold',
     secondary:
-      'bg-[#161925] text-white border border-white/[0.1] hover:bg-[#1E2232] hover:border-white/[0.18]',
+      'bg-card text-ink border border-line hover:bg-surface-hover hover:border-line-strong hover:shadow-[0_6px_18px_-10px_rgba(65,105,255,0.45)] backdrop-blur-md',
     ghost:
-      'bg-transparent text-[#A0A5B0] hover:text-white hover:bg-white/[0.06]',
+      'bg-transparent text-ink-muted hover:text-ink hover:bg-fill-subtle',
     danger:
-      'bg-rose-500/12 text-rose-300 border border-rose-500/25 hover:bg-rose-500/20',
+      'bg-rose-500/12 text-status-danger border border-rose-500/30 hover:bg-rose-500/20 hover:border-rose-500/45',
   };
 
   const sizes: Record<NonNullable<ButtonProps['size']>, string> = {
@@ -63,13 +62,14 @@ export const Button: React.FC<ButtonProps> = ({
   );
 };
 
-/* ---------- Panel / Card ---------- */
+/* ---------- Panel / Glass Card ---------- */
 export const Panel: React.FC<{
   children: React.ReactNode;
   className?: string;
-}> = ({ children, className = '' }) => (
+  interactive?: boolean;
+}> = ({ children, className = '', interactive = false }) => (
   <div
-    className={`bg-[#11131C] border border-white/[0.08] rounded-xl ${className}`}
+    className={`glass-panel rounded-xl ${interactive ? 'glass-panel-hover' : ''} ${className}`}
   >
     {children}
   </div>
@@ -81,18 +81,18 @@ export const SectionHeader: React.FC<{
   description?: string;
   action?: React.ReactNode;
 }> = ({ title, description, action }) => (
-  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-white/[0.08]">
+  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-line">
     <div className="min-w-0">
-      <h1 className="text-2xl sm:text-[26px] font-semibold text-white tracking-tight text-balance">
+      <h1 className="text-2xl sm:text-[28px] font-bold text-ink tracking-tight text-balance">
         {title}
       </h1>
       {description && (
-        <p className="mt-1 text-sm text-[#A0A5B0] max-w-2xl leading-relaxed">
+        <p className="mt-1.5 text-sm text-ink-muted max-w-2xl leading-relaxed">
           {description}
         </p>
       )}
     </div>
-    {action && <div className="flex items-center gap-2.5 shrink-0">{action}</div>}
+    {action && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{action}</div>}
   </div>
 );
 
@@ -102,38 +102,49 @@ export const StatCard: React.FC<{
   value: string;
   meta?: string;
   delta?: string;
-  accent?: 'cyan' | 'violet' | 'neutral';
+  accent?: 'cyan' | 'violet' | 'blue' | 'neutral';
   icon?: React.ReactNode;
 }> = ({ label, value, meta, delta, accent = 'neutral', icon }) => {
   const iconAccent =
-    accent === 'cyan'
-      ? 'text-[#00E5FF]'
+    accent === 'cyan' || accent === 'blue'
+      ? 'text-brand-blue'
       : accent === 'violet'
-      ? 'text-[#7C5CFF]'
-      : 'text-[#A0A5B0]';
+      ? 'text-brand-purple'
+      : 'text-ink-muted';
+
+  const topLine =
+    accent === 'cyan' || accent === 'blue'
+      ? 'from-brand-blue/65 via-brand-blue/20 to-transparent'
+      : accent === 'violet'
+      ? 'from-brand-purple/65 via-brand-purple/20 to-transparent'
+      : 'from-line to-transparent';
 
   return (
-    <Panel className="p-5 hover:border-white/[0.15] transition-colors">
+    <Panel interactive className="relative p-5 overflow-hidden">
+      <div
+        className={`absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r ${topLine}`}
+        aria-hidden="true"
+      />
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[13px] text-[#A0A5B0] font-medium">{label}</span>
-        {icon && <span className={`${iconAccent} shrink-0`}>{icon}</span>}
+        <span className="text-[13px] text-ink-muted font-medium">{label}</span>
+        {icon && <span className={`${iconAccent} shrink-0 opacity-90`}>{icon}</span>}
       </div>
       <div className="mt-3 flex items-baseline justify-between gap-3">
-        <span className="font-display text-2xl sm:text-[28px] font-semibold text-white tabular-nums tracking-tight">
+        <span className="font-display text-2xl sm:text-[30px] font-bold text-ink tabular-nums tracking-tight">
           {value}
         </span>
         {delta && (
-          <span className="text-xs font-medium text-[#00E5FF] tabular-nums whitespace-nowrap">
+          <span className="text-xs font-medium text-brand-blue tabular-nums whitespace-nowrap">
             {delta}
           </span>
         )}
       </div>
-      {meta && <p className="mt-2 text-xs text-[#6E7484]">{meta}</p>}
+      {meta && <p className="mt-2 text-xs text-ink-subtle">{meta}</p>}
     </Panel>
   );
 };
 
-/* ---------- Modal (strictly proportioned, never full-screen unnecessarily) ---------- */
+/* ---------- Modal (compact, proportional, sleek glass) ---------- */
 interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -163,17 +174,17 @@ export const Modal: React.FC<ModalProps> = ({
   }, [open, onClose]);
 
   const widthMap: Record<NonNullable<ModalProps['size']>, string> = {
-    sm: 'max-w-md',
-    md: 'max-w-lg',
-    lg: 'max-w-2xl',
-    xl: 'max-w-3xl',
+    sm: 'max-w-sm',
+    md: 'max-w-md',
+    lg: 'max-w-xl',
+    xl: 'max-w-2xl',
   };
 
   return (
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-title"
@@ -183,23 +194,27 @@ export const Modal: React.FC<ModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="absolute inset-0 bg-[#050609]/75 backdrop-blur-sm"
+            className="absolute inset-0 bg-overlay backdrop-blur-md"
             onClick={onClose}
           />
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 6 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative z-10 w-full ${widthMap[size]} bg-[#12151F] border border-white/[0.12] rounded-xl shadow-2xl shadow-black/60 flex flex-col max-h-[85vh] overflow-hidden`}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className={`relative z-10 w-full ${widthMap[size]} bg-card border border-line rounded-2xl shadow-2xl flex flex-col max-h-[84vh] overflow-hidden`}
           >
-            <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-white/[0.08] shrink-0">
+            <div
+              className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-blue/60 via-brand-purple/60 to-transparent"
+              aria-hidden="true"
+            />
+            <div className="flex items-start justify-between gap-4 px-5 py-3.5 border-b border-line shrink-0">
               <div className="min-w-0">
-                <h2 id="modal-title" className="text-lg font-semibold text-white">
+                <h2 id="modal-title" className="text-base font-semibold text-ink">
                   {title}
                 </h2>
                 {description && (
-                  <p className="mt-0.5 text-xs text-[#A0A5B0] leading-relaxed">
+                  <p className="mt-0.5 text-xs text-ink-muted leading-relaxed">
                     {description}
                   </p>
                 )}
@@ -208,14 +223,14 @@ export const Modal: React.FC<ModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fechar janela"
-                className="p-1.5 rounded-lg text-[#A0A5B0] hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="px-5 py-4 overflow-y-auto flex-1">{children}</div>
             {footer && (
-              <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-white/[0.08] bg-[#0D0F17] shrink-0">
+              <div className="flex items-center justify-end gap-2.5 px-5 py-3 border-t border-line bg-surface shrink-0">
                 {footer}
               </div>
             )}
@@ -233,12 +248,12 @@ export const EmptyState: React.FC<{
   description: string;
   action?: React.ReactNode;
 }> = ({ icon, title, description, action }) => (
-  <div className="flex flex-col items-center justify-center text-center py-12 px-6 border border-dashed border-white/[0.1] rounded-xl bg-[#0E1018]">
-    <div className="w-11 h-11 rounded-xl bg-[#161925] border border-white/[0.08] flex items-center justify-center text-[#A0A5B0] mb-4">
+  <div className="flex flex-col items-center justify-center text-center py-12 px-6 border border-dashed border-line rounded-2xl bg-card/75 backdrop-blur-md">
+    <div className="w-11 h-11 rounded-xl bg-brand-blue-soft border border-brand-blue/25 flex items-center justify-center text-brand-blue mb-4">
       {icon}
     </div>
-    <h3 className="text-base font-semibold text-white">{title}</h3>
-    <p className="mt-1.5 text-sm text-[#A0A5B0] max-w-md leading-relaxed">
+    <h3 className="text-base font-semibold text-ink">{title}</h3>
+    <p className="mt-1.5 text-sm text-ink-muted max-w-md leading-relaxed">
       {description}
     </p>
     {action && <div className="mt-5">{action}</div>}
@@ -253,9 +268,9 @@ export const ErrorBanner: React.FC<{
 }> = ({ message, onRetry, onDismiss }) => (
   <div
     role="alert"
-    className="flex items-start gap-3 p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-200 text-sm"
+    className="flex items-start gap-3 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-status-danger text-sm backdrop-blur-md"
   >
-    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
     <div className="flex-1 min-w-0">
       <p className="leading-relaxed">{message}</p>
     </div>
@@ -264,7 +279,7 @@ export const ErrorBanner: React.FC<{
         <button
           type="button"
           onClick={onRetry}
-          className="text-xs font-medium text-rose-200 underline hover:text-white cursor-pointer"
+          className="text-xs font-medium underline hover:opacity-80 cursor-pointer"
         >
           Tentar novamente
         </button>
@@ -274,7 +289,7 @@ export const ErrorBanner: React.FC<{
           type="button"
           onClick={onDismiss}
           aria-label="Dispensar erro"
-          className="text-rose-300/80 hover:text-white cursor-pointer"
+          className="opacity-75 hover:opacity-100 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -302,21 +317,21 @@ export const CodeBlock: React.FC<{
   };
 
   return (
-    <div className="rounded-lg border border-white/[0.08] bg-[#090A0F] overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/[0.06] bg-[#0E1017]">
-        <span className="text-xs text-[#A0A5B0] font-medium">
+    <div className="rounded-xl border border-line bg-code-bg overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-line bg-code-header">
+        <span className="text-xs text-ink-muted font-medium">
           {title || language.toUpperCase()}
         </span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 text-xs text-[#A0A5B0] hover:text-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-brand-blue transition-colors cursor-pointer"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-[#00E5FF]" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-brand-blue" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? 'Copiado' : 'Copiar'}</span>
         </button>
       </div>
-      <pre className="p-3.5 overflow-x-auto text-[12.5px] leading-relaxed font-mono text-[#E4E7EE]">
+      <pre className="p-3.5 overflow-x-auto text-[12.5px] leading-relaxed font-mono text-code-ink">
         <code>{code}</code>
       </pre>
     </div>
@@ -325,7 +340,7 @@ export const CodeBlock: React.FC<{
 
 /* ---------- Skeleton ---------- */
 export const SkeletonLine: React.FC<{ className?: string }> = ({ className = 'h-4 w-full' }) => (
-  <div className={`animate-pulse rounded bg-white/[0.06] ${className}`} />
+  <div className={`animate-pulse rounded bg-fill-hover ${className}`} />
 );
 
 /* ---------- ToastContainer ---------- */
@@ -344,22 +359,22 @@ export const ToastContainer: React.FC<{
           initial={{ opacity: 0, y: 12, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.97 }}
-          transition={{ duration: 0.18 }}
-          className="pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl bg-[#161925] border border-white/[0.12] shadow-xl shadow-black/50"
+          transition={{ duration: 0.2 }}
+          className="pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl bg-card border border-line shadow-xl"
         >
           {toast.type === 'success' && (
-            <CheckCircle2 className="w-4 h-4 text-[#00E5FF] shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
           )}
           {toast.type === 'error' && (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-status-danger shrink-0 mt-0.5" />
           )}
           {toast.type === 'info' && (
-            <Info className="w-4 h-4 text-[#7C5CFF] shrink-0 mt-0.5" />
+            <Info className="w-4 h-4 text-brand-purple shrink-0 mt-0.5" />
           )}
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-white">{toast.title}</p>
+            <p className="text-sm font-medium text-ink">{toast.title}</p>
             {toast.message && (
-              <p className="mt-0.5 text-xs text-[#A0A5B0] leading-relaxed">
+              <p className="mt-0.5 text-xs text-ink-muted leading-relaxed">
                 {toast.message}
               </p>
             )}
@@ -368,7 +383,7 @@ export const ToastContainer: React.FC<{
             type="button"
             onClick={() => onDismiss(toast.id)}
             aria-label="Fechar notificação"
-            className="text-[#6E7484] hover:text-white cursor-pointer"
+            className="text-ink-subtle hover:text-ink cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

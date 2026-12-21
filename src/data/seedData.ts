@@ -637,6 +637,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   organization: PLATFORM_CONFIG.defaultUser.organization,
   avatarUrl: PLATFORM_CONFIG.defaultUser.avatarUrl,
   locale: 'pt-BR',
+  theme: 'dark',
   autoSaveHistory: true,
   defaultChartType: 'area',
   compactTables: false,

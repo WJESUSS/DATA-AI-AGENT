@@ -12,6 +12,7 @@ import {
   PythonCell,
   ReportItem,
   SqlExecutionRecord,
+  ThemeMode,
   ToastItem,
   WorkspaceSettings,
 } from '../types/platform';
@@ -99,12 +100,32 @@ interface PlatformContextValue {
   settings: WorkspaceSettings;
   updateSettings: (partial: Partial<WorkspaceSettings>) => void;
 
+  theme: ThemeMode;
+  setTheme: (next: ThemeMode) => void;
+  toggleTheme: () => void;
+
   toasts: ToastItem[];
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
 
   systemStatus: 'online' | 'processing' | 'error';
   setSystemStatus: (s: 'online' | 'processing' | 'error') => void;
+}
+
+const THEME_STORAGE_KEY = 'data_ai_agent_theme';
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+    const rawSettings = loadFromStorage('settings', DEFAULT_SETTINGS);
+    if (rawSettings?.theme === 'light' || rawSettings?.theme === 'dark') {
+      return rawSettings.theme;
+    }
+  } catch {
+    // Fallback seguro para Dark Mode
+  }
+  return 'dark';
 }
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
@@ -163,6 +184,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     return loaded;
   });
+  const [theme, setThemeState] = useState<ThemeMode>(readInitialTheme);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const syncBackendIntoCatalog = useCallback((records: BackendDatasetRecord[]) => {
@@ -242,6 +264,32 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     saveToStorage('settings', settings);
   }, [settings]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.setAttribute('data-theme', theme);
+    root.style.colorScheme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Armazenamento indisponível
+    }
+  }, [theme]);
+
+  const setTheme = useCallback((next: ThemeMode) => {
+    const root = document.documentElement;
+    root.classList.add('theme-transitioning');
+    window.setTimeout(() => {
+      root.classList.remove('theme-transitioning');
+    }, 320);
+    setThemeState(next);
+    setSettings((prev) => (prev.theme === next ? prev : { ...prev, theme: next }));
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  }, [setTheme, theme]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -475,6 +523,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addConnection,
         settings,
         updateSettings,
+        theme,
+        setTheme,
+        toggleTheme,
         toasts,
         pushToast,
         dismissToast,

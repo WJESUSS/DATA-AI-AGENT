@@ -1,48 +1,302 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+/* =====================================================================
+ * SISTEMA CENTRALIZADO DE TOKENS — DATA AI AGENT (LIGHT & DARK MODE)
+ * ===================================================================== */
+:root {
+  color-scheme: light;
 
-  --color-canvas: #0A0B10;
-  --color-surface: #11131C;
-  --color-surface-elevated: #161925;
-  --color-surface-hover: #1C2030;
-  --color-cyan-brand: #00E5FF;
-  --color-violet-brand: #7C5CFF;
-  --color-ink: #FFFFFF;
-  --color-ink-muted: #A0A5B0;
-  --color-ink-subtle: #6E7484;
-  --color-line: rgba(255, 255, 255, 0.08);
-  --color-line-strong: rgba(255, 255, 255, 0.14);
+  /* LIGHT MODE */
+  --bg-canvas: #F3F5FC;
+  --bg-card: #FFFFFF;
+  --bg-surface: #ECEFF9;
+  --bg-surface-elevated: #F8F9FE;
+  --bg-surface-hover: #E5E9F6;
+  --bg-surface-inset: #EFF2FA;
+  --bg-header: rgba(243, 245, 252, 0.84);
+  --bg-sidebar: rgba(255, 255, 255, 0.88);
+  --bg-overlay: rgba(23, 28, 50, 0.42);
+  --bg-fill-subtle: rgba(23, 28, 50, 0.045);
+  --bg-fill-hover: rgba(23, 28, 50, 0.085);
+
+  /* Identidade de marca (compartilhada e consistente) */
+  --brand-blue: #4169FF;
+  --brand-blue-hover: #2F57F5;
+  --brand-purple: #9B5CFF;
+  --brand-purple-hover: #8942FF;
+  --brand-blue-soft: rgba(65, 105, 255, 0.11);
+  --brand-purple-soft: rgba(155, 92, 255, 0.12);
+  --brand-blue-glow: rgba(65, 105, 255, 0.24);
+  --brand-purple-glow: rgba(155, 92, 255, 0.22);
+
+  /* Tipografia */
+  --text-primary: #171C32;
+  --text-secondary: #69738D;
+  --text-subtle: #69738D;
+
+  /* Bordas e sombras suaves */
+  --border-subtle: rgba(23, 28, 50, 0.10);
+  --border-strong: rgba(65, 105, 255, 0.36);
+  --panel-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(250, 251, 255, 0.92) 100%);
+  --panel-border: rgba(23, 28, 50, 0.09);
+  --panel-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.95) inset,
+    0 10px 30px -18px rgba(23, 28, 50, 0.16),
+    0 2px 6px -2px rgba(23, 28, 50, 0.06);
+  --panel-shadow-hover:
+    0 1px 0 0 rgba(65, 105, 255, 0.12) inset,
+    0 18px 36px -20px rgba(65, 105, 255, 0.24),
+    0 0 0 1px rgba(65, 105, 255, 0.14);
+
+  /* Gráficos */
+  --chart-grid: rgba(23, 28, 50, 0.08);
+  --chart-axis: #69738D;
+  --chart-cursor: rgba(65, 105, 255, 0.08);
+  --chart-tooltip-bg: rgba(255, 255, 255, 0.97);
+  --chart-dot-stroke: #FFFFFF;
+
+  /* Grid & Scrollbar */
+  --ambient-grid-line-a: rgba(65, 105, 255, 0.065);
+  --ambient-grid-line-b: rgba(155, 92, 255, 0.055);
+  --ambient-halo-opacity: 0.11;
+  --scroll-thumb: rgba(23, 28, 50, 0.18);
+  --scroll-thumb-hover: rgba(65, 105, 255, 0.55);
+
+  /* Estados semânticos acessíveis */
+  --status-success: #047857;
+  --status-danger: #BE123C;
+  --status-warning: #B45309;
+  --code-bg: #F4F6FD;
+  --code-header-bg: #E9EEF9;
+  --code-ink: #171C32;
 }
 
-:root {
+.dark {
   color-scheme: dark;
+
+  /* DARK MODE */
+  --bg-canvas: #090B16;
+  --bg-card: #151B2D;
+  --bg-surface: #0F1424;
+  --bg-surface-elevated: #1A2238;
+  --bg-surface-hover: #212B46;
+  --bg-surface-inset: #0C101E;
+  --bg-header: rgba(9, 11, 22, 0.80);
+  --bg-sidebar: rgba(15, 20, 36, 0.86);
+  --bg-overlay: rgba(5, 7, 15, 0.78);
+  --bg-fill-subtle: rgba(245, 247, 255, 0.055);
+  --bg-fill-hover: rgba(245, 247, 255, 0.10);
+
+  /* Identidade de marca */
+  --brand-blue: #4169FF;
+  --brand-blue-hover: #5C80FF;
+  --brand-purple: #9B5CFF;
+  --brand-purple-hover: #B17EFF;
+  --brand-blue-soft: rgba(65, 105, 255, 0.18);
+  --brand-purple-soft: rgba(155, 92, 255, 0.18);
+  --brand-blue-glow: rgba(65, 105, 255, 0.42);
+  --brand-purple-glow: rgba(155, 92, 255, 0.36);
+
+  /* Tipografia */
+  --text-primary: #F5F7FF;
+  --text-secondary: #AAB3D0;
+  --text-subtle: #8892B3;
+
+  /* Bordas discretas e vidro */
+  --border-subtle: rgba(170, 179, 208, 0.13);
+  --border-strong: rgba(65, 105, 255, 0.44);
+  --panel-bg: linear-gradient(155deg, rgba(21, 27, 45, 0.86) 0%, rgba(15, 20, 35, 0.90) 100%);
+  --panel-border: rgba(170, 179, 208, 0.13);
+  --panel-shadow:
+    0 1px 0 0 rgba(245, 247, 255, 0.05) inset,
+    0 18px 42px -24px rgba(0, 0, 0, 0.82);
+  --panel-shadow-hover:
+    0 1px 0 0 rgba(65, 105, 255, 0.18) inset,
+    0 18px 40px -22px rgba(65, 105, 255, 0.32),
+    0 0 0 1px rgba(65, 105, 255, 0.14);
+
+  /* Gráficos */
+  --chart-grid: rgba(170, 179, 208, 0.09);
+  --chart-axis: #8E98B8;
+  --chart-cursor: rgba(65, 105, 255, 0.10);
+  --chart-tooltip-bg: rgba(21, 27, 45, 0.96);
+  --chart-dot-stroke: #090B16;
+
+  /* Grid & Scrollbar */
+  --ambient-grid-line-a: rgba(65, 105, 255, 0.06);
+  --ambient-grid-line-b: rgba(155, 92, 255, 0.05);
+  --ambient-halo-opacity: 0.18;
+  --scroll-thumb: rgba(170, 179, 208, 0.24);
+  --scroll-thumb-hover: rgba(65, 105, 255, 0.58);
+
+  /* Estados semânticos acessíveis */
+  --status-success: #34D399;
+  --status-danger: #FB7185;
+  --status-warning: #FBBF24;
+  --code-bg: #0C101E;
+  --code-header-bg: #151B2D;
+  --code-ink: #E7ECFA;
+}
+
+@theme inline {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: var(--bg-canvas);
+  --color-card: var(--bg-card);
+  --color-surface: var(--bg-surface);
+  --color-surface-elevated: var(--bg-surface-elevated);
+  --color-surface-hover: var(--bg-surface-hover);
+  --color-surface-inset: var(--bg-surface-inset);
+  --color-header: var(--bg-header);
+  --color-sidebar: var(--bg-sidebar);
+  --color-overlay: var(--bg-overlay);
+  --color-fill-subtle: var(--bg-fill-subtle);
+  --color-fill-hover: var(--bg-fill-hover);
+
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-blue-hover: var(--brand-blue-hover);
+  --color-brand-purple: var(--brand-purple);
+  --color-brand-purple-hover: var(--brand-purple-hover);
+  --color-brand-blue-soft: var(--brand-blue-soft);
+  --color-brand-purple-soft: var(--brand-purple-soft);
+
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-ink-subtle: var(--text-subtle);
+
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+
+  --color-status-success: var(--status-success);
+  --color-status-danger: var(--status-danger);
+  --color-status-warning: var(--status-warning);
+
+  --color-code-bg: var(--code-bg);
+  --color-code-header: var(--code-header-bg);
+  --color-code-ink: var(--code-ink);
 }
 
 @layer base {
   html,
   body {
-    background-color: #0A0B10;
-    color: #FFFFFF;
-    font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
     overflow-x: hidden;
   }
 
   h1, h2, h3, h4 {
-    font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-    letter-spacing: -0.02em;
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    letter-spacing: -0.025em;
   }
 
   * {
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: var(--border-subtle);
+  }
+
+  option {
+    background-color: var(--bg-card);
+    color: var(--text-primary);
   }
 }
 
-/* Scrollbar sutil alinhado à paleta escura */
+/* Transição suave ao alternar entre Dark e Light */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition:
+    background-color 260ms ease,
+    border-color 260ms ease,
+    color 220ms ease,
+    box-shadow 260ms ease,
+    fill 220ms ease,
+    stroke 220ms ease !important;
+}
+
+/* Superfície glassmórfica responsiva aos dois temas */
+.glass-panel {
+  background: var(--panel-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-shadow);
+}
+
+.glass-panel-hover {
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.glass-panel-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--panel-shadow-hover);
+}
+
+.neon-btn {
+  background: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-purple) 100%);
+  color: #FFFFFF;
+  box-shadow:
+    0 8px 22px -8px var(--brand-blue-glow),
+    0 1px 0 0 rgba(255, 255, 255, 0.28) inset;
+}
+
+.neon-btn:hover {
+  background: linear-gradient(135deg, var(--brand-blue-hover) 0%, var(--brand-purple-hover) 100%);
+  box-shadow:
+    0 10px 28px -6px var(--brand-purple-glow),
+    0 1px 0 0 rgba(255, 255, 255, 0.36) inset;
+}
+
+.ambient-grid {
+  background-image:
+    linear-gradient(var(--ambient-grid-line-a) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ambient-grid-line-b) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 10%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 10%, #000 35%, transparent 100%);
+}
+
+@keyframes aiShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.ai-shimmer-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(65, 105, 255, 0.14) 0%,
+    rgba(65, 105, 255, 0.92) 35%,
+    rgba(155, 92, 255, 0.95) 65%,
+    rgba(65, 105, 255, 0.16) 100%
+  );
+  background-size: 200% 100%;
+  animation: aiShimmer 1.8s linear infinite;
+}
+
+@keyframes subtleFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+.animate-ambient-float {
+  animation: subtleFloat 12s ease-in-out infinite;
+}
+
+/* Scrollbar sutil alinhado ao tema ativo */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -53,12 +307,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(160, 165, 176, 0.22);
+  background: var(--scroll-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(160, 165, 176, 0.38);
+  background: var(--scroll-thumb-hover);
 }
 
 .tabular-nums {

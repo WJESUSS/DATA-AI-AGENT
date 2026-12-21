@@ -413,9 +413,9 @@ if len(df) > 0:
       />
 
       {backendDatasets.length === 0 && (
-        <Panel className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[#7C5CFF]/30 bg-[#121220]">
-          <p className="text-xs text-[#D7DBE3] leading-relaxed">
-            Nenhuma base importada na sessão — a variável <code className="text-[#00E5FF]">df</code> está vazia. Importe um CSV, XLSX ou XLS para executar análises sobre seus dados reais.
+        <Panel className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-brand-purple/30 bg-card">
+          <p className="text-xs text-ink leading-relaxed">
+            Nenhuma base importada na sessão — a variável <code className="text-brand-blue">df</code> está vazia. Importe um CSV, XLSX ou XLS para executar análises sobre seus dados reais.
           </p>
           <Button size="sm" onClick={() => setActiveRoute('import')}>
             <Upload className="w-3.5 h-3.5" />
@@ -435,7 +435,7 @@ if len(df) > 0:
             }}
             disabled={backendDatasets.length === 0}
             aria-label="Base carregada em df"
-            className="h-9 px-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] lg:w-[220px] shrink-0 disabled:opacity-50"
+            className="h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue lg:w-[220px] shrink-0 disabled:opacity-50"
           >
             {backendDatasets.length === 0 ? (
               <option value="">Sem base (df vazio)</option>
@@ -451,22 +451,22 @@ if len(df) > 0:
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             placeholder="Peça código Python com IA: ex. 'Calcule variância, moda e anomalias Z-score da coluna valor'"
-            className="flex-1 h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#7C5CFF]"
+            className="flex-1 h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple"
           />
           <Button variant="secondary" size="sm" type="submit" loading={generating} className="h-9">
-            <Sparkles className="w-3.5 h-3.5 text-[#7C5CFF]" />
+            <Sparkles className="w-3.5 h-3.5 text-brand-purple" />
             <span>Gerar código com IA</span>
           </Button>
         </form>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/[0.06]">
-          <span className="text-[11px] text-[#6E7484] mr-1">Modelos reais:</span>
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-line">
+          <span className="text-[11px] text-ink-subtle mr-1">Modelos reais:</span>
           {ANALYSIS_TEMPLATES.map((tpl) => (
             <button
               key={tpl.id}
               type="button"
               onClick={() => handleApplyTemplate(tpl)}
-              className="px-2.5 py-1 rounded-md bg-[#0A0B10] border border-white/[0.08] hover:border-[#00E5FF]/40 text-[11px] text-[#C7CCD6] hover:text-white transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-md bg-surface-inset border border-line hover:border-brand-blue/40 text-[11px] text-ink-muted hover:text-ink transition-colors cursor-pointer"
             >
               {tpl.label}
             </button>
@@ -477,13 +477,13 @@ if len(df) > 0:
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Coluna esquerda: Histórico salvo no servidor */}
         <Panel className="xl:col-span-3 overflow-hidden">
-          <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
-            <p className="text-xs font-semibold text-white">Histórico de execuções</p>
-            <span className="text-[11px] text-[#6E7484] tabular-nums">{history.length}</span>
+          <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+            <p className="text-xs font-semibold text-ink">Histórico de execuções</p>
+            <span className="text-[11px] text-ink-subtle tabular-nums">{history.length}</span>
           </div>
-          <div className="max-h-[680px] overflow-y-auto divide-y divide-white/[0.05]">
+          <div className="max-h-[680px] overflow-y-auto divide-y divide-line">
             {history.length === 0 ? (
-              <p className="p-4 text-xs text-[#6E7484] leading-relaxed">
+              <p className="p-4 text-xs text-ink-subtle leading-relaxed">
                 Cada execução real no sandbox é salva aqui com código, saída, tabelas e tempo.
               </p>
             ) : (
@@ -493,7 +493,7 @@ if len(df) > 0:
                   <div
                     key={item.id}
                     className={`group px-3.5 py-3 flex items-start justify-between gap-2 transition-colors ${
-                      isActive ? 'bg-[#00E5FF]/[0.08]' : 'hover:bg-white/[0.03]'
+                      isActive ? 'bg-brand-blue/[0.08]' : 'hover:bg-fill-subtle'
                     }`}
                   >
                     <button
@@ -509,15 +509,15 @@ if len(df) > 0:
                       }}
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
-                      <p className="text-xs font-medium text-white truncate">{item.title}</p>
-                      <p className="mt-0.5 text-[10.5px] text-[#6E7484] tabular-nums">
+                      <p className="text-xs font-medium text-ink truncate">{item.title}</p>
+                      <p className="mt-0.5 text-[10.5px] text-ink-subtle tabular-nums">
                         <span
                           className={
                             item.status === 'completed'
-                              ? 'text-emerald-400'
+                              ? 'text-status-success'
                               : item.status === 'blocked'
-                              ? 'text-amber-300'
-                              : 'text-rose-400'
+                              ? 'text-status-warning'
+                              : 'text-status-danger'
                           }
                         >
                           {item.status === 'completed'
@@ -530,7 +530,7 @@ if len(df) > 0:
                         {item.executionMs} ms
                         {item.aiGenerated ? ' · IA' : ''}
                       </p>
-                      <p className="mt-0.5 text-[10.5px] text-[#6E7484]">
+                      <p className="mt-0.5 text-[10.5px] text-ink-subtle">
                         {formatRelativeTime(item.executedAt)}
                       </p>
                     </button>
@@ -538,7 +538,7 @@ if len(df) > 0:
                       type="button"
                       onClick={() => handleDeleteHistory(item.id)}
                       aria-label="Excluir execução"
-                      className="opacity-0 group-hover:opacity-100 p-1 text-[#6E7484] hover:text-rose-400 cursor-pointer"
+                      className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -552,24 +552,24 @@ if len(df) > 0:
         {/* Coluna direita: Editor + Painel IA + Saída real */}
         <div className="xl:col-span-9 space-y-4 min-w-0">
           <Panel className="overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-white/[0.08] bg-[#0D0F17]">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-surface-inset">
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 aria-label="Título do script Python"
-                className="bg-transparent text-xs font-semibold text-white focus:outline-none flex-1 min-w-[160px]"
+                className="bg-transparent text-xs font-semibold text-ink focus:outline-none flex-1 min-w-[160px]"
               />
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#A0A5B0]">
-                <span className="inline-flex items-center gap-1 text-emerald-400">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+                <span className="inline-flex items-center gap-1 text-status-success">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Sandbox sem rede / sem escrita em disco
                 </span>
-                <label className="flex items-center gap-1.5 text-[#6E7484]">
+                <label className="flex items-center gap-1.5 text-ink-subtle">
                   Timeout:
                   <select
                     value={timeoutSec}
                     onChange={(e) => setTimeoutSec(Number(e.target.value))}
-                    className="h-7 px-1.5 rounded bg-[#0A0B10] border border-white/[0.1] text-xs text-white tabular-nums"
+                    className="h-7 px-1.5 rounded bg-surface-inset border border-line text-xs text-ink tabular-nums"
                   >
                     <option value={4}>4s</option>
                     <option value={8}>8s</option>
@@ -580,7 +580,7 @@ if len(df) > 0:
                   <button
                     type="button"
                     onClick={() => setShowAiCodePanel((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[#00E5FF] hover:text-white cursor-pointer"
+                    className="inline-flex items-center gap-1 text-brand-blue hover:text-ink cursor-pointer"
                   >
                     <Code2 className="w-3.5 h-3.5" />
                     <span>{showAiCodePanel ? 'Ocultar código da IA' : 'Ver código da IA'}</span>
@@ -589,7 +589,7 @@ if len(df) > 0:
                 <button
                   type="button"
                   onClick={() => setCode('')}
-                  className="inline-flex items-center gap-1 text-[#6E7484] hover:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1 text-ink-subtle hover:text-ink cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Limpar
@@ -601,29 +601,29 @@ if len(df) > 0:
               value={code}
               onChange={(e) => setCode(e.target.value)}
               spellCheck={false}
-              className="w-full p-4 bg-[#090A0F] font-mono text-[12.5px] leading-relaxed text-[#E4E7EE] focus:outline-none resize-y"
+              className="w-full p-4 bg-surface-inset font-mono text-[12.5px] leading-relaxed text-ink focus:outline-none resize-y"
               placeholder="# Use df, pd, np, stats (scipy.stats), statistics, result_table(), result_chart(), result_metric()"
             />
           </Panel>
 
           {/* Visualizador dedicado do código gerado pela IA */}
           {showAiCodePanel && lastAiCode && (
-            <Panel className="p-4 space-y-3 border-[#7C5CFF]/30">
+            <Panel className="p-4 space-y-3 border-brand-purple/30">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[#7C5CFF]" />
+                <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-brand-purple" />
                   Código gerado pela IA
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowAiCodePanel(false)}
-                  className="text-xs text-[#6E7484] hover:text-white cursor-pointer"
+                  className="text-xs text-ink-subtle hover:text-ink cursor-pointer"
                 >
                   Fechar
                 </button>
               </div>
               {lastAiExplanation && (
-                <p className="text-xs text-[#C7CCD6] leading-relaxed whitespace-pre-line">
+                <p className="text-xs text-ink-muted leading-relaxed whitespace-pre-line">
                   {lastAiExplanation}
                 </p>
               )}
@@ -636,32 +636,32 @@ if len(df) > 0:
           {/* Resultado real da execução */}
           {activeRun && (
             <Panel className="p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
                   {activeRun.status === 'completed' ? (
-                    <span className="inline-flex items-center gap-1.5 text-emerald-400 font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-status-success font-medium">
                       <CheckCircle2 className="w-4 h-4" />
                       Execução concluída
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 text-rose-400 font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-status-danger font-medium">
                       <AlertTriangle className="w-4 h-4" />
                       {activeRun.status === 'blocked' ? 'Bloqueado pelo sandbox' : 'Erro na execução'}
                     </span>
                   )}
-                  <span className="text-[#A0A5B0]">{activeRun.executionMs} ms</span>
+                  <span className="text-ink-muted">{activeRun.executionMs} ms</span>
                   {activeRun.datasetName && (
-                    <span className="text-[#6E7484]">Base: {activeRun.datasetName}</span>
+                    <span className="text-ink-subtle">Base: {activeRun.datasetName}</span>
                   )}
                   {activeRun.versions && (
-                    <span className="text-[#6E7484]">
+                    <span className="text-ink-subtle">
                       pandas {activeRun.versions.pandas} · numpy {activeRun.versions.numpy} · scipy{' '}
                       {activeRun.versions.scipy}
                     </span>
                   )}
                 </div>
                 {activeRun.limits && (
-                  <span className="text-[11px] text-[#6E7484] tabular-nums">
+                  <span className="text-[11px] text-ink-subtle tabular-nums">
                     Limites: {activeRun.limits.timeoutSec}s · {activeRun.limits.maxMemoryMb} MB
                   </span>
                 )}
@@ -669,11 +669,11 @@ if len(df) > 0:
 
               {activeRun.securityViolations && activeRun.securityViolations.length > 0 && (
                 <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/25 space-y-1">
-                  <p className="text-xs font-semibold text-amber-200">
+                  <p className="text-xs font-semibold text-status-warning">
                     Violações detectadas pela auditoria do sandbox
                   </p>
                   {activeRun.securityViolations.map((v, i) => (
-                    <p key={i} className="text-xs text-amber-100/90 font-mono">
+                    <p key={i} className="text-xs text-status-warning font-mono">
                       • {v}
                     </p>
                   ))}
@@ -685,10 +685,10 @@ if len(df) > 0:
                   {activeRun.metrics.map((m) => (
                     <div
                       key={m.label}
-                      className="p-3.5 rounded-lg bg-[#0D0F17] border border-white/[0.08]"
+                      className="p-3.5 rounded-lg bg-surface-inset border border-line"
                     >
-                      <p className="text-[11px] text-[#A0A5B0]">{m.label}</p>
-                      <p className="mt-1 font-display text-lg font-semibold text-white tabular-nums">
+                      <p className="text-[11px] text-ink-muted">{m.label}</p>
+                      <p className="mt-1 font-display text-lg font-semibold text-ink tabular-nums">
                         {m.value}
                       </p>
                     </div>
@@ -697,9 +697,9 @@ if len(df) > 0:
               )}
 
               {activeRun.stdout && (
-                <div className="rounded-lg bg-[#090A0F] border border-white/[0.08] p-4">
-                  <p className="text-[11px] text-[#6E7484] mb-2">Saída do console (stdout)</p>
-                  <pre className="text-xs font-mono text-[#D7DBE3] whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                <div className="rounded-lg bg-surface-inset border border-line p-4">
+                  <p className="text-[11px] text-ink-subtle mb-2">Saída do console (stdout)</p>
+                  <pre className="text-xs font-mono text-ink whitespace-pre-wrap leading-relaxed overflow-x-auto">
                     {activeRun.stdout}
                   </pre>
                 </div>
@@ -708,9 +708,9 @@ if len(df) > 0:
               {activeRun.charts.map((chart, idx) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-lg bg-[#0A0B10] border border-white/[0.08]"
+                  className="p-4 rounded-lg bg-surface-inset border border-line"
                 >
-                  <p className="text-xs font-semibold text-white mb-3">{chart.title}</p>
+                  <p className="text-xs font-semibold text-ink mb-3">{chart.title}</p>
                   {chart.chartType === 'area' ? (
                     <AnalyticsAreaChart
                       data={chart.data}
@@ -732,13 +732,13 @@ if len(df) > 0:
               {activeRun.tables.map((tbl, idx) => (
                 <div
                   key={idx}
-                  className="rounded-lg border border-white/[0.08] overflow-hidden bg-[#0A0B10]"
+                  className="rounded-lg border border-line overflow-hidden bg-surface-inset"
                 >
-                  <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">
+                  <div className="px-4 py-2.5 border-b border-line flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink">
                       {tbl.title}
                       {tbl.truncated && (
-                        <span className="ml-2 text-[11px] font-normal text-amber-300">
+                        <span className="ml-2 text-[11px] font-normal text-status-warning">
                           (primeiras 100 linhas)
                         </span>
                       )}
@@ -755,7 +755,7 @@ if len(df) > 0:
                           'text/csv;charset=utf-8'
                         )
                       }
-                      className="inline-flex items-center gap-1 text-xs text-[#A0A5B0] hover:text-[#00E5FF] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-brand-blue cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       CSV
@@ -763,8 +763,8 @@ if len(df) > 0:
                   </div>
                   <div className="overflow-x-auto max-h-[340px]">
                     <table className="w-full text-xs text-left">
-                      <thead className="sticky top-0 bg-[#0D0F17]">
-                        <tr className="border-b border-white/[0.06] text-[#A0A5B0]">
+                      <thead className="sticky top-0 bg-surface-inset">
+                        <tr className="border-b border-line text-ink-muted">
                           {tbl.columns.map((c) => (
                             <th key={c} className="px-3.5 py-2 font-mono font-medium whitespace-nowrap">
                               {c}
@@ -772,16 +772,16 @@ if len(df) > 0:
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-white/[0.05]">
+                      <tbody className="divide-y divide-line">
                         {tbl.rows.map((row, rIdx) => (
-                          <tr key={rIdx} className="hover:bg-white/[0.02]">
+                          <tr key={rIdx} className="hover:bg-fill-subtle">
                             {row.map((cell, cIdx) => (
                               <td
                                 key={cIdx}
-                                className="px-3.5 py-2 text-[#E4E7EE] font-mono tabular-nums whitespace-nowrap"
+                                className="px-3.5 py-2 text-ink font-mono tabular-nums whitespace-nowrap"
                               >
                                 {cell === null ? (
-                                  <span className="text-[#6E7484]">NULL</span>
+                                  <span className="text-ink-subtle">NULL</span>
                                 ) : typeof cell === 'number' ? (
                                   formatNumber(cell)
                                 ) : (

@@ -10,6 +10,7 @@ export type NavRoute =
   | 'python'
   | 'dashboards'
   | 'reports'
+  | 'multi_ai'
   | 'history'
   | 'ai_center'
   | 'ai_config'
@@ -362,13 +363,17 @@ export interface DatabaseConnection {
   lastChecked: string;
 }
 
+export type ThemeMode = 'dark' | 'light';
+
 export interface WorkspaceSettings {
   userName: string;
   userEmail: string;
   userRole: string;
+  userAvatarUrl?: string;
   organization: string;
   avatarUrl?: string;
   locale: 'pt-BR' | 'en-US';
+  theme?: ThemeMode;
   autoSaveHistory: boolean;
   defaultChartType: 'area' | 'bar';
   compactTables: boolean;

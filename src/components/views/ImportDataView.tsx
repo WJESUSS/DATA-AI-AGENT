@@ -166,10 +166,10 @@ export const ImportDataView: React.FC = () => {
             }}
             className={`rounded-xl border border-dashed p-9 text-center transition-colors ${
               uploading
-                ? 'border-[#7C5CFF]/50 bg-[#7C5CFF]/[0.05] cursor-wait'
+                ? 'border-brand-purple/50 bg-brand-purple/[0.05] cursor-wait'
                 : isDragging
-                ? 'border-[#00E5FF] bg-[#00E5FF]/[0.07] cursor-pointer'
-                : 'border-white/[0.16] hover:border-[#00E5FF]/55 bg-[#0C0E15] cursor-pointer'
+                ? 'border-brand-blue bg-brand-blue/[0.07] cursor-pointer'
+                : 'border-line hover:border-brand-blue/55 bg-surface-inset cursor-pointer'
             }`}
           >
             <input
@@ -184,27 +184,27 @@ export const ImportDataView: React.FC = () => {
                 e.target.value = '';
               }}
             />
-            <Upload className="w-8 h-8 text-[#00E5FF] mx-auto mb-3" />
-            <p className="text-base font-semibold text-white">
+            <Upload className="w-8 h-8 text-brand-blue mx-auto mb-3" />
+            <p className="text-base font-semibold text-ink">
               Arraste e solte seu arquivo aqui
             </p>
-            <p className="mt-1.5 text-sm text-[#A0A5B0]">
+            <p className="mt-1.5 text-sm text-ink-muted">
               ou clique para selecionar do computador
             </p>
-            <p className="mt-3 text-xs text-[#6E7484]">
+            <p className="mt-3 text-xs text-ink-subtle">
               Formatos aceitos: CSV, XLSX e XLS · Tamanho máximo: 25 MB
             </p>
           </div>
 
           {/* Arquivo selecionado */}
           {selectedFile && !uploading && (
-            <div className="space-y-4 pt-2 border-t border-white/[0.08]">
-              <div className="flex items-center justify-between gap-3 p-3.5 rounded-lg bg-[#0D0F17] border border-white/[0.08]">
+            <div className="space-y-4 pt-2 border-t border-line">
+              <div className="flex items-center justify-between gap-3 p-3.5 rounded-lg bg-surface-inset border border-line">
                 <div className="flex items-center gap-3 min-w-0">
-                  <FileSpreadsheet className="w-5 h-5 text-[#00E5FF] shrink-0" />
+                  <FileSpreadsheet className="w-5 h-5 text-brand-blue shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{selectedFile.name}</p>
-                    <p className="text-xs text-[#6E7484] tabular-nums">
+                    <p className="text-sm font-medium text-ink truncate">{selectedFile.name}</p>
+                    <p className="text-xs text-ink-subtle tabular-nums">
                       {formatFileSize(selectedFile.size)} · pronto para validação e processamento Pandas
                     </p>
                   </div>
@@ -215,7 +215,7 @@ export const ImportDataView: React.FC = () => {
                     setSelectedFile(null);
                     setError(null);
                   }}
-                  className="text-xs text-[#A0A5B0] hover:text-white cursor-pointer shrink-0"
+                  className="text-xs text-ink-muted hover:text-ink cursor-pointer shrink-0"
                 >
                   Trocar
                 </button>
@@ -223,7 +223,7 @@ export const ImportDataView: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="imp-name" className="block text-xs text-[#A0A5B0] mb-1">
+                  <label htmlFor="imp-name" className="block text-xs text-ink-muted mb-1">
                     Nome da base
                   </label>
                   <input
@@ -231,11 +231,11 @@ export const ImportDataView: React.FC = () => {
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
                     placeholder="Nome de identificação"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
                 <div>
-                  <label htmlFor="imp-desc" className="block text-xs text-[#A0A5B0] mb-1">
+                  <label htmlFor="imp-desc" className="block text-xs text-ink-muted mb-1">
                     Descrição (opcional)
                   </label>
                   <input
@@ -243,7 +243,7 @@ export const ImportDataView: React.FC = () => {
                     value={customDesc}
                     onChange={(e) => setCustomDesc(e.target.value)}
                     placeholder="Contexto para facilitar análises com IA"
-                    className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+                    className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
                   />
                 </div>
               </div>
@@ -261,24 +261,24 @@ export const ImportDataView: React.FC = () => {
 
           {/* Barra de progresso real */}
           {(uploading || stage === 'done') && (
-            <div className="p-4 rounded-xl bg-[#0D0F17] border border-white/[0.08] space-y-2.5">
+            <div className="p-4 rounded-xl bg-surface-inset border border-line space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-white font-medium">
+                <span className="text-ink font-medium">
                   {stage === 'uploading' && 'Enviando arquivo para o servidor...'}
                   {stage === 'processing' && 'Interpretando colunas, tipos, nulos e estatísticas (Pandas)...'}
                   {stage === 'done' && 'Processamento concluído'}
                 </span>
-                <span className="font-mono text-[#00E5FF] tabular-nums">{progress}%</span>
+                <span className="font-mono text-brand-blue tabular-nums">{progress}%</span>
               </div>
-              <div className="w-full h-2 rounded-full bg-white/[0.08] overflow-hidden">
+              <div className="w-full h-2 rounded-full bg-fill-hover overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-300 ease-out"
                   style={{
                     width: `${progress}%`,
                     background:
                       stage === 'done'
-                        ? '#00E5FF'
-                        : 'linear-gradient(90deg, #00E5FF 0%, #7C5CFF 100%)',
+                        ? '#4169FF'
+                        : 'linear-gradient(90deg, #4169FF 0%, #9B5CFF 100%)',
                   }}
                 />
               </div>
@@ -287,13 +287,13 @@ export const ImportDataView: React.FC = () => {
 
           {/* Resumo imediato após upload */}
           {uploadedResult && (
-            <div className="p-5 rounded-xl bg-[#0E131D] border border-[#00E5FF]/30 space-y-4">
+            <div className="p-5 rounded-xl bg-surface-inset border border-brand-blue/30 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-5 h-5 text-[#00E5FF] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-5 h-5 text-brand-blue shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-sm font-semibold text-white">{uploadedResult.name}</p>
-                    <p className="text-xs text-[#A0A5B0] mt-0.5">
+                    <p className="text-sm font-semibold text-ink">{uploadedResult.name}</p>
+                    <p className="text-xs text-ink-muted mt-0.5">
                       {uploadedResult.originalFileName} · {uploadedResult.sizeLabel} · armazenado com segurança na sua sessão
                     </p>
                   </div>
@@ -301,28 +301,28 @@ export const ImportDataView: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                  <p className="text-[#6E7484]">Linhas</p>
-                  <p className="mt-1 font-mono text-base font-semibold text-white tabular-nums">
+                <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                  <p className="text-ink-subtle">Linhas</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
                     {formatNumber(uploadedResult.profile.rowCount)}
                   </p>
                 </div>
-                <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                  <p className="text-[#6E7484]">Colunas</p>
-                  <p className="mt-1 font-mono text-base font-semibold text-white tabular-nums">
+                <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                  <p className="text-ink-subtle">Colunas</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
                     {uploadedResult.profile.columnCount}
                   </p>
                 </div>
-                <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                  <p className="text-[#6E7484]">Nulos / Duplic.</p>
-                  <p className="mt-1 font-mono text-base font-semibold text-white tabular-nums">
+                <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                  <p className="text-ink-subtle">Nulos / Duplic.</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-ink tabular-nums">
                     {formatNumber(uploadedResult.profile.totalNullCount)} /{' '}
                     {formatNumber(uploadedResult.profile.duplicateRowCount)}
                   </p>
                 </div>
-                <div className="p-3 rounded-lg bg-[#0A0B10] border border-white/[0.06]">
-                  <p className="text-[#6E7484]">Qualidade</p>
-                  <p className="mt-1 font-mono text-base font-semibold text-[#00E5FF] tabular-nums">
+                <div className="p-3 rounded-lg bg-surface-inset border border-line">
+                  <p className="text-ink-subtle">Qualidade</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-brand-blue tabular-nums">
                     {uploadedResult.profile.qualityScore}%
                   </p>
                 </div>
@@ -347,12 +347,12 @@ export const ImportDataView: React.FC = () => {
         {/* Painel informativo + bases já enviadas na sessão */}
         <div className="lg:col-span-5 space-y-4">
           <Panel className="p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-white">
+            <h2 className="text-sm font-semibold text-ink">
               O que o motor Python/Pandas analisa automaticamente
             </h2>
-            <ul className="space-y-2 text-xs text-[#A0A5B0] leading-relaxed">
+            <ul className="space-y-2 text-xs text-ink-muted leading-relaxed">
               <li>• Validação de formato, assinatura de arquivo e codificação (UTF-8 / Latin-1 / CP1252).</li>
-              <li>• Detecção de delimitador em CSV (<code className="font-mono text-white">, ; tab |</code>) e abas em Excel.</li>
+              <li>• Detecção de delimitador em CSV (<code className="font-mono text-ink">, ; tab |</code>) e abas em Excel.</li>
               <li>• Inferência de tipos: inteiro, decimal, texto, data e booleano.</li>
               <li>• Contagem de valores nulos, linhas duplicadas e inconsistências por coluna.</li>
               <li>• Estatísticas descritivas (média, mediana, desvio padrão, quartis e outliers IQR).</li>
@@ -361,17 +361,17 @@ export const ImportDataView: React.FC = () => {
           </Panel>
 
           <Panel className="overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-white/[0.08]">
-              <h2 className="text-sm font-semibold text-white">
+            <div className="px-5 py-3.5 border-b border-line">
+              <h2 className="text-sm font-semibold text-ink">
                 Arquivos desta sessão ({backendDatasets.length})
               </h2>
             </div>
             {backendDatasets.length === 0 ? (
-              <p className="p-5 text-xs text-[#6E7484] leading-relaxed">
+              <p className="p-5 text-xs text-ink-subtle leading-relaxed">
                 Nenhum arquivo real foi importado nesta sessão ainda. Envie um arquivo CSV, XLSX ou XLS ao lado para começar.
               </p>
             ) : (
-              <div className="divide-y divide-white/[0.06] max-h-[280px] overflow-y-auto">
+              <div className="divide-y divide-line max-h-[280px] overflow-y-auto">
                 {backendDatasets.map((ds) => (
                   <button
                     key={ds.id}
@@ -380,16 +380,16 @@ export const ImportDataView: React.FC = () => {
                       setActiveExplorerDatasetId(ds.id);
                       setActiveRoute('explorer');
                     }}
-                    className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                    className="w-full px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-fill-subtle transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{ds.name}</p>
-                      <p className="text-xs text-[#6E7484] tabular-nums">
+                      <p className="text-sm font-medium text-ink truncate">{ds.name}</p>
+                      <p className="text-xs text-ink-subtle tabular-nums">
                         {ds.sourceType.toUpperCase()} · {ds.sizeLabel} ·{' '}
                         {formatNumber(ds.profile.rowCount)} linhas
                       </p>
                     </div>
-                    <span className="text-xs font-mono text-[#00E5FF] tabular-nums shrink-0">
+                    <span className="text-xs font-mono text-brand-blue tabular-nums shrink-0">
                       {ds.profile.qualityScore}%
                     </span>
                   </button>

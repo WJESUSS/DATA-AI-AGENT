@@ -86,14 +86,14 @@ export const NewAnalysisModal: React.FC = () => {
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
         <div>
-          <label htmlFor="modal-dataset" className="block text-xs font-medium text-[#A0A5B0] mb-1.5">
+          <label htmlFor="modal-dataset" className="block text-xs font-medium text-ink-muted mb-1.5">
             Base de dados
           </label>
           <select
             id="modal-dataset"
             value={selectedDatasetId}
             onChange={(e) => setSelectedDatasetId(e.target.value)}
-            className="w-full h-10 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#00E5FF]"
+            className="w-full h-10 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
           >
             {datasets.map((d) => (
               <option key={d.id} value={d.id}>
@@ -104,7 +104,7 @@ export const NewAnalysisModal: React.FC = () => {
         </div>
 
         <div>
-          <span className="block text-xs font-medium text-[#A0A5B0] mb-1.5">
+          <span className="block text-xs font-medium text-ink-muted mb-1.5">
             Motor analítico
           </span>
           <div className="grid grid-cols-3 gap-2">
@@ -121,8 +121,8 @@ export const NewAnalysisModal: React.FC = () => {
                 onClick={() => setMode(opt.id)}
                 className={`h-9 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                   mode === opt.id
-                    ? 'bg-[#00E5FF]/[0.12] border-[#00E5FF]/50 text-white'
-                    : 'bg-[#0A0B10] border-white/[0.08] text-[#A0A5B0] hover:text-white'
+                    ? 'bg-brand-blue/[0.12] border-brand-blue/50 text-ink'
+                    : 'bg-surface-inset border-line text-ink-muted hover:text-ink'
                 }`}
               >
                 {opt.label}
@@ -132,7 +132,7 @@ export const NewAnalysisModal: React.FC = () => {
         </div>
 
         <div>
-          <label htmlFor="modal-prompt" className="block text-xs font-medium text-[#A0A5B0] mb-1.5">
+          <label htmlFor="modal-prompt" className="block text-xs font-medium text-ink-muted mb-1.5">
             Pergunta ou objetivo
           </label>
           <textarea
@@ -141,7 +141,7 @@ export const NewAnalysisModal: React.FC = () => {
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Ex.: Quais regiões concentram o maior crescimento de receita e margem nos últimos meses?"
-            className="w-full p-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white placeholder:text-[#6E7484] focus:outline-none focus:border-[#00E5FF] resize-none"
+            className="w-full p-3 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-none"
           />
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {QUICK_PROMPTS.map((q) => (
@@ -149,7 +149,7 @@ export const NewAnalysisModal: React.FC = () => {
                 key={q}
                 type="button"
                 onClick={() => setPrompt(q)}
-                className="text-left text-[11px] px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-[#A0A5B0] hover:text-white border border-white/[0.06] transition-colors cursor-pointer"
+                className="text-left text-[11px] px-2.5 py-1 rounded-md bg-fill-subtle hover:bg-fill-hover text-ink-muted hover:text-ink border border-line transition-colors cursor-pointer"
               >
                 {q}
               </button>
