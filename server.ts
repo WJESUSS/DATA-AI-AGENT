@@ -39,6 +39,7 @@ import { generateExecutiveNarrative } from './server/reportAiHelper.ts';
 import { createAiRouter } from './server/ai/api/aiRoutes.ts';
 import { getAIService } from './server/ai/service/aiService.ts';
 import { AIProviderId, isAIProviderId } from './server/ai/schemas/providerConfig.ts';
+import { formatFriendlySqlError } from './src/utils/sqlErrorFormatter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1397,7 +1398,7 @@ function runDbEngine(payload: Record<string, unknown>, timeoutMs = 25_000): Prom
               message = stderr.trim().slice(0, 350) || message;
             }
           }
-          const e = new Error(message) as Error & { validation?: unknown };
+          const e = new Error(formatFriendlySqlError(message)) as Error & { validation?: unknown };
           if (extra.validation) e.validation = extra.validation;
           reject(e);
           return;
@@ -1405,7 +1406,11 @@ function runDbEngine(payload: Record<string, unknown>, timeoutMs = 25_000): Prom
         try {
           const parsed = JSON.parse(stdout) as PythonResponse;
           if (!parsed.ok) {
-            reject(new Error(parsed.error || 'Erro retornado pelo motor SQLAlchemy.'));
+            reject(
+              new Error(
+                formatFriendlySqlError(parsed.error || 'Erro retornado pelo motor SQLAlchemy.')
+              )
+            );
             return;
           }
           resolve(parsed);

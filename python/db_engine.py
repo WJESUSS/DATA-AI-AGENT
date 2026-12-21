@@ -58,13 +58,140 @@ TABLE_REF_RE = re.compile(
 )
 
 
-def sanitize_error_message(message: str, secret: str = "") -> str:
-    text_msg = str(message or "Erro ao comunicar com o banco de dados.")
+def _strip_driver_noise(message: str, secret: str = "") -> str:
+    text_msg = str(message or "").strip()
     # Remove credenciais em URIs postgres://user:pass@host
-    text_msg = re.sub(r"(postgres(?:ql)?://[^:/@\s]+):([^@\s]+)@", r"\1:***@", text_msg, flags=re.IGNORECASE)
+    text_msg = re.sub(
+        r"(postgres(?:ql)?://[^:/@\s]+):([^@\s]+)@",
+        r"\1:***@",
+        text_msg,
+        flags=re.IGNORECASE,
+    )
     if secret:
         text_msg = text_msg.replace(secret, "***")
+    # Remove bloco [SQL: ...] e link (Background on this error at: https://sqlalche.me/...)
+    text_msg = re.sub(r"\[SQL:[\s\S]*?\]", "", text_msg, flags=re.IGNORECASE)
+    text_msg = re.sub(r"\[parameters:[\s\S]*?\]", "", text_msg, flags=re.IGNORECASE)
+    text_msg = re.sub(
+        r"\(Background on this error at:\s*https?://[^)]+\)",
+        "",
+        text_msg,
+        flags=re.IGNORECASE,
+    )
+    # Remove prefixo técnico "(psycopg2.errors.XXX)" ou "(sqlite3.OperationalError)"
+    text_msg = re.sub(r"^\([a-zA-Z0-9_.]+\)\s*", "", text_msg.strip())
+    # Normaliza espaços e quebras de linha
+    text_msg = re.sub(r"\s+", " ", text_msg).strip()
     return text_msg[:500]
+
+
+def sanitize_error_message(message: str, secret: str = "") -> str:
+    raw = str(message or "Erro ao comunicar com o banco de dados.")
+    # Remove senha primeiro para nunca vazar mesmo em matches regex
+    if secret:
+        raw = raw.replace(secret, "***")
+    raw = re.sub(
+        r"(postgres(?:ql)?://[^:/@\s]+):([^@\s]+)@",
+        r"\1:***@",
+        raw,
+        flags=re.IGNORECASE,
+    )
+
+    # 1. Tabela ou view inexistente (PostgreSQL / SQLite)
+    m_table = re.search(
+        r'(?:relation|table)\s+"([^"]+)"\s+does not exist',
+        raw,
+        flags=re.IGNORECASE,
+    ) or re.search(r"no such table:\s*([a-zA-Z0-9_.\"'\-]+)", raw, flags=re.IGNORECASE)
+    if m_table or "UndefinedTable" in raw:
+        name = m_table.group(1).strip('"\'') if m_table else ""
+        if name:
+            schema_tip = "" if "." in name else f" (ou informe o schema, como public.{name})"
+            return (
+                f'A tabela "{name}" não foi encontrada neste banco de dados. '
+                f"Verifique se o nome está correto{schema_tip} e consulte o painel de esquema ao lado."
+            )
+        return (
+            "A tabela informada não foi encontrada neste banco de dados. "
+            "Verifique o nome e consulte o painel de esquema ao lado."
+        )
+
+    # 2. Coluna inexistente
+    m_col = re.search(
+        r'column\s+(?:[a-zA-Z0-9_]+\.)?"?([^"\s]+)"?\s+does not exist',
+        raw,
+        flags=re.IGNORECASE,
+    ) or re.search(r"no such column:\s*([a-zA-Z0-9_.\"'\-]+)", raw, flags=re.IGNORECASE)
+    if m_col or "UndefinedColumn" in raw:
+        col = m_col.group(1).strip('"\'') if m_col else ""
+        if col:
+            return (
+                f'A coluna "{col}" não existe na tabela consultada. '
+                "Confira os nomes das colunas disponíveis no painel de esquema."
+            )
+        return "Uma das colunas informadas não existe na tabela consultada. Confira o esquema disponível."
+
+    # 3. Coluna ambígua
+    m_amb = re.search(
+        r'column reference\s+"([^"]+)"\s+is ambiguous',
+        raw,
+        flags=re.IGNORECASE,
+    ) or re.search(r"ambiguous column name:\s*([a-zA-Z0-9_.\"]+)", raw, flags=re.IGNORECASE)
+    if m_amb or "AmbiguousColumn" in raw:
+        col = m_amb.group(1).strip('"\'') if m_amb else ""
+        ref = f'"{col}" ' if col else ""
+        return f"A coluna {ref}existe em mais de uma tabela. Use o nome ou alias da tabela (ex.: tabela.coluna)."
+
+    # 4. Erro de sintaxe SQL
+    m_syn = re.search(r'syntax error at or near\s+"([^"]+)"', raw, flags=re.IGNORECASE)
+    if m_syn or "SyntaxError" in raw or re.search(r"\bsyntax error\b", raw, flags=re.IGNORECASE):
+        if m_syn:
+            token = m_syn.group(1)
+            return f'Erro de sintaxe SQL próximo a "{token}". Revise vírgulas, aspas, parênteses e palavras-chave.'
+        return "Há um erro de sintaxe na consulta SQL. Revise vírgulas, aspas, parênteses e palavras-chave."
+
+    # 5. GROUP BY incompleto
+    if "GroupingError" in raw or "must appear in the GROUP BY clause" in raw:
+        return (
+            "As colunas selecionadas fora de funções de agregação (SUM, COUNT, AVG, MAX, MIN) "
+            "precisam ser incluídas na cláusula GROUP BY."
+        )
+
+    # 6. Permissão insuficiente
+    if "InsufficientPrivilege" in raw or re.search(r"permission denied", raw, flags=re.IGNORECASE):
+        return "Permissão insuficiente para acessar esta tabela ou executar esta operação no banco de dados."
+
+    # 7. Tempo limite excedido
+    if "QueryCanceled" in raw or re.search(r"statement timeout|canceling statement", raw, flags=re.IGNORECASE):
+        return "A consulta excedeu o tempo limite permitido. Tente adicionar filtros (WHERE) ou reduzir o LIMIT."
+
+    # 8. Divisão por zero
+    if "DivisionByZero" in raw or re.search(r"division by zero", raw, flags=re.IGNORECASE):
+        return "A consulta tentou realizar uma divisão por zero. Use NULLIF(divisor, 0) para proteger o cálculo."
+
+    # 9. Tipo de dado inválido
+    if "InvalidTextRepresentation" in raw or re.search(r"invalid input syntax for type", raw, flags=re.IGNORECASE):
+        return (
+            "Um valor informado não é compatível com o tipo de dado da coluna "
+            "(por exemplo, texto em um campo numérico ou data em formato inválido)."
+        )
+
+    # 10. Função SQL inexistente
+    if "UndefinedFunction" in raw or re.search(r"function .* does not exist", raw, flags=re.IGNORECASE):
+        return "A função SQL utilizada não existe ou foi chamada com tipos de argumento incompatíveis."
+
+    # 11. Autenticação / conexão
+    if re.search(r"password authentication failed|authentication failed", raw, flags=re.IGNORECASE):
+        return "Não foi possível autenticar no banco de dados. Confira o usuário e a senha da conexão."
+    if re.search(r"could not connect to server|connection refused|timeout expired|server closed the connection", raw, flags=re.IGNORECASE):
+        return "Não foi possível conectar ao servidor do banco de dados. Verifique o host, a porta e se o serviço está acessível."
+    if re.search(r"does not exist.*database|database .* does not exist", raw, flags=re.IGNORECASE):
+        return "O banco de dados informado não foi encontrado no servidor. Verifique o nome da base na configuração."
+    if re.search(r"\bssl\b.*(?:required|error|handshake|certificate)", raw, flags=re.IGNORECASE):
+        return "Falha na conexão segura (SSL) com o banco de dados. Verifique o modo SSL nas configurações da conexão."
+
+    cleaned = _strip_driver_noise(raw, secret)
+    return cleaned or "Não foi possível executar a operação no banco de dados."
 
 
 def clean_value(val: Any) -> Any:

@@ -33,6 +33,7 @@ import {
   SqlHistoryRecord,
   SqlValidationResult,
 } from '../../types/platform';
+import { formatFriendlySqlError } from '../../utils/sqlErrorFormatter';
 import {
   downloadTextFile,
   formatNumber,
@@ -366,7 +367,9 @@ export const SqlView: React.FC = () => {
         validation?: SqlValidationResult;
         result?: SqlHistoryRecord;
       };
-      setError(typed.message || 'Erro ao executar consulta SQL.');
+      setError(
+        formatFriendlySqlError(typed.message || 'Erro ao executar consulta SQL.')
+      );
       if (typed.validation) setValidation(typed.validation);
       if (typed.result) {
         setHistory((prev) => [typed.result!, ...prev.filter((h) => h.id !== typed.result!.id)]);
@@ -575,7 +578,11 @@ export const SqlView: React.FC = () => {
                         onClick={() => {
                           setQuery(item.query);
                           setResult(item);
-                          setError(item.status === 'error' ? item.errorMessage || null : null);
+                          setError(
+                            item.status === 'error' && item.errorMessage
+                              ? formatFriendlySqlError(item.errorMessage)
+                              : null
+                          );
                         }}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >

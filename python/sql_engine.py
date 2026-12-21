@@ -126,9 +126,31 @@ def main() -> None:
         conn.close()
 
 
+def format_sqlite_error(exc: Exception) -> str:
+    raw = str(exc or "").strip()
+    m_table = re.search(r"no such table:\s*([a-zA-Z0-9_.\"'\-]+)", raw, flags=re.IGNORECASE)
+    if m_table:
+        name = m_table.group(1).strip('"\'')
+        return (
+            f'A tabela "{name}" não foi encontrada na base carregada. '
+            'Neste ambiente de arquivo local, utilize a tabela "dados".'
+        )
+    m_col = re.search(r"no such column:\s*([a-zA-Z0-9_.\"'\-]+)", raw, flags=re.IGNORECASE)
+    if m_col:
+        col = m_col.group(1).strip('"\'')
+        return f'A coluna "{col}" não existe na tabela "dados". Confira os nomes das colunas disponíveis.'
+    m_amb = re.search(r"ambiguous column name:\s*([a-zA-Z0-9_.\"]+)", raw, flags=re.IGNORECASE)
+    if m_amb:
+        col = m_amb.group(1).strip('"\'')
+        return f'A coluna "{col}" é ambígua. Informe o nome ou alias da tabela (ex.: dados.{col}).'
+    if re.search(r"\bsyntax error\b", raw, flags=re.IGNORECASE):
+        return "Há um erro de sintaxe na consulta SQL. Revise vírgulas, aspas, parênteses e palavras-chave."
+    return raw or "Não foi possível executar a consulta SQL."
+
+
 if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps({"ok": False, "error": format_sqlite_error(exc)}, ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
