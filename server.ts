@@ -2213,7 +2213,8 @@ function runPythonSandboxSubprocess(payload: Record<string, unknown>, timeoutMs 
 api.post('/python/validate', async (req: SessionRequest, res) => {
   try {
     const code = typeof req.body?.code === 'string' ? req.body.code : '';
-    const out = await runPythonSandboxSubprocess({ action: 'validate', code }, 8_000);
+    // Folga para inicialização do Python e import de pandas/numpy/scipy em hosts com CPU limitada.
+    const out = await runPythonSandboxSubprocess({ action: 'validate', code }, 30_000);
     res.json(out);
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao validar código.' });
@@ -2261,7 +2262,10 @@ api.post('/python/execute', async (req: SessionRequest, res) => {
         currentCsv,
         timeoutSec,
       },
-      (timeoutSec + 3) * 1000
+      // O alarme interno do sandbox já limita a execução do código a timeoutSec.
+      // Este timeout externo é apenas um backstop e precisa cobrir a inicialização
+      // do Python + import de pandas/numpy/scipy + leitura do CSV (lenta em CPU limitada).
+      timeoutSec * 1000 + 45_000
     );
 
     const runRecord: StoredPythonRun = {
