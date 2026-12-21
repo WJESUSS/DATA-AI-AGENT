@@ -448,7 +448,8 @@ var ALLOWED_PYTHON_TOOLS = /* @__PURE__ */ new Set([
   "analyze_time_series",
   "detect_data_quality_issues",
   "filter_and_preview_rows",
-  "compute_correlations"
+  "compute_correlations",
+  "statistical_suite"
 ]);
 var cachedClient2 = null;
 function getGeminiClient2() {
@@ -685,7 +686,7 @@ async function executeMultiAgentAnalysis(params) {
         "Defina um plano enxuto e real indicando quais agentes especializados acionar:",
         "- Agente SQL (requiresSql): \xF3timo para filtrar, listar, conferir totais exatos, agrupamentos e rankings tabulares.",
         "- Agente Python (requiresPython): escolha EXATAMENTE UMA ferramenta entre:",
-        "  get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations.",
+        '  get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite (m\xE9dia, mediana, moda, soma, contagem, desvio padr\xE3o, vari\xE2ncia, anomalias IQR/Z-score e tend\xEAncia linear SciPy; requer {"column":"..."}).',
         "  Preencha pythonArgsJson como uma string JSON v\xE1lida contendo apenas argumentos compat\xEDveis com colunas REAIS da base.",
         "- Agente Visualiza\xE7\xE3o (requiresVisualization): true quando houver compara\xE7\xE3o, ranking, s\xE9rie temporal ou distribui\xE7\xE3o que fa\xE7a sentido exibir em gr\xE1fico.",
         "- Se faltarem colunas na base para responder \xE0 pergunta, preencha missingDataWarning claramente.",
@@ -1368,6 +1369,75 @@ ${JSON.stringify(params.authorizedSchema)}` : ""
   );
 }
 
+// server/pythonAiHelper.ts
+import { GoogleGenAI as GoogleGenAI4 } from "@google/genai";
+var PYTHON_AI_MODEL = "gemini-helium";
+var cachedClient4 = null;
+function getClient2() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    const err = new Error(
+      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para gerar c\xF3digo Python com IA."
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+  if (!cachedClient4) {
+    cachedClient4 = new GoogleGenAI4({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  }
+  return cachedClient4;
+}
+async function generatePythonAnalysisCode(params) {
+  const ai = getClient2();
+  const interaction = await ai.interactions.create({
+    model: PYTHON_AI_MODEL,
+    input: [
+      `SOLICITA\xC7\xC3O DO USU\xC1RIO: ${params.prompt}`,
+      params.datasetMeta ? `BASE ATIVA (vari\xE1vel 'df' j\xE1 carregada em mem\xF3ria): ${params.datasetMeta.name}
+METADADOS REAIS:
+${JSON.stringify(params.datasetMeta.geminiContext)}` : "Nenhuma base carregada (df \xE9 um DataFrame vazio)."
+    ].join("\n\n"),
+    system_instruction: [
+      "Voc\xEA \xE9 um cientista de dados especialista em Python (Pandas, NumPy, SciPy e statistics).",
+      "Escreva c\xF3digo Python limpo, real e pronto para rodar no sandbox isolado do DATA AI AGENT.",
+      "AMBIENTE J\xC1 INJETADO NO SANDBOX:",
+      "- df (pandas DataFrame com os dados reais da base ativa)",
+      "- pd, np, scipy, stats (scipy.stats), statistics, math, datetime",
+      '- result_table(df_ou_series, title="...") para exibir tabelas formatadas',
+      '- result_chart(df_resumido, x="col_x", y="col_y", chart_type="bar|area|pie", title="...") para plotar gr\xE1fico real',
+      "- result_metric(label, valor) para destacar indicadores KPI",
+      "REGRAS OBRIGAT\xD3RIAS DE SEGURAN\xC7A:",
+      "1. NUNCA importe os, sys, subprocess, socket, urllib, requests, pathlib, shutil, io, pickle, ctypes, importlib ou open().",
+      "2. NUNCA use read_csv, to_csv, read_excel, eval, exec, df.query() ou atributos iniciados por _ ou __.",
+      "3. Use APENAS nomes reais de colunas presentes nos metadados fornecidos. Nunca invente colunas.",
+      '4. Trate valores nulos (dropna / pd.to_numeric(..., errors="coerce")) antes de c\xE1lculos estat\xEDsticos ou SciPy.',
+      "5. Escreva title e explanation em portugu\xEAs do Brasil claro."
+    ].join("\n"),
+    store: false,
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          code: { type: "string" },
+          explanation: { type: "string" },
+          librariesUsed: { type: "array", items: { type: "string" } },
+          warning: { type: "string" }
+        },
+        required: ["title", "code", "explanation", "librariesUsed"]
+      }
+    }
+  });
+  const text = interaction.output_text?.trim();
+  if (!text) throw new Error("Resposta vazia do Gemini.");
+  return JSON.parse(text);
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
@@ -1381,6 +1451,7 @@ var PYTHON_SCRIPT = path3.resolve(__dirname, "python", "data_processor.py");
 var ANALYTICS_TOOLS_SCRIPT = path3.resolve(__dirname, "python", "analytics_tools.py");
 var SQL_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "sql_engine.py");
 var DB_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "db_engine.py");
+var PYTHON_SANDBOX_SCRIPT = path3.resolve(__dirname, "python", "python_sandbox.py");
 var ALLOWED_EXTS = /* @__PURE__ */ new Set([".csv", ".xlsx", ".xls"]);
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -2987,6 +3058,214 @@ api.delete("/db/sql/history/:id", (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao excluir item." });
   }
+});
+function getPythonHistoryPath(sessionId) {
+  return path3.join(resolveSessionDir(sessionId), "python_history.json");
+}
+function readPythonHistory(sessionId) {
+  const filePath = getPythonHistoryPath(sessionId);
+  if (!fs4.existsSync(filePath)) return [];
+  try {
+    const parsed = JSON.parse(fs4.readFileSync(filePath, "utf-8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+function writePythonHistory(sessionId, list) {
+  fs4.writeFileSync(getPythonHistoryPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), "utf-8");
+}
+function runPythonSandboxSubprocess(payload, timeoutMs = 15e3) {
+  return new Promise((resolve, reject) => {
+    const child = execFile3(
+      "python3",
+      [PYTHON_SANDBOX_SCRIPT],
+      {
+        timeout: timeoutMs,
+        maxBuffer: 15 * 1024 * 1024,
+        // Ambiente mínimo sem segredos (sem GEMINI_API_KEY, SESSION_SECRET, etc.)
+        env: {
+          PATH: process.env.PATH || "/usr/bin:/bin",
+          PYTHONDONTWRITEBYTECODE: "1",
+          PYTHONNOUSERSITE: "1",
+          OPENBLAS_NUM_THREADS: "1",
+          OMP_NUM_THREADS: "1",
+          MKL_NUM_THREADS: "1",
+          NUMEXPR_NUM_THREADS: "1",
+          LC_ALL: "C.UTF-8",
+          LANG: "C.UTF-8"
+        }
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          if (err.killed) {
+            resolve({
+              ok: false,
+              error: "Tempo m\xE1ximo de execu\xE7\xE3o do sandbox excedido.",
+              blocked: false,
+              securityViolations: [],
+              stdout: "",
+              tables: [],
+              charts: [],
+              metrics: [],
+              executionMs: timeoutMs
+            });
+            return;
+          }
+          let msg = "Falha ao iniciar processo isolado Python.";
+          if (stderr) {
+            try {
+              const p = JSON.parse(stderr.trim());
+              if (p?.error) msg = String(p.error);
+            } catch {
+              msg = stderr.trim().slice(0, 300) || msg;
+            }
+          }
+          reject(new Error(msg));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout);
+          resolve(parsed);
+        } catch {
+          reject(new Error("Resposta inv\xE1lida retornada pelo sandbox Python."));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+api.post("/python/validate", async (req, res) => {
+  try {
+    const code = typeof req.body?.code === "string" ? req.body.code : "";
+    const out = await runPythonSandboxSubprocess({ action: "validate", code }, 8e3);
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao validar c\xF3digo." });
+  }
+});
+api.post("/python/execute", async (req, res) => {
+  const sessionId = req.sessionId;
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  const title = typeof req.body?.title === "string" && req.body.title.trim() ? req.body.title.trim().slice(0, 120) : "Execu\xE7\xE3o Python";
+  const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+  const aiGenerated = Boolean(req.body?.aiGenerated);
+  const aiExplanation = typeof req.body?.aiExplanation === "string" ? req.body.aiExplanation.slice(0, 1200) : void 0;
+  const timeoutSec = Math.max(2, Math.min(Number(req.body?.timeoutSec || 8), 12));
+  if (!code.trim()) {
+    res.status(400).json({ ok: false, error: "Digite o c\xF3digo Python antes de executar." });
+    return;
+  }
+  let currentCsv;
+  let datasetName;
+  try {
+    if (datasetId) {
+      if (!SAFE_ID_RE.test(datasetId)) {
+        res.status(400).json({ ok: false, error: "Identificador de base inv\xE1lido." });
+        return;
+      }
+      const dir = resolveDatasetDir(sessionId, datasetId);
+      const meta = readDatasetMeta(dir);
+      if (meta && meta.sessionId === sessionId) {
+        currentCsv = path3.join(dir, "current.csv");
+        datasetName = meta.name;
+      }
+    }
+    const out = await runPythonSandboxSubprocess(
+      {
+        action: "execute",
+        code,
+        currentCsv,
+        timeoutSec
+      },
+      (timeoutSec + 3) * 1e3
+    );
+    const runRecord = {
+      id: `py_${crypto3.randomBytes(6).toString("hex")}`,
+      title,
+      datasetId: datasetId || void 0,
+      datasetName,
+      code,
+      aiGenerated,
+      aiExplanation,
+      status: out.blocked ? "blocked" : out.ok ? "completed" : "error",
+      stdout: String(out.stdout || ""),
+      error: out.error ? String(out.error) : void 0,
+      securityViolations: Array.isArray(out.securityViolations) ? out.securityViolations : [],
+      tables: Array.isArray(out.tables) ? out.tables : [],
+      charts: Array.isArray(out.charts) ? out.charts : [],
+      metrics: Array.isArray(out.metrics) ? out.metrics : [],
+      executionMs: Number(out.executionMs || 0),
+      executedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      limits: out.limits || void 0,
+      versions: out.versions || void 0
+    };
+    const hist = readPythonHistory(sessionId);
+    writePythonHistory(sessionId, [runRecord, ...hist]);
+    res.json({ ok: true, run: runRecord });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao executar sandbox Python." });
+  }
+});
+api.post("/python/generate", async (req, res) => {
+  const sessionId = req.sessionId;
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+  if (!prompt) {
+    res.status(400).json({ ok: false, error: "Descreva a an\xE1lise Python desejada." });
+    return;
+  }
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+  chatActiveRequests.add(sessionId);
+  try {
+    const { datasetMeta } = loadSessionDatasetForAgent(sessionId, datasetId);
+    const generated = await generatePythonAnalysisCode({
+      prompt,
+      datasetMeta: datasetMeta ? { name: datasetMeta.name, geminiContext: datasetMeta.geminiContext } : null
+    });
+    res.json({ ok: true, generated });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+api.get("/python/history", (req, res) => {
+  try {
+    res.json({ ok: true, history: readPythonHistory(req.sessionId) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao ler hist\xF3rico Python." });
+  }
+});
+api.delete("/python/history/:id", (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const list = readPythonHistory(req.sessionId);
+    writePythonHistory(
+      req.sessionId,
+      list.filter((r) => r.id !== req.params.id)
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao excluir item." });
+  }
+});
+api.use((_req, res) => {
+  res.status(404).json({ ok: false, error: "Endpoint da API n\xE3o encontrado." });
+});
+api.use((err, _req, res, _next) => {
+  const message = err instanceof Error ? err.message : "Erro interno no servidor.";
+  const status = err && typeof err === "object" && "status" in err && typeof err.status === "number" ? err.status : 500;
+  res.status(status).json({ ok: false, error: message });
 });
 app.use("/api", api);
 async function startServer() {
