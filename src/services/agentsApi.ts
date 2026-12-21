@@ -1,4 +1,5 @@
 import { AnalysisTrace, ChatMessage, ChatSession } from '../types/platform';
+import { AIProviderId } from '../types/ai';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -64,6 +65,7 @@ export async function runMultiAgentAnalysis(params: {
   chatSessionId?: string;
   extraGuidance?: string;
   syncChat?: boolean;
+  provider?: AIProviderId | 'auto';
 }): Promise<{
   trace: AnalysisTrace;
   session?: ChatSession;
@@ -74,7 +76,10 @@ export async function runMultiAgentAnalysis(params: {
     method: 'POST',
     credentials: 'include',
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      ...params,
+      provider: params.provider && params.provider !== 'auto' ? params.provider : undefined,
+    }),
   });
   const data = (await res.json()) as {
     ok: boolean;

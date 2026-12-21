@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { generateJsonWithAI } from './ai/service/aiService.ts';
-import { AITaskCategory, AITaskType } from './ai/schemas/providerConfig.ts';
+import { AIProviderId, AITaskCategory, AITaskType } from './ai/schemas/providerConfig.ts';
 
 export const ORCHESTRATOR_MODEL = 'multi-ia';
 const MAX_SQL_ATTEMPTS = 2;
@@ -111,6 +111,7 @@ export interface AnalysisTrace {
   status: 'completed' | 'partial' | 'failed';
   retryCount: number;
   totalDurationMs: number;
+  provider?: string;
   model: string;
   plan?: ExecutionPlan;
   steps: AgentStepRecord[];
@@ -149,6 +150,7 @@ async function callJsonGemini<T>(params: {
   agentRole: AgentRoleId;
   category?: AITaskCategory;
   task?: AITaskType;
+  provider?: AIProviderId;
 }): Promise<{ data: T; provider: string; model: string }> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -157,6 +159,8 @@ async function callJsonGemini<T>(params: {
         agentRole: params.agentRole,
         category: params.category,
         task: params.task,
+        provider: params.provider,
+        mode: params.provider ? 'manual' : 'auto',
         systemInstruction: params.systemInstruction,
         prompt: params.prompt,
         schema: params.schema,
@@ -340,6 +344,7 @@ export async function executeMultiAgentAnalysis(params: {
   sqlScriptPath: string;
   analyticsScriptPath: string;
   extraGuidance?: string;
+  provider?: AIProviderId;
 }): Promise<AnalysisTrace> {
   const overallStart = performance.now();
   const traceId = `trc_${crypto.randomBytes(8).toString('hex')}`;
@@ -406,10 +411,12 @@ export async function executeMultiAgentAnalysis(params: {
   const orchStart = performance.now();
   let plan: ExecutionPlan;
   let orchestratorModel = ORCHESTRATOR_MODEL;
+  let orchestratorProvider: string | undefined = params.provider;
   try {
     const planResult = await callJsonGemini<ExecutionPlan>({
       agentRole: 'orchestrator',
       category: 'complex_reasoning',
+      provider: params.provider,
       systemInstruction: [
         'Você é o AGENTE ORQUESTRADOR de uma plataforma profissional de análise de dados.',
         'Analise a pergunta do usuário em português, os metadados reais da tabela "dados" e o histórico recente.',
@@ -452,6 +459,7 @@ export async function executeMultiAgentAnalysis(params: {
     });
     plan = planResult.data;
     orchestratorModel = planResult.model;
+    orchestratorProvider = planResult.provider;
     log('orchestrator', 'info', `Provedor de IA do planejamento: ${planResult.provider} (${planResult.model}).`);
 
     const rawArgsStr = (plan as unknown as { pythonArgsJson?: string }).pythonArgsJson;
@@ -525,6 +533,7 @@ export async function executeMultiAgentAnalysis(params: {
           agentRole: 'sql_agent',
           category: 'sql_generation',
           task: 'generate_sql',
+          provider: params.provider,
           systemInstruction: [
             'Você é o AGENTE SQL especializado em SQLite somente leitura.',
             'Escreva UMA única consulta SELECT ou WITH ... SELECT válida para a tabela chamada exatamente "dados".',
@@ -768,6 +777,7 @@ export async function executeMultiAgentAnalysis(params: {
         agentRole: 'analyst_agent',
         category: 'statistical_interpretation',
         task: 'interpret_results',
+        provider: params.provider,
         systemInstruction: [
         'Você é o AGENTE ANALISTA responsável por AUDITAR os resultados reais produzidos pelos agentes SQL e Python e redigir a resposta final em português do Brasil.',
         'REGRAS ESTRITAS:',
@@ -860,6 +870,7 @@ export async function executeMultiAgentAnalysis(params: {
             await callJsonGemini<{ tool: string; argsJson: string }>({
               agentRole: 'orchestrator',
               category: 'complex_reasoning',
+              provider: params.provider,
               systemInstruction: [
                 'Você é o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas após revisão do Agente Analista.',
                 'Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.',
@@ -920,6 +931,7 @@ export async function executeMultiAgentAnalysis(params: {
     status,
     retryCount,
     totalDurationMs,
+    provider: orchestratorProvider,
     model: orchestratorModel,
     plan,
     steps,

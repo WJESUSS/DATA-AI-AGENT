@@ -20,6 +20,12 @@ import {
   fetchChatStatus,
 } from '../../services/chatApi';
 import { runMultiAgentAnalysis } from '../../services/agentsApi';
+import { AI_PROVIDER_LABELS, AIProviderId } from '../../types/ai';
+import {
+  AIProviderChoice,
+  AIProviderSelector,
+  readSavedProviderChoice,
+} from '../ui/AIProviderSelector';
 import { ChatAttachment, ChatSession, ToolTraceItem } from '../../types/platform';
 import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import { Button, CodeBlock, ErrorBanner, Panel, SectionHeader } from '../ui/Primitives';
@@ -270,6 +276,7 @@ export const ChatView: React.FC = () => {
   const [statusInfo, setStatusInfo] = useState<ChatStatusResponse | null>(null);
   const [loadingList, setLoadingList] = useState(true);
   const [input, setInput] = useState('');
+  const [provider, setProvider] = useState<AIProviderChoice>(readSavedProviderChoice);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
@@ -354,6 +361,7 @@ export const ChatView: React.FC = () => {
         datasetId: selectedDsId || undefined,
         question: text,
         syncChat: true,
+        provider,
       });
 
       setInput('');
@@ -562,8 +570,16 @@ export const ChatView: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-3 mb-2 text-[11px]">
                     <span className="font-medium text-ink">
                       {msg.role === 'user' ? 'Você' : 'DATA AI AGENT'}
-                      {msg.role === 'assistant' && statusInfo?.model && (
-                        <span className="font-mono text-brand-blue/85"> · {statusInfo.model}</span>
+                      {msg.role === 'assistant' && (msg.provider || msg.model || statusInfo?.model) && (
+                        <span className="font-mono text-brand-blue/85">
+                          {' · '}
+                          {msg.provider && msg.provider in AI_PROVIDER_LABELS
+                            ? AI_PROVIDER_LABELS[msg.provider as AIProviderId]
+                            : msg.provider || ''}
+                          {msg.provider && (msg.model || statusInfo?.model) ? ' (' : ''}
+                          {msg.model || statusInfo?.model || ''}
+                          {msg.provider && (msg.model || statusInfo?.model) ? ')' : ''}
+                        </span>
                       )}
                       {msg.datasetName && (
                         <span className="font-normal text-ink-muted"> · {msg.datasetName}</span>
@@ -638,6 +654,21 @@ export const ChatView: React.FC = () => {
                 onRetry={lastFailedPrompt ? () => handleSend(lastFailedPrompt) : undefined}
               />
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <AIProviderSelector
+                id="chat-ai-provider"
+                variant="select"
+                label="Provedor"
+                value={provider}
+                onChange={setProvider}
+                disabled={sending}
+              />
+              <span className="text-[11px] text-ink-subtle">
+                {provider === 'auto'
+                  ? 'Roteamento inteligente com fallback automático'
+                  : `Acionando diretamente ${AI_PROVIDER_LABELS[provider]}`}
+              </span>
+            </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();

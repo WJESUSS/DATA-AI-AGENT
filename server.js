@@ -2411,6 +2411,8 @@ async function callJsonGemini(params) {
         agentRole: params.agentRole,
         category: params.category,
         task: params.task,
+        provider: params.provider,
+        mode: params.provider ? "manual" : "auto",
         systemInstruction: params.systemInstruction,
         prompt: params.prompt,
         schema: params.schema
@@ -2603,10 +2605,12 @@ async function executeMultiAgentAnalysis(params) {
   const orchStart = performance.now();
   let plan;
   let orchestratorModel = ORCHESTRATOR_MODEL;
+  let orchestratorProvider = params.provider;
   try {
     const planResult = await callJsonGemini({
       agentRole: "orchestrator",
       category: "complex_reasoning",
+      provider: params.provider,
       systemInstruction: [
         "Voc\xEA \xE9 o AGENTE ORQUESTRADOR de uma plataforma profissional de an\xE1lise de dados.",
         'Analise a pergunta do usu\xE1rio em portugu\xEAs, os metadados reais da tabela "dados" e o hist\xF3rico recente.',
@@ -2649,6 +2653,7 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
     });
     plan = planResult.data;
     orchestratorModel = planResult.model;
+    orchestratorProvider = planResult.provider;
     log("orchestrator", "info", `Provedor de IA do planejamento: ${planResult.provider} (${planResult.model}).`);
     const rawArgsStr = plan.pythonArgsJson;
     if (rawArgsStr && typeof rawArgsStr === "string") {
@@ -2714,6 +2719,7 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
         agentRole: "sql_agent",
         category: "sql_generation",
         task: "generate_sql",
+        provider: params.provider,
         systemInstruction: [
           "Voc\xEA \xE9 o AGENTE SQL especializado em SQLite somente leitura.",
           'Escreva UMA \xFAnica consulta SELECT ou WITH ... SELECT v\xE1lida para a tabela chamada exatamente "dados".',
@@ -2935,6 +2941,7 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       agentRole: "analyst_agent",
       category: "statistical_interpretation",
       task: "interpret_results",
+      provider: params.provider,
       systemInstruction: [
         "Voc\xEA \xE9 o AGENTE ANALISTA respons\xE1vel por AUDITAR os resultados reais produzidos pelos agentes SQL e Python e redigir a resposta final em portugu\xEAs do Brasil.",
         "REGRAS ESTRITAS:",
@@ -3016,6 +3023,7 @@ ${JSON.stringify({ tool: pythonResult.tool, args: pythonResult.arguments, error:
           const replan = (await callJsonGemini({
             agentRole: "orchestrator",
             category: "complex_reasoning",
+            provider: params.provider,
             systemInstruction: [
               "Voc\xEA \xE9 o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas ap\xF3s revis\xE3o do Agente Analista.",
               "Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.",
@@ -3068,6 +3076,7 @@ ${JSON.stringify(dsMeta.geminiContext)}`
     status,
     retryCount,
     totalDurationMs,
+    provider: orchestratorProvider,
     model: orchestratorModel,
     plan,
     steps,
@@ -4663,6 +4672,15 @@ api.post("/agents/run", async (req, res) => {
   const requestedDatasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
   const requestedChatId = typeof req.body?.chatSessionId === "string" ? req.body.chatSessionId.trim() : "";
   const extraGuidance = typeof req.body?.extraGuidance === "string" ? req.body.extraGuidance.trim().slice(0, 600) : void 0;
+  const rawProvider = typeof req.body?.provider === "string" ? req.body.provider.trim().toLowerCase() : "";
+  let selectedProvider;
+  if (rawProvider && rawProvider !== "auto") {
+    if (!isAIProviderId(rawProvider)) {
+      res.status(400).json({ ok: false, error: "Provedor de IA inv\xE1lido. Escolha Gemini, Claude, DeepSeek, ChatGPT ou Autom\xE1tico." });
+      return;
+    }
+    selectedProvider = rawProvider;
+  }
   const syncChat = req.body?.syncChat !== false && Boolean(requestedChatId || req.body?.syncChat === true);
   if (!question) {
     res.status(400).json({ ok: false, error: "Digite uma pergunta para iniciar a an\xE1lise multiagente." });
@@ -4694,7 +4712,8 @@ api.post("/agents/run", async (req, res) => {
       currentCsvPath,
       sqlScriptPath: SQL_ENGINE_SCRIPT,
       analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
-      extraGuidance
+      extraGuidance,
+      provider: selectedProvider
     });
     const traces = readSessionTraces(sessionId);
     writeSessionTraces(sessionId, [trace, ...traces.filter((t) => t.id !== trace.id)]);
@@ -4738,6 +4757,7 @@ api.post("/agents/run", async (req, res) => {
         toolTrace,
         traceId: trace.id,
         agentsUsed,
+        provider: trace.provider,
         model: trace.model,
         durationMs: trace.totalDurationMs
       };

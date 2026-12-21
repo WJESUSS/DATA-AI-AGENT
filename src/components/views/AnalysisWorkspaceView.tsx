@@ -8,6 +8,12 @@ import {
 import { usePlatform } from '../../context/PlatformContext';
 import { uploadDatasetWithProgress } from '../../services/datasetApi';
 import { runRealAnalysisRun } from '../../services/analysisService';
+import { AI_PROVIDER_LABELS, AIProviderId } from '../../types/ai';
+import {
+  AIProviderChoice,
+  AIProviderSelector,
+  readSavedProviderChoice,
+} from '../ui/AIProviderSelector';
 import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import {
   Button,
@@ -44,6 +50,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<'ia' | 'sql' | 'python'>('ia');
+  const [provider, setProvider] = useState<AIProviderChoice>(readSavedProviderChoice);
   const [activeAnalysisId, setActiveAnalysisId] = useState<string>(analyses[0]?.id ?? '');
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -99,7 +106,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
     setAnalysisError(null);
     setSystemStatus('processing');
 
-    const res = await runRealAnalysisRun(prompt, selectedDataset, mode);
+    const res = await runRealAnalysisRun(prompt, selectedDataset, mode, provider);
     setLoading(false);
     setSystemStatus('online');
 
@@ -263,6 +270,13 @@ export const AnalysisWorkspaceView: React.FC = () => {
               />
             )}
 
+            <AIProviderSelector
+              id="workspace-ai-provider"
+              value={provider}
+              onChange={setProvider}
+              disabled={loading}
+            />
+
             <div className="relative">
               <textarea
                 rows={3}
@@ -324,10 +338,20 @@ export const AnalysisWorkspaceView: React.FC = () => {
             <Panel className="p-5 sm:p-6 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-line pb-4">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs text-ink-muted">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                     <span>{currentAnalysis.datasetName}</span>
                     <span className="text-ink-subtle" aria-hidden="true">·</span>
                     <span className="uppercase">{currentAnalysis.mode}</span>
+                    {currentAnalysis.provider && (
+                      <>
+                        <span className="text-ink-subtle" aria-hidden="true">·</span>
+                        <span className="text-brand-blue font-medium">
+                          {currentAnalysis.provider in AI_PROVIDER_LABELS
+                            ? AI_PROVIDER_LABELS[currentAnalysis.provider as AIProviderId]
+                            : currentAnalysis.provider}
+                        </span>
+                      </>
+                    )}
                     <span className="text-ink-subtle" aria-hidden="true">·</span>
                     <span className="tabular-nums">{currentAnalysis.durationMs} ms</span>
                   </div>

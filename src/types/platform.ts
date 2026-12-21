@@ -240,6 +240,8 @@ export interface AnalysisRun {
   durationMs: number;
   status: 'completed' | 'failed';
   errorMessage?: string;
+  provider?: string;
+  model?: string;
 }
 
 export interface ChatAttachment {
@@ -273,6 +275,7 @@ export interface ChatMessage {
   toolTrace?: ToolTraceItem[];
   traceId?: string;
   agentsUsed?: string[];
+  provider?: string;
   model?: string;
   durationMs?: number;
   error?: string;
@@ -500,6 +503,7 @@ export interface AnalysisTrace {
   status: 'completed' | 'partial' | 'failed';
   retryCount: number;
   totalDurationMs: number;
+  provider?: string;
   model: string;
   plan?: ExecutionPlan;
   steps: AgentStepRecord[];

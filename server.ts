@@ -38,6 +38,7 @@ import { recommendChartWithAi } from './server/biAiHelper.ts';
 import { generateExecutiveNarrative } from './server/reportAiHelper.ts';
 import { createAiRouter } from './server/ai/api/aiRoutes.ts';
 import { getAIService } from './server/ai/service/aiService.ts';
+import { AIProviderId, isAIProviderId } from './server/ai/schemas/providerConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -774,6 +775,7 @@ interface StoredChatMessage {
   toolTrace?: unknown[];
   traceId?: string;
   agentsUsed?: string[];
+  provider?: string;
   model?: string;
   durationMs?: number;
 }
@@ -1194,6 +1196,15 @@ api.post('/agents/run', async (req: SessionRequest, res) => {
   const requestedChatId = typeof req.body?.chatSessionId === 'string' ? req.body.chatSessionId.trim() : '';
   const extraGuidance =
     typeof req.body?.extraGuidance === 'string' ? req.body.extraGuidance.trim().slice(0, 600) : undefined;
+  const rawProvider = typeof req.body?.provider === 'string' ? req.body.provider.trim().toLowerCase() : '';
+  let selectedProvider: AIProviderId | undefined;
+  if (rawProvider && rawProvider !== 'auto') {
+    if (!isAIProviderId(rawProvider)) {
+      res.status(400).json({ ok: false, error: 'Provedor de IA inválido. Escolha Gemini, Claude, DeepSeek, ChatGPT ou Automático.' });
+      return;
+    }
+    selectedProvider = rawProvider;
+  }
   const syncChat = req.body?.syncChat !== false && Boolean(requestedChatId || req.body?.syncChat === true);
 
   if (!question) {
@@ -1232,6 +1243,7 @@ api.post('/agents/run', async (req: SessionRequest, res) => {
       sqlScriptPath: SQL_ENGINE_SCRIPT,
       analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
       extraGuidance,
+      provider: selectedProvider,
     });
 
     const traces = readSessionTraces(sessionId);
@@ -1283,6 +1295,7 @@ api.post('/agents/run', async (req: SessionRequest, res) => {
         toolTrace,
         traceId: trace.id,
         agentsUsed,
+        provider: trace.provider,
         model: trace.model,
         durationMs: trace.totalDurationMs,
       };

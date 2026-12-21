@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { usePlatform } from '../../context/PlatformContext';
 import { runRealAnalysisRun } from '../../services/analysisService';
+import { AI_PROVIDER_LABELS, AIProviderId } from '../../types/ai';
+import {
+  AIProviderChoice,
+  AIProviderSelector,
+  readSavedProviderChoice,
+} from '../ui/AIProviderSelector';
 import { ErrorBanner, Modal, Button } from '../ui/Primitives';
 
 const QUICK_PROMPTS = [
@@ -24,6 +30,7 @@ export const NewAnalysisModal: React.FC = () => {
 
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<'ia' | 'sql' | 'python'>('ia');
+  const [provider, setProvider] = useState<AIProviderChoice>(readSavedProviderChoice);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,7 +51,7 @@ export const NewAnalysisModal: React.FC = () => {
     setError(null);
     setSystemStatus('processing');
 
-    const res = await runRealAnalysisRun(prompt, dataset, mode);
+    const res = await runRealAnalysisRun(prompt, dataset, mode, provider);
     setLoading(false);
     setSystemStatus('online');
 
@@ -54,10 +61,14 @@ export const NewAnalysisModal: React.FC = () => {
     }
 
     addAnalysis(res.data);
+    const usedProviderLabel =
+      res.data.provider && res.data.provider in AI_PROVIDER_LABELS
+        ? AI_PROVIDER_LABELS[res.data.provider as AIProviderId]
+        : null;
     pushToast({
       type: 'success',
       title: 'Análise concluída',
-      message: `${res.data.datasetName} · ${res.durationMs} ms`,
+      message: `${res.data.datasetName}${usedProviderLabel ? ` · ${usedProviderLabel}` : ''} · ${res.durationMs} ms`,
     });
     setPrompt('');
     setNewAnalysisModalOpen(false);
@@ -130,6 +141,13 @@ export const NewAnalysisModal: React.FC = () => {
             ))}
           </div>
         </div>
+
+        <AIProviderSelector
+          id="modal-ai-provider"
+          value={provider}
+          onChange={setProvider}
+          disabled={loading}
+        />
 
         <div>
           <label htmlFor="modal-prompt" className="block text-xs font-medium text-ink-muted mb-1.5">

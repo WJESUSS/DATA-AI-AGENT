@@ -11,6 +11,7 @@ import {
 } from '../types/platform';
 import { getCategoricalColumns, getNumericColumns } from './dataParser';
 import { runMultiAgentAnalysis } from './agentsApi';
+import { AIProviderId } from '../types/ai';
 import { formatCompactNumber, formatNumber, uid } from '../utils/formatters';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -18,7 +19,8 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function runRealAnalysisRun(
   prompt: string,
   dataset: DatasetRecord,
-  mode: 'ia' | 'sql' | 'python' = 'ia'
+  mode: 'ia' | 'sql' | 'python' = 'ia',
+  provider: AIProviderId | 'auto' = 'auto'
 ): Promise<ApiResult<AnalysisRun>> {
   const start = performance.now();
   const trimmed = prompt.trim();
@@ -51,6 +53,7 @@ export async function runRealAnalysisRun(
       datasetId: dataset.id,
       extraGuidance: modeHint,
       syncChat: false,
+      provider,
     });
 
     const indicators: AnalysisIndicator[] = (trace.metrics || []).map((m) => ({
@@ -103,6 +106,8 @@ export async function runRealAnalysisRun(
       durationMs: trace.totalDurationMs,
       status: trace.status === 'failed' ? 'failed' : 'completed',
       errorMessage: trace.error,
+      provider: trace.provider,
+      model: trace.model,
     };
 
     return {
