@@ -335,16 +335,92 @@ const upload = multer({
   },
 });
 
+const SERVER_BOOT_TS = Date.now();
+
+function createSlidingRateLimiter(opts: { windowMs: number; maxRequests: number; message: string }) {
+  const buckets = new Map<string, number[]>();
+  const MAX_KEYS = 5000;
+
+  return (req: SessionRequest, res: express.Response, next: express.NextFunction): void => {
+    const key = `${req.sessionId || 'anon'}:${req.ip || 'unknown'}`;
+    const now = Date.now();
+    const cutoff = now - opts.windowMs;
+    const prev = buckets.get(key) || [];
+    const active = prev.filter((ts) => ts > cutoff);
+
+    if (active.length >= opts.maxRequests) {
+      const oldest = active[0] || now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + opts.windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        ok: false,
+        error: opts.message,
+        retryAfterSec,
+      });
+      return;
+    }
+
+    active.push(now);
+    buckets.set(key, active);
+
+    // Mantém o mapa limitado em memória
+    if (buckets.size > MAX_KEYS) {
+      for (const [k, list] of buckets.entries()) {
+        const fresh = list.filter((ts) => ts > cutoff);
+        if (fresh.length === 0) buckets.delete(k);
+        else buckets.set(k, fresh);
+      }
+      if (buckets.size > MAX_KEYS) {
+        const firstKey = buckets.keys().next().value;
+        if (firstKey) buckets.delete(firstKey);
+      }
+    }
+    next();
+  };
+}
+
+const globalApiLimiter = createSlidingRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 180,
+  message: 'Limite global de requisições atingido. Aguarde alguns segundos e tente novamente.',
+});
+
+const aiRouteLimiter = createSlidingRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 35,
+  message: 'Muitas chamadas aos modelos de IA em pouco tempo. Aguarde alguns segundos.',
+});
+
+const uploadRouteLimiter = createSlidingRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 25,
+  message: 'Muitos uploads em sequência. Aguarde alguns segundos antes de enviar outro arquivo.',
+});
+
 const api = express.Router();
 api.use(getOrCreateSession);
 api.use(requireCsrfCheck);
+api.use(globalApiLimiter);
 
 api.get('/health', (_req, res) => {
-  res.json({ ok: true, engine: 'python3-pandas', formats: ['csv', 'xlsx', 'xls'] });
+  res.json({
+    ok: true,
+    engine: 'python3-pandas',
+    formats: ['csv', 'xlsx', 'xls'],
+    uptimeSec: Math.floor((Date.now() - SERVER_BOOT_TS) / 1000),
+    rateLimitActive: true,
+    providers: {
+      gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+      deepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
+      openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    },
+  });
 });
 
 /* ---------- Camada Multi-IA (Strategy/Factory/Registry/Router/Fallback) ---------- */
-api.use('/ai', createAiRouter(getAIService()));
+api.use('/ai', aiRouteLimiter, createAiRouter(getAIService()));
+api.use('/datasets/upload', uploadRouteLimiter);
 
 /* Listar datasets da sessão */
 api.get('/datasets', (req: SessionRequest, res) => {

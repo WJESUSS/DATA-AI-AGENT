@@ -39,6 +39,9 @@ export const OverviewView: React.FC = () => {
     setActiveRoute,
     setNewAnalysisModalOpen,
     settings,
+    hasDemoData,
+    loadDemoData,
+    clearDemoData,
   } = usePlatform();
 
   const [chartRange, setChartRange] = useState<'6m' | '12m'>('12m');
@@ -176,6 +179,17 @@ export const OverviewView: React.FC = () => {
         }
       />
 
+      {hasDemoData && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs">
+          <p className="text-status-warning font-medium">
+            Modo de demonstração ativo: os exemplos carregados são fictícios e servem apenas para testar a interface.
+          </p>
+          <Button variant="secondary" size="sm" onClick={clearDemoData}>
+            Remover dados de exemplo
+          </Button>
+        </div>
+      )}
+
       {/* 4 KPIs principais conectados aos dados reais */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
@@ -261,12 +275,30 @@ export const OverviewView: React.FC = () => {
             </span>
           </div>
 
-          <AnalyticsAreaChart
-            data={revenueSeries}
-            primaryLabel="Métrica principal"
-            secondaryLabel="Volume"
-            height={256}
-          />
+          {revenueSeries.length > 0 ? (
+            <AnalyticsAreaChart
+              data={revenueSeries}
+              primaryLabel="Métrica principal"
+              secondaryLabel="Volume"
+              height={256}
+            />
+          ) : (
+            <div className="h-[256px] rounded-xl border border-dashed border-line bg-surface-inset flex flex-col items-center justify-center text-center px-6 gap-3">
+              <p className="text-sm font-medium text-ink">Nenhuma base carregada ainda</p>
+              <p className="text-xs text-ink-muted max-w-md">
+                Importe um arquivo CSV/Excel real para visualizar métricas e séries aqui ou carregue um conjunto de exemplo para explorar a plataforma.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                <Button size="sm" onClick={() => setActiveRoute('import')}>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Importar arquivo</span>
+                </Button>
+                <Button variant="secondary" size="sm" onClick={loadDemoData}>
+                  Carregar dados de exemplo
+                </Button>
+              </div>
+            </div>
+          )}
         </Panel>
 
         <Panel className="p-5 flex flex-col">
@@ -279,11 +311,17 @@ export const OverviewView: React.FC = () => {
             </p>
           </div>
           <div className="flex-1 min-h-[240px]">
-            <AnalyticsBarChart
-              data={datasetDistribution}
-              primaryLabel="Registros"
-              height={240}
-            />
+            {datasetDistribution.length > 0 ? (
+              <AnalyticsBarChart
+                data={datasetDistribution}
+                primaryLabel="Registros"
+                height={240}
+              />
+            ) : (
+              <div className="h-[240px] rounded-xl border border-dashed border-line bg-surface-inset flex items-center justify-center text-xs text-ink-subtle text-center px-4">
+                Aguardando importação de bases reais.
+              </div>
+            )}
           </div>
         </Panel>
       </div>
@@ -309,26 +347,32 @@ export const OverviewView: React.FC = () => {
           </div>
 
           <div className="divide-y divide-line">
-            {recentFeed.map((act) => (
-              <button
-                key={act.id}
-                type="button"
-                onClick={() => setActiveRoute(act.route)}
-                className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-brand-blue/[0.03] transition-colors cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-ink truncate">{act.title}</p>
-                  <p className="mt-0.5 text-xs text-ink-muted truncate">
-                    {ACTIVITY_LABELS[act.type] ?? act.type}
-                    <span className="mx-1.5 text-ink-subtle" aria-hidden="true">·</span>
-                    {act.description}
-                  </p>
-                </div>
-                <span className="text-xs text-ink-subtle tabular-nums whitespace-nowrap shrink-0">
-                  {formatRelativeTime(act.timestamp)}
-                </span>
-              </button>
-            ))}
+            {recentFeed.length > 0 ? (
+              recentFeed.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => setActiveRoute(act.route)}
+                  className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-brand-blue/[0.03] transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-ink truncate">{act.title}</p>
+                    <p className="mt-0.5 text-xs text-ink-muted truncate">
+                      {ACTIVITY_LABELS[act.type] ?? act.type}
+                      <span className="mx-1.5 text-ink-subtle" aria-hidden="true">·</span>
+                      {act.description}
+                    </p>
+                  </div>
+                  <span className="text-xs text-ink-subtle tabular-nums whitespace-nowrap shrink-0">
+                    {formatRelativeTime(act.timestamp)}
+                  </span>
+                </button>
+              ))
+            ) : (
+              <div className="px-5 py-10 text-center text-xs text-ink-subtle">
+                Nenhuma atividade registrada ainda nesta sessão.
+              </div>
+            )}
           </div>
         </Panel>
 
@@ -359,10 +403,10 @@ export const OverviewView: React.FC = () => {
                   route: 'sql' as const,
                 },
                 {
-                  label: 'Múltiplas IAs',
+                  label: 'Central de IA',
                   desc: 'Compare Gemini, Claude, DeepSeek e ChatGPT',
                   icon: Cpu,
-                  route: 'multi_ai' as const,
+                  route: 'ai_center' as const,
                 },
               ].map((item) => {
                 const Icon = item.icon;

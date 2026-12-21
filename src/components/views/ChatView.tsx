@@ -510,11 +510,11 @@ export const ChatView: React.FC = () => {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => setActiveRoute('multi_ai')}
+                onClick={() => setActiveRoute('ai_center')}
                 className="hidden sm:inline-flex"
               >
                 <Cpu className="w-3.5 h-3.5 text-brand-blue" />
-                <span>Comparar IAs</span>
+                <span>Central de IA</span>
               </Button>
             </div>
           </div>

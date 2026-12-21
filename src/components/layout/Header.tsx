@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Menu, Moon, Plus, Sun } from 'lucide-react';
+import { Camera, Cloud, Loader2, LogIn, Menu, Moon, Plus, Sun } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { usePlatform } from '../../context/PlatformContext';
+import { useAuth } from '../../context/AuthContext';
 import { PLATFORM_CONFIG } from '../../services/config';
 import { Button } from '../ui/Primitives';
 import { BrandLogo, NAV_ITEMS } from './Sidebar';
@@ -17,11 +18,13 @@ export const Header: React.FC = () => {
     theme,
     toggleTheme,
   } = usePlatform();
+  const { user, authLoading, cloudSyncing, signInWithGoogle } = useAuth();
   const [avatarError, setAvatarError] = useState(false);
 
   const avatarUrl =
     settings.userAvatarUrl ||
     settings.avatarUrl ||
+    user?.photoURL ||
     PLATFORM_CONFIG.defaultUser.avatarUrl;
 
   useEffect(() => {
@@ -133,6 +136,25 @@ export const Header: React.FC = () => {
           </span>
         </button>
 
+        {!user && (
+          <button
+            type="button"
+            onClick={() => void signInWithGoogle()}
+            disabled={authLoading}
+            title="Entrar com Google para sincronizar na nuvem"
+            className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl bg-card border border-line hover:border-brand-blue text-ink-muted hover:text-ink transition-all duration-200 cursor-pointer shrink-0 disabled:opacity-60"
+          >
+            {authLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-blue" />
+            ) : (
+              <LogIn className="w-3.5 h-3.5 text-brand-blue" />
+            )}
+            <span className="hidden md:inline text-xs font-medium whitespace-nowrap">
+              Entrar
+            </span>
+          </button>
+        )}
+
         <Button
           size="sm"
           onClick={() => setNewAnalysisModalOpen(true)}
@@ -145,7 +167,7 @@ export const Header: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveRoute('settings')}
-          title="Alterar foto e perfil"
+          title={user ? 'Perfil e sincronização na nuvem' : 'Alterar foto e perfil'}
           className="group hidden sm:flex items-center gap-2.5 pl-3 border-l border-line cursor-pointer text-left"
         >
           <div className="relative w-8 h-8 rounded-full shrink-0">
@@ -161,6 +183,18 @@ export const Header: React.FC = () => {
               <div className="w-8 h-8 rounded-full bg-surface-elevated border border-brand-blue/40 flex items-center justify-center text-xs font-semibold text-ink">
                 {initials}
               </div>
+            )}
+            {user && (
+              <span
+                title={cloudSyncing ? 'Sincronizando...' : 'Nuvem conectada'}
+                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-card border border-line flex items-center justify-center"
+              >
+                <Cloud
+                  className={`w-2.5 h-2.5 ${
+                    cloudSyncing ? 'text-brand-purple animate-pulse' : 'text-emerald-400'
+                  }`}
+                />
+              </span>
             )}
             <span className="opacity-0 group-hover:opacity-100 absolute inset-0 rounded-full bg-black/55 flex items-center justify-center transition-opacity">
               <Camera className="w-3.5 h-3.5 text-white" />

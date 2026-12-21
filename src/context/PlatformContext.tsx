@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActiveSqlSource,
   ActivityItem,
@@ -110,6 +110,41 @@ interface PlatformContextValue {
 
   systemStatus: 'online' | 'processing' | 'error';
   setSystemStatus: (s: 'online' | 'processing' | 'error') => void;
+
+  hasDemoData: boolean;
+  loadDemoData: () => void;
+  clearDemoData: () => void;
+
+  setCloudSyncHandler: (
+    handler:
+      | ((item: {
+          id: string;
+          kind: 'analysis' | 'sql' | 'report' | 'dashboard' | 'activity';
+          title: string;
+          summary: string;
+          route: string;
+        }) => void)
+      | null
+  ) => void;
+}
+
+const DEMO_FLAG_KEY = 'data_ai_agent_demo_mode';
+const DEMO_DATASET_IDS = new Set(SEED_DATASETS.map((d) => d.id));
+const DEMO_ANALYSIS_IDS = new Set(SEED_ANALYSES.map((d) => d.id));
+const DEMO_CHAT_IDS = new Set(SEED_CHAT_SESSIONS.map((d) => d.id));
+const DEMO_SQL_IDS = new Set(SEED_SQL_HISTORY.map((d) => d.id));
+const DEMO_PYTHON_IDS = new Set(SEED_PYTHON_CELLS.map((d) => d.id));
+const DEMO_DASHBOARD_IDS = new Set(SEED_DASHBOARDS.map((d) => d.id));
+const DEMO_REPORT_IDS = new Set(SEED_REPORTS.map((d) => d.id));
+const DEMO_ACTIVITY_IDS = new Set(SEED_ACTIVITIES.map((d) => d.id));
+const DEMO_CONNECTION_IDS = new Set(SEED_CONNECTIONS.map((d) => d.id));
+
+function readDemoFlag(): boolean {
+  try {
+    return window.localStorage.getItem(DEMO_FLAG_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 const THEME_STORAGE_KEY = 'data_ai_agent_theme';
@@ -142,40 +177,66 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [backendError, setBackendError] = useState<string | null>(null);
   const [activeExplorerDatasetId, setActiveExplorerDatasetId] = useState<string>('');
 
+  const [hasDemoData, setHasDemoData] = useState<boolean>(readDemoFlag);
+
   const [datasets, setDatasets] = useState<DatasetRecord[]>(() =>
-    loadFromStorage('datasets', SEED_DATASETS)
+    loadFromStorage<DatasetRecord[]>('datasets', []).filter(
+      (d) => readDemoFlag() || !DEMO_DATASET_IDS.has(d.id)
+    )
   );
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>(
-    () => loadFromStorage('datasets', SEED_DATASETS)[0]?.id ?? ''
+    () =>
+      loadFromStorage<DatasetRecord[]>('datasets', []).find(
+        (d) => readDemoFlag() || !DEMO_DATASET_IDS.has(d.id)
+      )?.id ?? ''
   );
   const [analyses, setAnalyses] = useState<AnalysisRun[]>(() =>
-    loadFromStorage('analyses', SEED_ANALYSES)
+    loadFromStorage<AnalysisRun[]>('analyses', []).filter(
+      (d) => readDemoFlag() || !DEMO_ANALYSIS_IDS.has(d.id)
+    )
   );
   const [chatSessions, setChatSessions] = useState<ChatSession[]>(() =>
-    loadFromStorage('chats', SEED_CHAT_SESSIONS)
+    loadFromStorage<ChatSession[]>('chats', []).filter(
+      (d) => readDemoFlag() || !DEMO_CHAT_IDS.has(d.id)
+    )
   );
   const [activeChatId, setActiveChatId] = useState<string>(
-    () => loadFromStorage('chats', SEED_CHAT_SESSIONS)[0]?.id ?? ''
+    () =>
+      loadFromStorage<ChatSession[]>('chats', []).find(
+        (d) => readDemoFlag() || !DEMO_CHAT_IDS.has(d.id)
+      )?.id ?? ''
   );
   const [activeTraceId, setActiveTraceId] = useState<string>('');
   const [activeSqlSource, setActiveSqlSource] = useState<ActiveSqlSource | null>(null);
   const [sqlHistory, setSqlHistory] = useState<SqlExecutionRecord[]>(() =>
-    loadFromStorage('sql_history', SEED_SQL_HISTORY)
+    loadFromStorage<SqlExecutionRecord[]>('sql_history', []).filter(
+      (d) => readDemoFlag() || !DEMO_SQL_IDS.has(d.id)
+    )
   );
   const [pythonCells, setPythonCells] = useState<PythonCell[]>(() =>
-    loadFromStorage('python_cells', SEED_PYTHON_CELLS)
+    loadFromStorage<PythonCell[]>('python_cells', []).filter(
+      (d) => readDemoFlag() || !DEMO_PYTHON_IDS.has(d.id)
+    )
   );
   const [dashboards, setDashboards] = useState<DashboardItem[]>(() =>
-    loadFromStorage('dashboards', SEED_DASHBOARDS)
+    loadFromStorage<DashboardItem[]>('dashboards', []).filter(
+      (d) => readDemoFlag() || !DEMO_DASHBOARD_IDS.has(d.id)
+    )
   );
   const [reports, setReports] = useState<ReportItem[]>(() =>
-    loadFromStorage('reports', SEED_REPORTS)
+    loadFromStorage<ReportItem[]>('reports', []).filter(
+      (d) => readDemoFlag() || !DEMO_REPORT_IDS.has(d.id)
+    )
   );
   const [activities, setActivities] = useState<ActivityItem[]>(() =>
-    loadFromStorage('activities', SEED_ACTIVITIES)
+    loadFromStorage<ActivityItem[]>('activities', []).filter(
+      (d) => readDemoFlag() || !DEMO_ACTIVITY_IDS.has(d.id)
+    )
   );
   const [connections, setConnections] = useState<DatabaseConnection[]>(() =>
-    loadFromStorage('connections', SEED_CONNECTIONS)
+    loadFromStorage<DatabaseConnection[]>('connections', []).filter(
+      (d) => readDemoFlag() || !DEMO_CONNECTION_IDS.has(d.id)
+    )
   );
   const [settings, setSettings] = useState<WorkspaceSettings>(() => {
     const loaded = { ...DEFAULT_SETTINGS, ...loadFromStorage('settings', DEFAULT_SETTINGS) };
@@ -186,6 +247,33 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
   const [theme, setThemeState] = useState<ThemeMode>(readInitialTheme);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const cloudSyncHandlerRef = useRef<
+    | ((item: {
+        id: string;
+        kind: 'analysis' | 'sql' | 'report' | 'dashboard' | 'activity';
+        title: string;
+        summary: string;
+        route: string;
+      }) => void)
+    | null
+  >(null);
+
+  const setCloudSyncHandler = useCallback(
+    (
+      handler:
+        | ((item: {
+            id: string;
+            kind: 'analysis' | 'sql' | 'report' | 'dashboard' | 'activity';
+            title: string;
+            summary: string;
+            route: string;
+          }) => void)
+        | null
+    ) => {
+      cloudSyncHandlerRef.current = handler;
+    },
+    []
+  );
 
   const syncBackendIntoCatalog = useCallback((records: BackendDatasetRecord[]) => {
     const mapped = records.map(backendToPlatformDataset);
@@ -291,6 +379,73 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setTheme(theme === 'dark' ? 'light' : 'dark');
   }, [setTheme, theme]);
 
+  const loadDemoData = useCallback(() => {
+    try {
+      window.localStorage.setItem(DEMO_FLAG_KEY, 'true');
+    } catch {
+      // ignore
+    }
+    setHasDemoData(true);
+    setDatasets((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_DATASETS.filter((d) => !ids.has(d.id))];
+    });
+    setAnalyses((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_ANALYSES.filter((d) => !ids.has(d.id))];
+    });
+    setChatSessions((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_CHAT_SESSIONS.filter((d) => !ids.has(d.id))];
+    });
+    setSqlHistory((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_SQL_HISTORY.filter((d) => !ids.has(d.id))];
+    });
+    setPythonCells((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_PYTHON_CELLS.filter((d) => !ids.has(d.id))];
+    });
+    setDashboards((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_DASHBOARDS.filter((d) => !ids.has(d.id))];
+    });
+    setReports((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_REPORTS.filter((d) => !ids.has(d.id))];
+    });
+    setActivities((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_ACTIVITIES.filter((d) => !ids.has(d.id))];
+    });
+    setConnections((prev) => {
+      const ids = new Set(prev.map((d) => d.id));
+      return [...prev, ...SEED_CONNECTIONS.filter((d) => !ids.has(d.id))];
+    });
+    setSelectedDatasetId((prev) => prev || SEED_DATASETS[0]?.id || '');
+    setActiveChatId((prev) => prev || SEED_CHAT_SESSIONS[0]?.id || '');
+  }, []);
+
+  const clearDemoData = useCallback(() => {
+    try {
+      window.localStorage.removeItem(DEMO_FLAG_KEY);
+    } catch {
+      // ignore
+    }
+    setHasDemoData(false);
+    setDatasets((prev) => prev.filter((d) => !DEMO_DATASET_IDS.has(d.id)));
+    setAnalyses((prev) => prev.filter((d) => !DEMO_ANALYSIS_IDS.has(d.id)));
+    setChatSessions((prev) => prev.filter((d) => !DEMO_CHAT_IDS.has(d.id)));
+    setSqlHistory((prev) => prev.filter((d) => !DEMO_SQL_IDS.has(d.id)));
+    setPythonCells((prev) => prev.filter((d) => !DEMO_PYTHON_IDS.has(d.id)));
+    setDashboards((prev) => prev.filter((d) => !DEMO_DASHBOARD_IDS.has(d.id)));
+    setReports((prev) => prev.filter((d) => !DEMO_REPORT_IDS.has(d.id)));
+    setActivities((prev) => prev.filter((d) => !DEMO_ACTIVITY_IDS.has(d.id)));
+    setConnections((prev) => prev.filter((d) => !DEMO_CONNECTION_IDS.has(d.id)));
+    setSelectedDatasetId((prev) => (DEMO_DATASET_IDS.has(prev) ? '' : prev));
+    setActiveChatId((prev) => (DEMO_CHAT_IDS.has(prev) ? '' : prev));
+  }, []);
+
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
@@ -304,14 +459,32 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const logActivity = useCallback((item: Omit<ActivityItem, 'id' | 'timestamp'>) => {
+    const id = uid('act');
     setActivities((prev) => [
       {
         ...item,
-        id: uid('act'),
+        id,
         timestamp: new Date().toISOString(),
       },
       ...prev.slice(0, 29),
     ]);
+    const kind: 'analysis' | 'sql' | 'report' | 'dashboard' | 'activity' =
+      item.type === 'analysis'
+        ? item.route === 'dashboards'
+          ? 'dashboard'
+          : 'analysis'
+        : item.type === 'sql'
+        ? 'sql'
+        : item.type === 'report'
+        ? 'report'
+        : 'activity';
+    cloudSyncHandlerRef.current?.({
+      id,
+      kind,
+      title: item.title,
+      summary: item.description,
+      route: item.route,
+    });
   }, []);
 
   const upsertBackendDataset = useCallback(
@@ -531,6 +704,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         dismissToast,
         systemStatus,
         setSystemStatus,
+        hasDemoData,
+        loadDemoData,
+        clearDemoData,
+        setCloudSyncHandler,
       }}
     >
       {children}

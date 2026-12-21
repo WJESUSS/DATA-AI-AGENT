@@ -1,28 +1,77 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
+import { AuthProvider } from './context/AuthContext';
 import { AmbientBackdrop } from './components/layout/AmbientBackdrop';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { NewAnalysisModal } from './components/modals/NewAnalysisModal';
-import { ToastContainer } from './components/ui/Primitives';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { Panel, SkeletonLine, ToastContainer } from './components/ui/Primitives';
 
-import { OverviewView } from './components/views/OverviewView';
-import { AnalysisWorkspaceView } from './components/views/AnalysisWorkspaceView';
-import { ImportDataView } from './components/views/ImportDataView';
-import { DataExplorerView } from './components/views/DataExplorerView';
-import { DatabaseView } from './components/views/DatabaseView';
-import { ChatView } from './components/views/ChatView';
-import { AnalysisProcessView } from './components/views/AnalysisProcessView';
-import { SqlView } from './components/views/SqlView';
-import { PythonView } from './components/views/PythonView';
-import { DashboardsView } from './components/views/DashboardsView';
-import { ReportsView } from './components/views/ReportsView';
-import { MultiAiView } from './components/views/MultiAiView';
-import { HistoryView } from './components/views/HistoryView';
-import { SettingsView } from './components/views/SettingsView';
-import { AICenterView } from './components/views/AICenterView';
-import { AIConfigView } from './components/views/AIConfigView';
+const OverviewView = lazy(() =>
+  import('./components/views/OverviewView').then((m) => ({ default: m.OverviewView }))
+);
+const AnalysisWorkspaceView = lazy(() =>
+  import('./components/views/AnalysisWorkspaceView').then((m) => ({ default: m.AnalysisWorkspaceView }))
+);
+const ImportDataView = lazy(() =>
+  import('./components/views/ImportDataView').then((m) => ({ default: m.ImportDataView }))
+);
+const DataExplorerView = lazy(() =>
+  import('./components/views/DataExplorerView').then((m) => ({ default: m.DataExplorerView }))
+);
+const DatabaseView = lazy(() =>
+  import('./components/views/DatabaseView').then((m) => ({ default: m.DatabaseView }))
+);
+const ChatView = lazy(() =>
+  import('./components/views/ChatView').then((m) => ({ default: m.ChatView }))
+);
+const AnalysisProcessView = lazy(() =>
+  import('./components/views/AnalysisProcessView').then((m) => ({ default: m.AnalysisProcessView }))
+);
+const SqlView = lazy(() =>
+  import('./components/views/SqlView').then((m) => ({ default: m.SqlView }))
+);
+const PythonView = lazy(() =>
+  import('./components/views/PythonView').then((m) => ({ default: m.PythonView }))
+);
+const DashboardsView = lazy(() =>
+  import('./components/views/DashboardsView').then((m) => ({ default: m.DashboardsView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/views/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const HistoryView = lazy(() =>
+  import('./components/views/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const AICenterView = lazy(() =>
+  import('./components/views/AICenterView').then((m) => ({ default: m.AICenterView }))
+);
+const AIConfigView = lazy(() =>
+  import('./components/views/AIConfigView').then((m) => ({ default: m.AIConfigView }))
+);
+
+const ViewFallback: React.FC = () => (
+  <div className="space-y-4">
+    <div className="space-y-2 pb-4 border-b border-line">
+      <SkeletonLine className="h-7 w-56" />
+      <SkeletonLine className="h-4 w-96 max-w-full" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {[0, 1, 2, 3].map((i) => (
+        <Panel key={i} className="p-5 space-y-3">
+          <SkeletonLine className="h-4 w-28" />
+          <SkeletonLine className="h-8 w-20" />
+          <SkeletonLine className="h-3 w-36" />
+        </Panel>
+      ))}
+    </div>
+  </div>
+);
 
 const WorkspaceContent: React.FC = () => {
   const { activeRoute, toasts, dismissToast } = usePlatform();
@@ -51,10 +100,9 @@ const WorkspaceContent: React.FC = () => {
         return <DashboardsView />;
       case 'reports':
         return <ReportsView />;
-      case 'multi_ai':
-        return <MultiAiView />;
       case 'history':
         return <HistoryView />;
+      case 'multi_ai':
       case 'ai_center':
         return <AICenterView />;
       case 'ai_config':
@@ -75,13 +123,13 @@ const WorkspaceContent: React.FC = () => {
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
           <AnimatePresence mode="wait">
             <motion.div
-              key={activeRoute}
+              key={activeRoute === 'multi_ai' ? 'ai_center' : activeRoute}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             >
-              {renderView()}
+              <Suspense fallback={<ViewFallback />}>{renderView()}</Suspense>
             </motion.div>
           </AnimatePresence>
         </main>
@@ -95,10 +143,14 @@ const WorkspaceContent: React.FC = () => {
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <PlatformProvider>
-        <WorkspaceContent />
-      </PlatformProvider>
-    </MotionConfig>
+    <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <PlatformProvider>
+          <AuthProvider>
+            <WorkspaceContent />
+          </AuthProvider>
+        </PlatformProvider>
+      </MotionConfig>
+    </ErrorBoundary>
   );
 }
