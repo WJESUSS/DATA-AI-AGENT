@@ -205,6 +205,15 @@ result_table(resumo, "Resumo")
             violations = sandbox_guard.audit_code_ast(snippet)
             self.assertTrue(len(violations) > 0, f"deveria bloquear: {snippet}")
 
+    def test_allows_version_metadata_but_keeps_other_dunders_blocked(self):
+        allowed = sandbox_guard.audit_code_ast(
+            "import pandas as pd\nresult_metric('pandas', pd.__version__)"
+        )
+        self.assertEqual(allowed, [])
+        for snippet in ("x = ().__class__.__bases__", "x.__globals__", "x._private"):
+            violations = sandbox_guard.audit_code_ast(snippet)
+            self.assertTrue(len(violations) > 0, f"deveria bloquear: {snippet}")
+
     def test_is_module_allowed(self):
         self.assertTrue(sandbox_guard.is_module_allowed("pandas"))
         self.assertTrue(sandbox_guard.is_module_allowed("scipy.stats"))

@@ -124,6 +124,12 @@ FORBIDDEN_ATTR_NAMES: Set[str] = {
 }
 
 
+# Dunders inofensivos expostos como metadados por bibliotecas (ex.: pd.__version__).
+# Não abrem caminho para escapes: são apenas valores informativos, diferente de
+# __class__, __globals__, __subclasses__, etc.
+ALLOWED_DUNDER_ATTRS = {"__version__"}
+
+
 def is_module_allowed(full_name: str, level: int = 0) -> bool:
     if level != 0 or not full_name:
         return False
@@ -169,7 +175,7 @@ def audit_code_ast(code: str) -> List[str]:
                 ):
                     errors.append(f"Importação de submódulo/símbolo bloqueada: '{target}'.")
         elif isinstance(node, ast.Attribute):
-            if node.attr.startswith("__") or node.attr.startswith("_"):
+            if node.attr.startswith("_") and node.attr not in ALLOWED_DUNDER_ATTRS:
                 errors.append(f"Acesso ao atributo interno '{node.attr}' bloqueado no sandbox.")
             elif node.attr in FORBIDDEN_ATTR_NAMES:
                 errors.append(
