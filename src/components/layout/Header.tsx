@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Menu, Plus } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 import { PLATFORM_CONFIG } from '../../services/config';
@@ -14,6 +14,11 @@ export const Header: React.FC = () => {
     systemStatus,
   } = usePlatform();
   const [avatarError, setAvatarError] = useState(false);
+  const avatarUrl = settings.avatarUrl || PLATFORM_CONFIG.defaultUser.avatarUrl;
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [avatarUrl]);
 
   const currentNav = NAV_ITEMS.find((i) => i.id === activeRoute);
 
@@ -91,7 +96,7 @@ export const Header: React.FC = () => {
         <div className="hidden sm:flex items-center gap-2.5 pl-3 border-l border-white/[0.08]">
           {!avatarError ? (
             <img
-              src={PLATFORM_CONFIG.defaultUser.avatarUrl}
+              src={avatarUrl}
               alt={settings.userName}
               referrerPolicy="no-referrer"
               onError={() => setAvatarError(true)}

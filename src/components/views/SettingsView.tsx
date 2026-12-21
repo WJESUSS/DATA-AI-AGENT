@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save } from 'lucide-react';
+import { Save, Trash2, Upload } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 import { PLATFORM_CONFIG } from '../../services/config';
 import { Button, Panel, SectionHeader } from '../ui/Primitives';
@@ -8,6 +8,69 @@ export const SettingsView: React.FC = () => {
   const { settings, updateSettings, pushToast } = usePlatform();
 
   const [form, setForm] = useState(settings);
+
+  const initials = form.userName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('');
+
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      pushToast({
+        type: 'error',
+        title: 'Arquivo inválido',
+        message: 'Selecione uma imagem (PNG, JPG, WEBP...).',
+      });
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      pushToast({
+        type: 'error',
+        title: 'Imagem muito grande',
+        message: 'Use uma imagem de até 4 MB.',
+      });
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 256;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const min = Math.min(img.width, img.height);
+        const sx = (img.width - min) / 2;
+        const sy = (img.height - min) / 2;
+        ctx.drawImage(img, sx, sy, min, min, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        setForm((prev) => ({ ...prev, avatarUrl: dataUrl }));
+      };
+      img.onerror = () =>
+        pushToast({
+          type: 'error',
+          title: 'Não foi possível ler a imagem',
+          message: 'Tente outro arquivo.',
+        });
+      img.src = reader.result as string;
+    };
+    reader.onerror = () =>
+      pushToast({
+        type: 'error',
+        title: 'Falha ao carregar o arquivo',
+        message: 'Tente novamente.',
+      });
+    reader.readAsDataURL(file);
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -39,6 +102,51 @@ export const SettingsView: React.FC = () => {
             <p className="text-xs text-[#A0A5B0] mt-0.5">
               Identificação exibida no cabeçalho e nos relatórios exportados.
             </p>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-full overflow-hidden border border-white/[0.12] bg-[#161925] shrink-0 flex items-center justify-center">
+              {form.avatarUrl ? (
+                <img
+                  src={form.avatarUrl}
+                  alt="Foto do usuário"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-lg font-semibold text-white">{initials}</span>
+              )}
+            </div>
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="avatar-upload"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#161925] border border-white/[0.1] text-xs font-medium text-white hover:border-[#00E5FF] transition-colors cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {form.avatarUrl ? 'Alterar foto' : 'Adicionar foto'}
+                </label>
+                <input
+                  id="avatar-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarChange}
+                  className="hidden"
+                />
+                {form.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, avatarUrl: undefined })}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-white/[0.1] text-xs font-medium text-[#A0A5B0] hover:text-rose-400 hover:border-rose-400/40 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remover
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[#6E7484]">
+                PNG ou JPG até 4 MB. A imagem é otimizada e salva neste navegador.
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

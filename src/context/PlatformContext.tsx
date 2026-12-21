@@ -157,7 +157,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     loadFromStorage('connections', SEED_CONNECTIONS)
   );
   const [settings, setSettings] = useState<WorkspaceSettings>(() => {
-    const loaded = loadFromStorage('settings', DEFAULT_SETTINGS);
+    const loaded = { ...DEFAULT_SETTINGS, ...loadFromStorage('settings', DEFAULT_SETTINGS) };
     if (loaded.userRole?.trim().toLowerCase() === 'engenheiro de dados') {
       return { ...loaded, userRole: DEFAULT_SETTINGS.userRole };
     }

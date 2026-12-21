@@ -365,6 +365,7 @@ export interface WorkspaceSettings {
   userEmail: string;
   userRole: string;
   organization: string;
+  avatarUrl?: string;
   locale: 'pt-BR' | 'en-US';
   autoSaveHistory: boolean;
   defaultChartType: 'area' | 'bar';

@@ -635,6 +635,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   userEmail: PLATFORM_CONFIG.defaultUser.email,
   userRole: PLATFORM_CONFIG.defaultUser.role,
   organization: PLATFORM_CONFIG.defaultUser.organization,
+  avatarUrl: PLATFORM_CONFIG.defaultUser.avatarUrl,
   locale: 'pt-BR',
   autoSaveHistory: true,
   defaultChartType: 'area',
