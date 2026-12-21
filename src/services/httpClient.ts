@@ -32,8 +32,39 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return method.toUpperCase();
 }
 
+const nativeFetch = globalThis.fetch.bind(globalThis);
+
 let installed = false;
 let sessionBootstrap: Promise<void> | null = null;
+
+function ensureSession(force = false): Promise<void> {
+  if (!force && currentToken()) return Promise.resolve();
+  if (!sessionBootstrap) {
+    sessionBootstrap = nativeFetch('/api/session', {
+      credentials: 'include',
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as { csrfToken?: string } | null;
+        if (data && typeof data.csrfToken === 'string') memoryToken = data.csrfToken;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        sessionBootstrap = null;
+      });
+  }
+  return sessionBootstrap;
+}
+
+/**
+ * Garante que existe um token CSRF válido para a sessão atual.
+ * Use em fluxos que não passam pelo fetch interceptado (ex.: XMLHttpRequest).
+ */
+export async function ensureCsrfToken(force = false): Promise<string | null> {
+  await ensureSession(force);
+  return currentToken();
+}
 
 /**
  * Injeta o token CSRF em todas as requisições /api.
@@ -44,26 +75,6 @@ export function installCsrfFetchInterceptor(): void {
   if (installed) return;
   installed = true;
   const originalFetch = globalThis.fetch.bind(globalThis);
-
-  const ensureSession = (force = false): Promise<void> => {
-    if (!force && currentToken()) return Promise.resolve();
-    if (!sessionBootstrap) {
-      sessionBootstrap = originalFetch('/api/session', {
-        credentials: 'include',
-        cache: 'no-store',
-      })
-        .then(async (res) => {
-          if (!res.ok) return;
-          const data = (await res.json().catch(() => null)) as { csrfToken?: string } | null;
-          if (data && typeof data.csrfToken === 'string') memoryToken = data.csrfToken;
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          sessionBootstrap = null;
-        });
-    }
-    return sessionBootstrap;
-  };
 
   const withCsrfHeader = (input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined => {
     const token = currentToken();

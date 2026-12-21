@@ -6,6 +6,7 @@ import {
   GeminiDatasetContext,
   TransformPreviewResult,
 } from '../types/platform';
+import { ensureCsrfToken } from './httpClient';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -129,7 +130,10 @@ export function uploadDatasetWithProgress(
       reject(new Error('Erro de rede ao enviar o arquivo para o servidor.'));
     };
 
-    xhr.send(formData);
+    void ensureCsrfToken(true).then((csrfToken) => {
+      if (csrfToken) xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+      xhr.send(formData);
+    });
   });
 }
 
