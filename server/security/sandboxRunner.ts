@@ -17,8 +17,8 @@ export interface SandboxMountConfig {
 
 const BASE_RO_PATHS = ['/usr', '/usr/local', '/lib', '/lib64', '/bin', '/sbin'];
 
-export const SANDBOX_SCRIPT_DEST = '/sandbox/sandbox.py';
-export const SANDBOX_CSV_DEST = '/sandbox/current.csv';
+export const SANDBOX_SCRIPT_DEST = '/sandbox/python_sandbox.py';
+export const SANDBOX_CSV_DEST = '/data/current.csv';
 
 /**
  * Executa uma sonda real: criar namespaces pode estar bloqueado mesmo com o
@@ -93,9 +93,11 @@ export function buildSandboxCommand(config: SandboxMountConfig): SandboxCommand 
 
   // Script e CSV vão para destinos fixos fora de /tmp, evitando serem
   // encobertos pelo tmpfs. O payload é reescrito pelo servidor para o destino.
-  args.push('--dir', '/sandbox');
-  if (fs.existsSync(config.scriptPath)) {
-    args.push('--ro-bind', config.scriptPath, SANDBOX_SCRIPT_DEST);
+  // O diretório python/ é montado inteiro porque o sandbox importa módulos
+  // auxiliares (sandbox_guard.py) que ficam ao lado do script.
+  args.push('--dir', '/sandbox', '--dir', '/data');
+  if (fs.existsSync(path.dirname(config.scriptPath))) {
+    args.push('--ro-bind', path.dirname(config.scriptPath), '/sandbox');
   }
   if (config.csvPath && fs.existsSync(config.csvPath)) {
     args.push('--ro-bind', config.csvPath, SANDBOX_CSV_DEST);
