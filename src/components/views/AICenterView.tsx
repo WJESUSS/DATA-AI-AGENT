@@ -30,33 +30,33 @@ const STATUS_META: Record<
 > = {
   connected: {
     label: 'Conectado',
-    chip: 'text-[#00E5FF] bg-[#00E5FF]/10 border-[#00E5FF]/30',
-    dot: 'bg-[#00E5FF]',
+    chip: 'text-brand-blue bg-brand-blue/10 border-brand-blue/30',
+    dot: 'bg-brand-blue',
   },
   not_configured: {
     label: 'Não configurado',
-    chip: 'text-[#A0A5B0] bg-white/[0.04] border-white/[0.1]',
-    dot: 'bg-[#6E7484]',
+    chip: 'text-ink-muted bg-fill-subtle border-line',
+    dot: 'bg-ink-subtle',
   },
   unavailable: {
     label: 'Indisponível',
-    chip: 'text-rose-300 bg-rose-500/10 border-rose-500/25',
+    chip: 'text-status-danger bg-rose-500/10 border-rose-500/25',
     dot: 'bg-rose-400',
   },
   limit_reached: {
     label: 'Limite atingido',
-    chip: 'text-amber-300 bg-amber-500/10 border-amber-500/25',
+    chip: 'text-status-warning bg-amber-500/10 border-amber-500/25',
     dot: 'bg-amber-400',
   },
   auth_error: {
     label: 'Erro de autenticação',
-    chip: 'text-rose-300 bg-rose-500/10 border-rose-500/25',
+    chip: 'text-status-danger bg-rose-500/10 border-rose-500/25',
     dot: 'bg-rose-400',
   },
   unknown: {
     label: 'Não verificado',
-    chip: 'text-[#A0A5B0] bg-white/[0.04] border-white/[0.1]',
-    dot: 'bg-[#6E7484]',
+    chip: 'text-ink-muted bg-fill-subtle border-line',
+    dot: 'bg-ink-subtle',
   },
 };
 
@@ -66,13 +66,13 @@ function formatCost(value: number | null): string {
 }
 
 const RESPONSE_STATUS_META: Record<AIResponseStatus, { label: string; className: string }> = {
-  success: { label: 'Sucesso', className: 'text-[#00E5FF] bg-[#00E5FF]/10 border-[#00E5FF]/30' },
-  error: { label: 'Erro', className: 'text-rose-300 bg-rose-500/10 border-rose-500/25' },
-  timeout: { label: 'Timeout', className: 'text-amber-300 bg-amber-500/10 border-amber-500/25' },
-  auth_error: { label: 'Erro de autenticação', className: 'text-rose-300 bg-rose-500/10 border-rose-500/25' },
-  rate_limited: { label: 'Limite atingido', className: 'text-amber-300 bg-amber-500/10 border-amber-500/25' },
-  unavailable: { label: 'Indisponível', className: 'text-rose-300 bg-rose-500/10 border-rose-500/25' },
-  blocked: { label: 'Bloqueado', className: 'text-[#A0A5B0] bg-white/[0.04] border-white/[0.1]' },
+  success: { label: 'Sucesso', className: 'text-brand-blue bg-brand-blue/10 border-brand-blue/30' },
+  error: { label: 'Erro', className: 'text-status-danger bg-rose-500/10 border-rose-500/25' },
+  timeout: { label: 'Timeout', className: 'text-status-warning bg-amber-500/10 border-amber-500/25' },
+  auth_error: { label: 'Erro de autenticação', className: 'text-status-danger bg-rose-500/10 border-rose-500/25' },
+  rate_limited: { label: 'Limite atingido', className: 'text-status-warning bg-amber-500/10 border-amber-500/25' },
+  unavailable: { label: 'Indisponível', className: 'text-status-danger bg-rose-500/10 border-rose-500/25' },
+  blocked: { label: 'Bloqueado', className: 'text-ink-muted bg-fill-subtle border-line' },
 };
 
 export const AICenterView: React.FC = () => {
@@ -240,10 +240,10 @@ export const AICenterView: React.FC = () => {
                 <Panel key={provider.id} className="p-5 flex flex-col gap-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white truncate">
+                      <p className="text-sm font-semibold text-ink truncate">
                         {provider.label}
                       </p>
-                      <p className="text-[11px] font-mono text-[#6E7484] truncate">
+                      <p className="text-[11px] font-mono text-ink-subtle truncate">
                         {provider.model}
                       </p>
                     </div>
@@ -257,30 +257,30 @@ export const AICenterView: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <div>
-                      <p className="text-[#6E7484]">Latência</p>
-                      <p className="text-white tabular-nums">
+                      <p className="text-ink-subtle">Latência</p>
+                      <p className="text-ink tabular-nums">
                         {provider.connection.latencyMs ?? provider.usage.lastLatencyMs ?? '—'}
                         {provider.connection.latencyMs || provider.usage.lastLatencyMs ? ' ms' : ''}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[#6E7484]">Chamadas</p>
-                      <p className="text-white tabular-nums">{provider.usage.calls}</p>
+                      <p className="text-ink-subtle">Chamadas</p>
+                      <p className="text-ink tabular-nums">{provider.usage.calls}</p>
                     </div>
                     <div>
-                      <p className="text-[#6E7484]">Tokens</p>
-                      <p className="text-white tabular-nums">{tokens.toLocaleString('pt-BR')}</p>
+                      <p className="text-ink-subtle">Tokens</p>
+                      <p className="text-ink tabular-nums">{tokens.toLocaleString('pt-BR')}</p>
                     </div>
                     <div>
-                      <p className="text-[#6E7484]">Custo estimado</p>
-                      <p className="text-white tabular-nums">
+                      <p className="text-ink-subtle">Custo estimado</p>
+                      <p className="text-ink tabular-nums">
                         {formatCost(provider.usage.estimatedCostUsd)}
                       </p>
                     </div>
                   </div>
 
                   {provider.connection.message && (
-                    <p className="text-[11px] text-[#6E7484] leading-relaxed line-clamp-2">
+                    <p className="text-[11px] text-ink-subtle leading-relaxed line-clamp-2">
                       {provider.connection.message}
                     </p>
                   )}
@@ -313,11 +313,11 @@ export const AICenterView: React.FC = () => {
 
       <Panel className="p-5 space-y-4">
         <div>
-          <h2 className="text-base font-semibold text-white flex items-center gap-2">
-            <Play className="w-4 h-4 text-[#7C5CFF]" />
+          <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+            <Play className="w-4 h-4 text-brand-purple" />
             Executar com provedor escolhido
           </h2>
-          <p className="text-xs text-[#A0A5B0] mt-0.5">
+          <p className="text-xs text-ink-muted mt-0.5">
             Escolha um provedor específico ou deixe o roteador inteligente decidir com base em
             capacidades, custo, latência e disponibilidade.
           </p>
@@ -325,11 +325,11 @@ export const AICenterView: React.FC = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-3">
           <div>
-            <label className="block text-[11px] text-[#A0A5B0] mb-1">Provedor</label>
+            <label className="block text-[11px] text-ink-muted mb-1">Provedor</label>
             <select
               value={runProvider}
               onChange={(e) => setRunProvider(e.target.value as 'auto' | AIProviderId)}
-              className="w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]"
+              className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
             >
               <option value="auto">Automático (roteador)</option>
               {providers.map((provider) => (
@@ -341,24 +341,24 @@ export const AICenterView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-[#A0A5B0] mb-1">Pergunta</label>
+            <label className="block text-[11px] text-ink-muted mb-1">Pergunta</label>
             <textarea
               value={runPrompt}
               onChange={(e) => setRunPrompt(e.target.value)}
               rows={2}
               placeholder="Ex.: Explique a diferença entre média e mediana em um conjunto de vendas."
-              className="w-full px-3 py-2 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white placeholder:text-[#5A6072] focus:outline-none focus:border-[#00E5FF] resize-y"
+              className="w-full px-3 py-2 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-y"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-[11px] text-[#A0A5B0] cursor-pointer">
+          <label className="flex items-center gap-2 text-[11px] text-ink-muted cursor-pointer">
             <input
               type="checkbox"
               checked={sharingConsent}
               onChange={(e) => setSharingConsent(e.target.checked)}
-              className="w-3.5 h-3.5 accent-[#00E5FF] cursor-pointer"
+              className="w-3.5 h-3.5 accent-[#4169FF] cursor-pointer"
             />
             Autorizo enviar esta pergunta ao provedor externo
           </label>
@@ -371,11 +371,11 @@ export const AICenterView: React.FC = () => {
         {runError && <ErrorBanner message={runError} />}
 
         {runResult && (
-          <div className="space-y-3 pt-2 border-t border-white/[0.06]">
+          <div className="space-y-3 pt-2 border-t border-line">
             {runResult.routing && (
-              <p className="text-[11px] text-[#A0A5B0] leading-relaxed">
+              <p className="text-[11px] text-ink-muted leading-relaxed">
                 Roteador escolheu{' '}
-                <span className="text-white font-medium">
+                <span className="text-ink font-medium">
                   {AI_PROVIDER_LABELS[runResult.routing.provider]}
                 </span>{' '}
                 (score {runResult.routing.score}).{' '}
@@ -387,12 +387,12 @@ export const AICenterView: React.FC = () => {
               return (
                 <div
                   key={`${response.provider}-${index}`}
-                  className="rounded-lg border border-white/[0.08] bg-[#0A0B10] p-3.5 space-y-2"
+                  className="rounded-lg border border-line bg-surface-inset p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">
+                    <span className="text-xs font-semibold text-ink">
                       {AI_PROVIDER_LABELS[response.provider]}
-                      <span className="ml-2 font-mono text-[10px] text-[#6E7484]">
+                      <span className="ml-2 font-mono text-[10px] text-ink-subtle">
                         {response.model}
                       </span>
                     </span>
@@ -402,7 +402,7 @@ export const AICenterView: React.FC = () => {
                       {meta.label}
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#A0A5B0] tabular-nums">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-muted tabular-nums">
                     <span>{response.execution_time} ms</span>
                     <span>
                       {response.token_usage
@@ -411,13 +411,13 @@ export const AICenterView: React.FC = () => {
                     </span>
                     <span>{formatCost(response.estimated_cost)}</span>
                     {response.fallback_from && (
-                      <span className="text-amber-300">
+                      <span className="text-status-warning">
                         fallback de {AI_PROVIDER_LABELS[response.fallback_from]}
                       </span>
                     )}
                   </div>
                   {response.attempts && response.attempts.length > 1 && (
-                    <p className="text-[10px] text-[#6E7484]">
+                    <p className="text-[10px] text-ink-subtle">
                       Tentativas:{' '}
                       {response.attempts
                         .map((attempt) => `${attempt.provider} (${attempt.status})`)
@@ -425,11 +425,11 @@ export const AICenterView: React.FC = () => {
                     </p>
                   )}
                   {response.status === 'success' ? (
-                    <div className="text-xs text-[#D6D9E0] whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto">
+                    <div className="text-xs text-ink whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto">
                       {response.response_text}
                     </div>
                   ) : (
-                    <p className="text-xs text-rose-300 flex items-start gap-1.5">
+                    <p className="text-xs text-status-danger flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       {response.error_message || response.status}
                     </p>
@@ -444,16 +444,16 @@ export const AICenterView: React.FC = () => {
       <Panel className="p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Scale className="w-4 h-4 text-[#00E5FF]" />
+            <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+              <Scale className="w-4 h-4 text-brand-blue" />
               Comparador de IA
             </h2>
-            <p className="text-xs text-[#A0A5B0] mt-0.5">
+            <p className="text-xs text-ink-muted mt-0.5">
               Envie a mesma pergunta para dois ou mais provedores e compare respostas,
               números e custos. Nenhuma resposta é tratada como correta por padrão.
             </p>
           </div>
-          <span className="text-[11px] text-[#6E7484] whitespace-nowrap">
+          <span className="text-[11px] text-ink-subtle whitespace-nowrap">
             {configuredCount} provedor(es) configurado(s)
           </span>
         </div>
@@ -470,12 +470,12 @@ export const AICenterView: React.FC = () => {
                 title={!provider.configured ? `${provider.apiKeyEnv} não configurada` : undefined}
                 className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   active
-                    ? 'bg-[#00E5FF]/10 text-white border-[#00E5FF]/40'
-                    : 'bg-[#161925] text-[#A0A5B0] border-white/[0.1] hover:border-white/[0.2]'
+                    ? 'bg-brand-blue/10 text-ink border-brand-blue/40'
+                    : 'bg-card text-ink-muted border-line hover:border-line'
                 }`}
               >
                 {active ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#00E5FF]" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-brand-blue" />
                 ) : (
                   <BrainCircuit className="w-3.5 h-3.5" />
                 )}
@@ -490,16 +490,16 @@ export const AICenterView: React.FC = () => {
           onChange={(e) => setPrompt(e.target.value)}
           placeholder="Ex.: Analise o faturamento da empresa e identifique as principais tendências."
           rows={4}
-          className="w-full px-3 py-2.5 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-sm text-white placeholder:text-[#5A6072] focus:outline-none focus:border-[#00E5FF] resize-y"
+          className="w-full px-3 py-2.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-y"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-[11px] text-[#A0A5B0] cursor-pointer">
+          <label className="flex items-center gap-2 text-[11px] text-ink-muted cursor-pointer">
             <input
               type="checkbox"
               checked={sharingConsent}
               onChange={(e) => setSharingConsent(e.target.checked)}
-              className="w-3.5 h-3.5 accent-[#00E5FF] cursor-pointer"
+              className="w-3.5 h-3.5 accent-[#4169FF] cursor-pointer"
             />
             Autorizo enviar esta pergunta aos provedores externos selecionados
           </label>
@@ -512,22 +512,22 @@ export const AICenterView: React.FC = () => {
         {comparisonError && <ErrorBanner message={comparisonError} />}
 
         {comparison && (
-          <div className="space-y-4 pt-2 border-t border-white/[0.06]">
+          <div className="space-y-4 pt-2 border-t border-line">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {comparison.entries.map((entry) => (
                 <div
                   key={entry.provider}
-                  className="rounded-lg border border-white/[0.08] bg-[#0A0B10] p-3.5 space-y-2"
+                  className="rounded-lg border border-line bg-surface-inset p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">
+                    <span className="text-xs font-semibold text-ink">
                       {AI_PROVIDER_LABELS[entry.provider]}
                     </span>
-                    <span className="text-[10px] font-mono text-[#6E7484]">
+                    <span className="text-[10px] font-mono text-ink-subtle">
                       {entry.response.model}
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#A0A5B0] tabular-nums">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-muted tabular-nums">
                     <span>{entry.response.execution_time} ms</span>
                     <span>
                       {entry.response.token_usage
@@ -535,14 +535,14 @@ export const AICenterView: React.FC = () => {
                         : 'tokens n/d'}
                     </span>
                     <span>{formatCost(entry.response.estimated_cost)}</span>
-                    <span className="text-[#00E5FF]">Qualidade {entry.qualityScore}/100</span>
+                    <span className="text-brand-blue">Qualidade {entry.qualityScore}/100</span>
                   </div>
                   {entry.response.status === 'success' ? (
-                    <div className="text-xs text-[#D6D9E0] whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+                    <div className="text-xs text-ink whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
                       {entry.response.response_text}
                     </div>
                   ) : (
-                    <p className="text-xs text-rose-300 flex items-start gap-1.5">
+                    <p className="text-xs text-status-danger flex items-start gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       {entry.response.error_message || entry.response.status}
                     </p>
@@ -552,20 +552,20 @@ export const AICenterView: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              <div className="rounded-lg border border-white/[0.08] p-3.5 space-y-2">
-                <p className="text-xs font-semibold text-white">Divergências numéricas</p>
+              <div className="rounded-lg border border-line p-3.5 space-y-2">
+                <p className="text-xs font-semibold text-ink">Divergências numéricas</p>
                 {comparison.numericDivergences.length === 0 ? (
-                  <p className="text-[11px] text-[#6E7484]">
+                  <p className="text-[11px] text-ink-subtle">
                     Nenhuma métrica numérica rotulada foi identificada nas respostas.
                   </p>
                 ) : (
                   <ul className="space-y-1.5">
                     {comparison.numericDivergences.slice(0, 10).map((item) => (
                       <li key={item.metric} className="text-[11px] leading-relaxed">
-                        <span className={item.divergent ? 'text-amber-300' : 'text-[#A0A5B0]'}>
+                        <span className={item.divergent ? 'text-status-warning' : 'text-ink-muted'}>
                           {item.metric}
                         </span>
-                        <span className="text-[#6E7484]">
+                        <span className="text-ink-subtle">
                           {' '}
                           ·{' '}
                           {Object.entries(item.values)
@@ -578,11 +578,11 @@ export const AICenterView: React.FC = () => {
                   </ul>
                 )}
               </div>
-              <div className="rounded-lg border border-white/[0.08] p-3.5 space-y-2">
-                <p className="text-xs font-semibold text-white">Observações conceituais</p>
+              <div className="rounded-lg border border-line p-3.5 space-y-2">
+                <p className="text-xs font-semibold text-ink">Observações conceituais</p>
                 <ul className="space-y-1.5">
                   {comparison.conceptualNotes.map((note) => (
-                    <li key={note} className="text-[11px] text-[#A0A5B0] leading-relaxed">
+                    <li key={note} className="text-[11px] text-ink-muted leading-relaxed">
                       • {note}
                     </li>
                   ))}

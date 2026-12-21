@@ -29,8 +29,8 @@ import {
 } from '../../types/ai';
 
 const inputClass =
-  'w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]';
-const labelClass = 'block text-[11px] text-[#A0A5B0] mb-1';
+  'w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue';
+const labelClass = 'block text-[11px] text-ink-muted mb-1';
 
 export const AIConfigView: React.FC = () => {
   const { pushToast } = usePlatform();
@@ -136,10 +136,10 @@ export const AIConfigView: React.FC = () => {
 
       <Panel className="p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#00E5FF]" />
-          <h2 className="text-base font-semibold text-white">Segurança das credenciais</h2>
+          <KeyRound className="w-4 h-4 text-brand-blue" />
+          <h2 className="text-base font-semibold text-ink">Segurança das credenciais</h2>
         </div>
-        <p className="text-xs text-[#A0A5B0] leading-relaxed">
+        <p className="text-xs text-ink-muted leading-relaxed">
           Nenhuma chave é aceita ou armazenada pela interface, localStorage ou banco de dados.
           Configure cada chave como variável de ambiente no servidor:
         </p>
@@ -147,15 +147,15 @@ export const AIConfigView: React.FC = () => {
           {providers.map((provider) => (
             <div
               key={provider.id}
-              className="rounded-lg border border-white/[0.08] bg-[#0A0B10] px-3 py-2"
+              className="rounded-lg border border-line bg-surface-inset px-3 py-2"
             >
-              <p className="text-[11px] font-medium text-white">{provider.label}</p>
-              <p className="text-[10px] font-mono text-[#00E5FF] truncate">
+              <p className="text-[11px] font-medium text-ink">{provider.label}</p>
+              <p className="text-[10px] font-mono text-brand-blue truncate">
                 {provider.apiKeyEnv}
               </p>
               <p
                 className={`text-[10px] mt-0.5 ${
-                  provider.hasApiKey ? 'text-[#00E5FF]' : 'text-[#6E7484]'
+                  provider.hasApiKey ? 'text-brand-blue' : 'text-ink-subtle'
                 }`}
               >
                 {provider.hasApiKey ? 'Chave presente no ambiente' : 'Chave ausente'}
@@ -169,8 +169,8 @@ export const AIConfigView: React.FC = () => {
         <>
           <Panel className="p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-[#7C5CFF]" />
-              <h2 className="text-base font-semibold text-white">Provedores de IA</h2>
+              <SlidersHorizontal className="w-4 h-4 text-brand-purple" />
+              <h2 className="text-base font-semibold text-ink">Provedores de IA</h2>
             </div>
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {AI_PROVIDER_IDS.map((id) => {
@@ -179,21 +179,21 @@ export const AIConfigView: React.FC = () => {
                 return (
                   <div
                     key={id}
-                    className="rounded-lg border border-white/[0.08] bg-[#0A0B10] p-4 space-y-3"
+                    className="rounded-lg border border-line bg-surface-inset p-4 space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-medium text-white">{AI_PROVIDER_LABELS[id]}</p>
-                        <p className="text-[10px] font-mono text-[#6E7484]">
+                        <p className="text-sm font-medium text-ink">{AI_PROVIDER_LABELS[id]}</p>
+                        <p className="text-[10px] font-mono text-ink-subtle">
                           {live?.apiKeyEnv} · {live?.connection.status ?? 'unknown'}
                         </p>
                       </div>
-                      <label className="flex items-center gap-1.5 text-[11px] text-[#A0A5B0] cursor-pointer">
+                      <label className="flex items-center gap-1.5 text-[11px] text-ink-muted cursor-pointer">
                         <input
                           type="checkbox"
                           checked={draft.enabled}
                           onChange={(e) => updateDraft(id, { enabled: e.target.checked })}
-                          className="w-3.5 h-3.5 accent-[#00E5FF] cursor-pointer"
+                          className="w-3.5 h-3.5 accent-[#4169FF] cursor-pointer"
                         />
                         Ativo
                       </label>
@@ -280,7 +280,7 @@ export const AIConfigView: React.FC = () => {
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <Panel className="p-5 space-y-4">
-              <h2 className="text-base font-semibold text-white">Seleção, fallback e privacidade</h2>
+              <h2 className="text-base font-semibold text-ink">Seleção, fallback e privacidade</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className={labelClass}>Modo padrão</label>
@@ -344,17 +344,17 @@ export const AIConfigView: React.FC = () => {
                 </div>
               </div>
               <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
-                <span className="text-xs text-[#D6D9E0]">
+                <span className="text-xs text-ink">
                   Permitir fallback automático quando o provedor falhar
                 </span>
                 <input
                   type="checkbox"
                   checked={config.allowFallback}
                   onChange={(e) => setConfig({ ...config, allowFallback: e.target.checked })}
-                  className="w-4 h-4 accent-[#00E5FF] cursor-pointer"
+                  className="w-4 h-4 accent-[#4169FF] cursor-pointer"
                 />
               </label>
-              <p className="text-[11px] text-[#6E7484] leading-relaxed flex items-start gap-1.5">
+              <p className="text-[11px] text-ink-subtle leading-relaxed flex items-start gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 O fallback só ocorre no modo automático e sempre retorna qual provedor respondeu
                 e quais tentativas falharam. No modo manual e na comparação não há troca silenciosa.
@@ -362,14 +362,14 @@ export const AIConfigView: React.FC = () => {
             </Panel>
 
             <Panel className="p-5 space-y-4">
-              <h2 className="text-base font-semibold text-white">Atribuição por agente</h2>
-              <p className="text-[11px] text-[#6E7484]">
+              <h2 className="text-base font-semibold text-ink">Atribuição por agente</h2>
+              <p className="text-[11px] text-ink-subtle">
                 Cada agente pode usar um provedor fixo ou deixar o roteador decidir.
               </p>
               <div className="space-y-2.5">
                 {AI_AGENT_ROLES.map((role) => (
                   <div key={role} className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#D6D9E0]">{AI_AGENT_LABELS[role]}</span>
+                    <span className="text-xs text-ink">{AI_AGENT_LABELS[role]}</span>
                     <select
                       value={config.agentAssignments[role] ?? 'auto'}
                       onChange={(e) =>
@@ -381,7 +381,7 @@ export const AIConfigView: React.FC = () => {
                           } as AISettings['agentAssignments'],
                         })
                       }
-                      className="h-8 px-2 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] min-w-[150px]"
+                      className="h-8 px-2 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue min-w-[150px]"
                     >
                       <option value="auto">Automático</option>
                       {AI_PROVIDER_IDS.map((id) => (
@@ -398,15 +398,15 @@ export const AIConfigView: React.FC = () => {
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <Panel className="p-5 space-y-3">
-              <h2 className="text-base font-semibold text-white">Preferência de roteamento por tarefa</h2>
-              <p className="text-[11px] text-[#6E7484]">
+              <h2 className="text-base font-semibold text-ink">Preferência de roteamento por tarefa</h2>
+              <p className="text-[11px] text-ink-subtle">
                 É apenas uma preferência de score; o roteador continua considerando capacidades,
                 latência, custo e disponibilidade.
               </p>
               <div className="space-y-2">
                 {AI_TASK_CATEGORIES.map((category) => (
                   <div key={category} className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#D6D9E0]">{AI_TASK_LABELS[category]}</span>
+                    <span className="text-xs text-ink">{AI_TASK_LABELS[category]}</span>
                     <select
                       value={config.routingRules[category]?.[0] ?? 'none'}
                       onChange={(e) => {
@@ -416,7 +416,7 @@ export const AIConfigView: React.FC = () => {
                         else nextRules[category] = [value as AIProviderId];
                         setConfig({ ...config, routingRules: nextRules });
                       }}
-                      className="h-8 px-2 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] min-w-[150px]"
+                      className="h-8 px-2 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue min-w-[150px]"
                     >
                       <option value="none">Sem preferência</option>
                       {AI_PROVIDER_IDS.map((id) => (
@@ -431,10 +431,10 @@ export const AIConfigView: React.FC = () => {
             </Panel>
 
             <Panel className="p-5 space-y-3">
-              <h2 className="text-base font-semibold text-white">
+              <h2 className="text-base font-semibold text-ink">
                 Critérios de qualidade da comparação
               </h2>
-              <p className="text-[11px] text-[#6E7484]">
+              <p className="text-[11px] text-ink-subtle">
                 Pesos de 0 a 1 usados para pontuar as respostas no comparador. Não indicam qual
                 provedor é superior.
               </p>
@@ -470,7 +470,7 @@ export const AIConfigView: React.FC = () => {
                   </div>
                 ))}
               </div>
-              <p className="text-[11px] text-[#6E7484] pt-1">
+              <p className="text-[11px] text-ink-subtle pt-1">
                 Categorias disponíveis: {AI_TASK_CATEGORIES.length} · Agentes:{' '}
                 {AI_AGENT_ROLES.length}
               </p>
