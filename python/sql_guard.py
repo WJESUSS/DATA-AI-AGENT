@@ -41,6 +41,7 @@ READONLY_FORBIDDEN_KEYWORDS: Set[str] = {
     "COMMENT",
     "ANALYZE",
     "EXPLAIN_ANALYZE_WRITE",  # placeholder interno
+    "INTO",
 }
 
 DANGEROUS_FUNCTIONS: Set[str] = {
@@ -56,6 +57,10 @@ DANGEROUS_FUNCTIONS: Set[str] = {
     "LOAD_EXTENSION",
     "DBLINK",
     "DBLINK_EXEC",
+    "SET_CONFIG",
+    "CURRENT_SETTING",
+    "PG_ADVISORY_LOCK",
+    "PG_NOTIFY",
 }
 
 ALWAYS_BLOCKED_PHRASES = (
@@ -607,6 +612,11 @@ def _find_forbidden_keyword(
                 return upper
             if upper in DANGEROUS_FUNCTIONS and not prev_is_dot and not prev_is_as:
                 return upper
+            # Bloqueia cláusulas de lock de linha (FOR SHARE / FOR NO KEY UPDATE / FOR KEY SHARE)
+            if upper == "FOR" and i + 1 < n and tokens[i + 1][0] == "WORD":
+                nxt = tokens[i + 1][1].upper()
+                if nxt in ("SHARE", "KEY", "NO"):
+                    return f"FOR {nxt}"
     return None
 
 

@@ -1,46 +1,49 @@
-FROM node:22-bookworm-slim
-
-# Instala Python 3.11 e exatamente as bibliotecas de dados/SQL usadas pelo backend
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    python3 \
-    python3-pandas \
-    python3-numpy \
-    python3-scipy \
-    python3-openpyxl \
-    python3-xlrd \
-    python3-sqlalchemy \
-    python3-psycopg2 \
-    python3-reportlab \
-    && rm -rf /var/lib/apt/lists/*
+# ---------- Estágio 1: build do frontend e bundle do servidor ----------
+FROM node:22-bookworm-slim AS builder
 
 WORKDIR /app
 
-# Copia manifesto e instala dependências Node (incluindo devDependencies para o build)
-COPY package.json ./
+COPY package.json package-lock.json* ./
 RUN npm install --no-audit --no-fund --legacy-peer-deps
 
-# Copia o restante da aplicação (respeitando .dockerignore)
 COPY . .
+RUN npm run build && npm prune --omit=dev --legacy-peer-deps
 
-# Compila frontend (dist/) e servidor (server.js)
-RUN npm run build
+# ---------- Estágio 2: runtime enxuto (Python 3.12 + Node) ----------
+FROM python:3.12-slim-bookworm AS runtime
 
-# Usuário não-root exigido/recomendado pelo Hugging Face Spaces (UID 1000)
-# Como node:22-bookworm-slim já possui o usuário 'node' com UID 1000, reutilizamos com segurança
-RUN mkdir -p /app/data/sessions \
-    && chown -R node:node /app
+ENV NODE_ENV=production \
+    PORT=7860 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONNOUSERSITE=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMEXPR_NUM_THREADS=1
 
-ENV NODE_ENV=production
-ENV PORT=7860
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONNOUSERSITE=1
-ENV OPENBLAS_NUM_THREADS=1
-ENV OMP_NUM_THREADS=1
-ENV MKL_NUM_THREADS=1
-ENV NUMEXPR_NUM_THREADS=1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libstdc++6 bubblewrap \
+    && rm -rf /var/lib/apt/lists/*
 
-USER node
+# Node vem do estágio de build; ambos os estágios usam Debian bookworm.
+COPY --from=builder /usr/local/bin/node /usr/local/bin/node
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt \
+    && useradd --create-home --uid 1000 appuser
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/server.js ./server.js
+COPY --from=builder /app/package.json ./package.json
+COPY python ./python
+
+RUN mkdir -p /app/data/sessions && chown -R appuser:appuser /app
+
+USER appuser
 EXPOSE 7860
 
-CMD ["npm", "start"]
+CMD ["node", "server.js"]

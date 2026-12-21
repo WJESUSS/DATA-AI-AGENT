@@ -43,6 +43,16 @@ import { formatFriendlySqlError } from './src/utils/sqlErrorFormatter.ts';
 import { requireAuthenticatedAdmin } from './server/authGuard.ts';
 import { getSanitizedPythonEnv } from './server/pythonEnv.ts';
 import { createSlidingRateLimiter } from './server/rateLimiter.ts';
+import { createPersistenceFromEnv } from './server/persistence/index.ts';
+import { configureSessionMetadataCache } from './server/persistence/sessionCache.ts';
+import { migrateLegacySessionFiles } from './server/persistence/legacyMigration.ts';
+import { SessionFileSync } from './server/persistence/sessionFileSync.ts';
+import {
+  buildSandboxCommand,
+  detectBubblewrap,
+  detectPythonRuntime,
+  SANDBOX_CSV_DEST,
+} from './server/security/sandboxRunner.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +60,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_COOKIE = 'data_ai_sid';
+const CSRF_COOKIE = 'data_ai_csrf';
 const envSessionSecret = process.env.SESSION_SECRET?.trim();
 const envDbEncryptionKey = process.env.DB_ENCRYPTION_KEY?.trim();
 if (IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
@@ -59,6 +70,7 @@ if (IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
 }
 const SESSION_SECRET = envSessionSecret || crypto.randomBytes(32).toString('hex');
 const DB_VAULT_SECRET = envDbEncryptionKey || SESSION_SECRET;
+const DB_VAULT_PREVIOUS_SECRET = process.env.DB_ENCRYPTION_KEY_PREVIOUS?.trim() || '';
 if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
   console.warn(
     '[segurança] SESSION_SECRET ou DB_ENCRYPTION_KEY ausente em desenvolvimento; usando chave efêmera em memória.'
@@ -66,6 +78,10 @@ if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
 }
 
 const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
+const persistence = createPersistenceFromEnv();
+const sessionMetadataCache = configureSessionMetadataCache(persistence.metadata);
+const sessionFileSync =
+  persistence.mode === 'local' ? null : new SessionFileSync(persistence.objects, DATA_ROOT);
 const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
 const ANALYTICS_TOOLS_SCRIPT = path.resolve(__dirname, 'python', 'analytics_tools.py');
 const SQL_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'sql_engine.py');
@@ -78,6 +94,15 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
 const CHAT_RATE_LIMIT_PER_MIN = 20;
 const CHAT_MIN_INTERVAL_MS = 1000;
+
+/* Isolamento de SO do sandbox Python (namespaces via bubblewrap quando disponível) */
+const SANDBOX_ISOLATION = detectBubblewrap() ? 'bubblewrap' : 'ast-only';
+const PYTHON_RUNTIME = detectPythonRuntime();
+if (SANDBOX_ISOLATION === 'ast-only') {
+  console.warn(
+    '[security] bubblewrap indisponível: o sandbox Python usa apenas auditoria AST/runtime, sem namespaces de SO.'
+  );
+}
 
 /* Controle de chamadas por sessão (sliding window + cooldown + concorrência) */
 const chatRateBuckets = new Map<string, number[]>();
@@ -104,12 +129,35 @@ function verifySessionToken(token?: string): string | null {
   return sid;
 }
 
-function setSessionCookie(res: Response, sid: string): void {
-  const value = signSessionId(sid);
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${60 * 60 * 24 * 30}`
+function csrfTokenFor(sessionId: string): string {
+  return crypto.createHmac('sha256', SESSION_SECRET).update(`csrf:${sessionId}`).digest('base64url');
+}
+
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function appendSetCookie(res: Response, cookie: string): void {
+  const existing = res.getHeader('Set-Cookie');
+  const list = Array.isArray(existing) ? existing.map(String) : existing ? [String(existing)] : [];
+  res.setHeader('Set-Cookie', [...list, cookie]);
+}
+
+function setCsrfCookie(res: Response, sid: string): void {
+  appendSetCookie(
+    res,
+    `${CSRF_COOKIE}=${csrfTokenFor(sid)}; Path=/; Secure; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
   );
+}
+
+function setSessionCookie(res: Response, sid: string): void {
+  appendSetCookie(
+    res,
+    `${SESSION_COOKIE}=${signSessionId(sid)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`
+  );
+  setCsrfCookie(res, sid);
 }
 
 interface SessionRequest extends Request {
@@ -120,6 +168,9 @@ function getOrCreateSession(req: SessionRequest, res: Response, next: NextFuncti
   const existing = verifySessionToken(req.cookies?.[SESSION_COOKIE]);
   if (existing) {
     req.sessionId = existing;
+    if (req.cookies?.[CSRF_COOKIE] !== csrfTokenFor(existing)) {
+      setCsrfCookie(res, existing);
+    }
     next();
     return;
   }
@@ -135,25 +186,17 @@ function requireCsrfCheck(req: Request, res: Response, next: NextFunction): void
     next();
     return;
   }
-  const xrw = req.headers['x-requested-with'];
-  if (xrw === 'XMLHttpRequest') {
+  const sid = (req as SessionRequest).sessionId;
+  const expected = sid ? csrfTokenFor(sid) : '';
+  const provided = req.headers['x-csrf-token'];
+  if (expected && typeof provided === 'string' && timingSafeEqualStrings(provided, expected)) {
     next();
     return;
   }
-  const origin = req.headers.origin;
-  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host;
-  if (origin && host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost === host.split(',')[0].trim()) {
-        next();
-        return;
-      }
-    } catch {
-      // fall through
-    }
-  }
-  res.status(403).json({ ok: false, error: 'Origem da requisição não autorizada.' });
+  res.status(403).json({
+    ok: false,
+    error: 'Token CSRF ausente ou inválido. Recarregue a página e tente novamente.',
+  });
 }
 
 /* ---------- Utilitários seguros de caminho (anti path traversal) ---------- */
@@ -378,6 +421,27 @@ const uploadRouteLimiter = createSlidingRateLimiter({
 
 const api = express.Router();
 api.use(getOrCreateSession);
+api.use((req: SessionRequest, res, next) => {
+  const sessionId = req.sessionId!;
+  Promise.all([
+    sessionMetadataCache.hydrate(sessionId),
+    sessionFileSync ? sessionFileSync.hydrateSession(sessionId) : Promise.resolve(),
+  ])
+    .then(() => {
+      res.on('finish', () => {
+        void sessionMetadataCache.flush(sessionId).catch((err) => {
+          console.error('[persistence] Falha ao gravar metadados da sessão:', err);
+        });
+        if (sessionFileSync && !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
+          void sessionFileSync.syncSession(sessionId).catch((err) => {
+            console.error('[persistence] Falha ao sincronizar arquivos da sessão:', err);
+          });
+        }
+      });
+      next();
+    })
+    .catch(next);
+});
 api.use(requireCsrfCheck);
 api.use(globalApiLimiter);
 
@@ -394,7 +458,13 @@ api.get('/health', (_req, res) => {
       deepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
       openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
     },
+    sandboxIsolation: SANDBOX_ISOLATION,
+    persistence: persistence.mode,
   });
+});
+
+api.get('/session', (req: SessionRequest, res) => {
+  res.json({ ok: true, csrfToken: csrfTokenFor(req.sessionId!) });
 });
 
 /* ---------- Camada Multi-IA (Strategy/Factory/Registry/Router/Fallback) ---------- */
@@ -766,25 +836,12 @@ interface StoredChatSession {
   messages: StoredChatMessage[];
 }
 
-function getChatsFilePath(sessionId: string): string {
-  const sessionDir = resolveSessionDir(sessionId);
-  return path.join(sessionDir, 'chats.json');
-}
-
 function readSessionChats(sessionId: string): StoredChatSession[] {
-  const filePath = getChatsFilePath(sessionId);
-  if (!fs.existsSync(filePath)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    return Array.isArray(parsed) ? (parsed as StoredChatSession[]) : [];
-  } catch {
-    return [];
-  }
+  return sessionMetadataCache.get<StoredChatSession[]>(sessionId, 'chats', []);
 }
 
 function writeSessionChats(sessionId: string, sessions: StoredChatSession[]): void {
-  const filePath = getChatsFilePath(sessionId);
-  fs.writeFileSync(filePath, JSON.stringify(sessions.slice(0, 30), null, 2), 'utf-8');
+  sessionMetadataCache.set(sessionId, 'chats', sessions.slice(0, 30));
 }
 
 function checkChatRateLimit(sessionId: string): { ok: boolean; error?: string; retryAfter?: number } {
@@ -1006,25 +1063,12 @@ api.post('/chat', async (req: SessionRequest, res) => {
 });
 
 /* ---------- Arquitetura Multiagente (Orquestrador + SQL + Python + Visualização + Analista) ---------- */
-function getTracesFilePath(sessionId: string): string {
-  const sessionDir = resolveSessionDir(sessionId);
-  return path.join(sessionDir, 'traces.json');
-}
-
 function readSessionTraces(sessionId: string): AnalysisTrace[] {
-  const filePath = getTracesFilePath(sessionId);
-  if (!fs.existsSync(filePath)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    return Array.isArray(parsed) ? (parsed as AnalysisTrace[]) : [];
-  } catch {
-    return [];
-  }
+  return sessionMetadataCache.get<AnalysisTrace[]>(sessionId, 'traces', []);
 }
 
 function writeSessionTraces(sessionId: string, traces: AnalysisTrace[]): void {
-  const filePath = getTracesFilePath(sessionId);
-  fs.writeFileSync(filePath, JSON.stringify(traces.slice(0, 40), null, 2), 'utf-8');
+  sessionMetadataCache.set(sessionId, 'traces', traces.slice(0, 40));
 }
 
 function traceToAttachments(trace: AnalysisTrace): unknown[] {
@@ -1474,8 +1518,19 @@ function buildSessionDatasetCsvMap(sessionId: string, singleDatasetId?: string):
   return { csvMap, labelMap };
 }
 
+function decryptVaultCredentials(blob: string): { username: string; password: string } {
+  try {
+    return decryptCredentials(blob, DB_VAULT_SECRET);
+  } catch (err) {
+    if (DB_VAULT_PREVIOUS_SECRET) {
+      return decryptCredentials(blob, DB_VAULT_PREVIOUS_SECRET);
+    }
+    throw err;
+  }
+}
+
 function buildConnectionPayload(conn: StoredDbConnection): Record<string, unknown> {
-  const creds = decryptCredentials(conn.encryptedCredentials, DB_VAULT_SECRET);
+  const creds = decryptVaultCredentials(conn.encryptedCredentials);
   return {
     host: conn.host,
     port: conn.port,
@@ -2081,30 +2136,33 @@ interface StoredPythonRun {
   versions?: Record<string, string>;
 }
 
-function getPythonHistoryPath(sessionId: string): string {
-  return path.join(resolveSessionDir(sessionId), 'python_history.json');
-}
-
 function readPythonHistory(sessionId: string): StoredPythonRun[] {
-  const filePath = getPythonHistoryPath(sessionId);
-  if (!fs.existsSync(filePath)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    return Array.isArray(parsed) ? (parsed as StoredPythonRun[]) : [];
-  } catch {
-    return [];
-  }
+  return sessionMetadataCache.get<StoredPythonRun[]>(sessionId, 'python_history', []);
 }
 
 function writePythonHistory(sessionId: string, list: StoredPythonRun[]): void {
-  fs.writeFileSync(getPythonHistoryPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), 'utf-8');
+  sessionMetadataCache.set(sessionId, 'python_history', list.slice(0, 40));
 }
 
 function runPythonSandboxSubprocess(payload: Record<string, unknown>, timeoutMs = 15_000): Promise<PythonResponse> {
   return new Promise((resolve, reject) => {
+    const csvPath = typeof payload.currentCsv === 'string' ? payload.currentCsv : undefined;
+    const isolated =
+      SANDBOX_ISOLATION === 'bubblewrap'
+        ? buildSandboxCommand({
+            scriptPath: PYTHON_SANDBOX_SCRIPT,
+            csvPath,
+            pythonExecutable: PYTHON_RUNTIME.executable,
+            pythonPrefix: PYTHON_RUNTIME.prefix,
+          })
+        : { command: 'python3', args: [PYTHON_SANDBOX_SCRIPT] };
+    const sandboxPayload =
+      SANDBOX_ISOLATION === 'bubblewrap' && csvPath
+        ? { ...payload, currentCsv: SANDBOX_CSV_DEST }
+        : payload;
     const child = execFile(
-      'python3',
-      [PYTHON_SANDBOX_SCRIPT],
+      isolated.command,
+      isolated.args,
       {
         timeout: timeoutMs,
         maxBuffer: 15 * 1024 * 1024,
@@ -2147,7 +2205,7 @@ function runPythonSandboxSubprocess(payload: Record<string, unknown>, timeoutMs 
         }
       }
     );
-    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.write(JSON.stringify(sandboxPayload));
     child.stdin?.end();
   });
 }
@@ -2337,23 +2395,12 @@ function runBiEngine(
   });
 }
 
-function getBiDashboardsPath(sessionId: string): string {
-  return path.join(resolveSessionDir(sessionId), 'bi_dashboards.json');
-}
-
 function readBiDashboards(sessionId: string): Record<string, unknown>[] {
-  const file = getBiDashboardsPath(sessionId);
-  if (!fs.existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return sessionMetadataCache.get<Record<string, unknown>[]>(sessionId, 'bi_dashboards', []);
 }
 
 function writeBiDashboards(sessionId: string, list: Record<string, unknown>[]): void {
-  fs.writeFileSync(getBiDashboardsPath(sessionId), JSON.stringify(list.slice(0, 30), null, 2), 'utf-8');
+  sessionMetadataCache.set(sessionId, 'bi_dashboards', list.slice(0, 30));
 }
 
 function resolveCurrentCsvForBi(sessionId: string, datasetId: string): {
@@ -2546,23 +2593,12 @@ api.delete('/bi/dashboards/:id', (req: SessionRequest, res) => {
 });
 
 /* ---------- Módulo Relatórios Executivos (PDF + Excel + IA) ---------- */
-function getReportsPath(sessionId: string): string {
-  return path.join(resolveSessionDir(sessionId), 'executive_reports.json');
-}
-
 function readExecutiveReports(sessionId: string): Record<string, unknown>[] {
-  const file = getReportsPath(sessionId);
-  if (!fs.existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return sessionMetadataCache.get<Record<string, unknown>[]>(sessionId, 'reports', []);
 }
 
 function writeExecutiveReports(sessionId: string, list: Record<string, unknown>[]): void {
-  fs.writeFileSync(getReportsPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), 'utf-8');
+  sessionMetadataCache.set(sessionId, 'reports', list.slice(0, 40));
 }
 
 function formatBrNumber(v: unknown): string {
@@ -2982,6 +3018,14 @@ api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 app.use('/api', api);
 
 async function startServer(): Promise<void> {
+  try {
+    const migrated = await migrateLegacySessionFiles(persistence.metadata, DATA_ROOT);
+    if (migrated.records > 0) {
+      console.log(`[persistence] ${migrated.records} registro(s) legado(s) migrado(s) para o MetadataStore.`);
+    }
+  } catch (err) {
+    console.warn('[persistence] Falha ao migrar arquivos legados:', err);
+  }
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

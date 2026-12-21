@@ -8,6 +8,7 @@ import { AIProviderFactory } from '../factory/aiProviderFactory.ts';
 import { FallbackManager } from '../fallback/fallbackManager.ts';
 import { IntelligentRouter } from '../router/intelligentRouter.ts';
 import { ProviderRegistry } from '../registry/providerRegistry.ts';
+import { createDefaultProviderRegistry } from '../registry/providerRegistry.ts';
 import { ProviderSettingsStore } from '../config/providerSettingsStore.ts';
 import { UsageTracker } from '../usage/usageTracker.ts';
 import { makeMockStrategy } from './helpers/mockStrategy.ts';
@@ -67,6 +68,33 @@ test('AIService.comparar identifica divergências numéricas entre provedores', 
     else process.env.GEMINI_API_KEY = previousGemini;
     if (previousOpenAI === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = previousOpenAI;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('dados públicos da camada de IA nunca expõem chaves de API', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'data-ai-secrets-'));
+  const store = new ProviderSettingsStore(path.join(dir, 'providers.json'));
+  const usage = new UsageTracker(path.join(dir, 'usage.json'));
+  const factory = new AIProviderFactory(createDefaultProviderRegistry(), store, usage);
+  const router = new IntelligentRouter(factory, store, usage);
+  const service = new AIService(factory, router, new FallbackManager(), usage, store);
+
+  const secret = 'sk-test-secret-nao-vazar-123';
+  const previous = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = secret;
+  try {
+    const serialized = JSON.stringify({
+      providers: service.listProviders(),
+      config: service.getConfig(),
+      usage: service.getUsage(),
+      capabilities: service.getCapabilities(),
+    });
+    assert.equal(serialized.includes(secret), false);
+    assert.equal(serialized.includes('sk-test'), false);
+  } finally {
+    if (previous === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previous;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

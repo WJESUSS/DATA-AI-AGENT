@@ -7,22 +7,30 @@
 import assert from 'node:assert/strict';
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:3000').replace(/\/$/, '');
-let cookieHeader = '';
+const cookies = new Map();
+let csrfToken = '';
 
 function captureCookie(res) {
   const setCookie = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
   for (const raw of setCookie) {
     const pair = raw.split(';')[0];
-    if (pair.startsWith('data_ai_sid=')) {
-      cookieHeader = pair;
+    const name = pair.split('=')[0];
+    cookies.set(name, pair);
+    if (name === 'data_ai_csrf') {
+      csrfToken = pair.slice('data_ai_csrf='.length);
     }
   }
 }
 
 async function req(path, opts = {}) {
   const headers = {
-    ...(opts.skipCsrf ? {} : { 'X-Requested-With': 'XMLHttpRequest' }),
-    ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+    ...(opts.skipCsrf
+      ? {}
+      : {
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+        }),
+    ...(cookies.size ? { Cookie: [...cookies.values()].join('; ') } : {}),
     ...(opts.headers || {}),
   };
   const res = await fetch(`${BASE}${path}`, {
@@ -54,7 +62,8 @@ async function main() {
     assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
     const data = await res.json();
     assert.equal(data.ok, true);
-    assert.ok(cookieHeader.startsWith('data_ai_sid='));
+    assert.ok(cookies.has('data_ai_sid'));
+    assert.ok(cookies.has('data_ai_csrf'));
   });
 
   await check('CSRF blocks POST without header/origin', async () => {

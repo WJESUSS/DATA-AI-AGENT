@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
+import { getSessionMetadataCache } from './persistence/sessionCache.ts';
 
 export type DbEngineType = 'postgresql' | 'supabase';
 export type DbPermissionRole = 'viewer' | 'analyst' | 'admin';
@@ -180,34 +180,30 @@ export function parseConnectionUri(uri: string): {
   };
 }
 
+function sessionIdFromDir(sessionDir: string): string {
+  return path.basename(sessionDir);
+}
+
 export function readConnectionsFile(sessionDir: string): StoredDbConnection[] {
-  const filePath = path.join(sessionDir, 'db_connections.json');
-  if (!fs.existsSync(filePath)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    return Array.isArray(parsed) ? (parsed as StoredDbConnection[]) : [];
-  } catch {
-    return [];
-  }
+  return getSessionMetadataCache().get<StoredDbConnection[]>(
+    sessionIdFromDir(sessionDir),
+    'connections',
+    []
+  );
 }
 
 export function writeConnectionsFile(sessionDir: string, list: StoredDbConnection[]): void {
-  const filePath = path.join(sessionDir, 'db_connections.json');
-  fs.writeFileSync(filePath, JSON.stringify(list.slice(0, 20), null, 2), 'utf-8');
+  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), 'connections', list.slice(0, 20));
 }
 
 export function readSqlHistoryFile(sessionDir: string): StoredSqlHistoryEntry[] {
-  const filePath = path.join(sessionDir, 'sql_history.json');
-  if (!fs.existsSync(filePath)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    return Array.isArray(parsed) ? (parsed as StoredSqlHistoryEntry[]) : [];
-  } catch {
-    return [];
-  }
+  return getSessionMetadataCache().get<StoredSqlHistoryEntry[]>(
+    sessionIdFromDir(sessionDir),
+    'sql_history',
+    []
+  );
 }
 
 export function writeSqlHistoryFile(sessionDir: string, list: StoredSqlHistoryEntry[]): void {
-  const filePath = path.join(sessionDir, 'sql_history.json');
-  fs.writeFileSync(filePath, JSON.stringify(list.slice(0, 50), null, 2), 'utf-8');
+  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), 'sql_history', list.slice(0, 50));
 }

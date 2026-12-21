@@ -86,6 +86,71 @@ def _blocked_network(*_args: Any, **_kwargs: Any) -> Any:
     raise PermissionError("Acesso à rede bloqueado no sandbox Python.")
 
 
+_AUDIT_ACTIVE = {"on": False}
+
+_BLOCKED_AUDIT_EVENTS = {
+    "open",
+    "os.system",
+    "os.exec",
+    "os.fork",
+    "os.forkpty",
+    "os.posix_spawn",
+    "os.spawn",
+    "os.kill",
+    "os.putenv",
+    "os.unsetenv",
+    "subprocess.Popen",
+    "ctypes.dlopen",
+    "ctypes.dlsym",
+    "ctypes.call_function",
+    "socket.__new__",
+    "socket.bind",
+    "socket.connect",
+    "socket.getaddrinfo",
+    "socket.gethostbyname",
+    "socket.sendto",
+    "shutil.copyfile",
+    "shutil.copymode",
+    "shutil.copystat",
+    "shutil.move",
+    "shutil.rmtree",
+    "pickle.find_class",
+    "sys.addaudithook",
+    "sys.setprofile",
+    "sys.settrace",
+    "builtins.input",
+}
+
+_BLOCKED_AUDIT_PREFIXES = (
+    "os.",
+    "socket.",
+    "subprocess.",
+    "ctypes.",
+    "shutil.",
+    "urllib.",
+    "http.",
+    "ftplib.",
+    "smtplib.",
+)
+
+
+def _sandbox_audit_hook(event: str, args: tuple) -> None:
+    """Rede de segurança em runtime (não removível pelo código do usuário)."""
+    if not _AUDIT_ACTIVE["on"]:
+        return
+    if event == "import":
+        root = str(args[0] or "").split(".")[0]
+        if root and root not in ALLOWED_ROOT_MODULES:
+            raise PermissionError(f"Importação bloqueada pelo sandbox: {root}.")
+        return
+    if event in _BLOCKED_AUDIT_EVENTS or event.startswith(_BLOCKED_AUDIT_PREFIXES):
+        raise PermissionError(f"Operação bloqueada pelo sandbox: {event}.")
+
+
+def _install_audit_hook() -> None:
+    sys.addaudithook(_sandbox_audit_hook)
+
+
 def _safe_import(name: str, globals_: Any = None, locals_: Any = None, fromlist: Any = (), level: int = 0) -> Any:
     if not is_module_allowed(name, level):
         raise ImportError(f"Módulo '{name}' não autorizado no sandbox.")
@@ -303,6 +368,8 @@ def run_sandbox(code: str, df_input: Optional[pd.DataFrame], timeout_sec: int) -
         signal.signal(signal.SIGALRM, _timeout_handler)
         signal.alarm(bounded_timeout)
         _apply_resource_limits(bounded_timeout)
+        _install_audit_hook()
+        _AUDIT_ACTIVE["on"] = True
 
         compiled = compile(code, "<sandbox>", "exec")
         with contextlib.redirect_stdout(stdout_buf):
@@ -326,6 +393,7 @@ def run_sandbox(code: str, df_input: Optional[pd.DataFrame], timeout_sec: int) -
         else:
             error_msg = f"{type(exc).__name__}: {exc}"
     finally:
+        _AUDIT_ACTIVE["on"] = False
         signal.alarm(0)
         socket.socket = orig_socket  # type: ignore
         socket.create_connection = orig_create_conn  # type: ignore
