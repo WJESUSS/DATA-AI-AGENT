@@ -1,26 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
-
-export const BI_AI_MODEL = 'gemini-helium';
-
-let cachedClient: GoogleGenAI | null = null;
-
-function getClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      'GEMINI_API_KEY não configurada no servidor. Configure em Settings > Secrets para escolher gráficos com IA.'
-    ) as Error & { statusCode?: number };
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient) {
-    cachedClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-  }
-  return cachedClient;
-}
+import { generateJsonWithAI } from './ai/service/aiService.ts';
 
 export interface AiChartRecommendation {
   title: string;
@@ -45,17 +23,11 @@ export async function recommendChartWithAi(params: {
   };
   geminiContext: Record<string, unknown>;
 }): Promise<AiChartRecommendation> {
-  const ai = getClient();
-
-  const interaction = await ai.interactions.create({
-    model: BI_AI_MODEL,
-    input: [
-      `PERGUNTA DO USUÁRIO: ${params.question}`,
-      `BASE REAL: ${params.datasetName}`,
-      `COLUNAS POR TIPO:\n${JSON.stringify(params.schema)}`,
-      `METADADOS DA BASE:\n${JSON.stringify(params.geminiContext)}`,
-    ].join('\n\n'),
-    system_instruction: [
+  const result = await generateJsonWithAI<AiChartRecommendation>({
+    agentRole: 'viz_agent',
+    task: 'analyze_data',
+    category: 'data_analysis',
+    systemInstruction: [
       'Você é um especialista em Business Intelligence e Visualização de Dados.',
       'Escolha o MELHOR tipo de gráfico e as colunas REAIS da base para responder à pergunta do usuário.',
       'TIPOS PERMITIDOS:',
@@ -73,35 +45,33 @@ export async function recommendChartWithAi(params: {
       '3. Se a pergunta pedir algo sem coluna correspondente na base, escolha o gráfico real mais próximo disponível e explique a limitação no campo "warning".',
       '4. Escreva "title", "rationale" (explicando por que este gráfico é ideal para a pergunta e tipo de dado) e "warning" em português do Brasil claro.',
     ].join('\n'),
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: {
-        type: 'object',
-        properties: {
-          title: { type: 'string' },
-          chartType: {
-            type: 'string',
-            enum: ['bar', 'line', 'pie', 'scatter', 'histogram', 'area', 'heatmap', 'comparison'],
-          },
-          xCol: { type: 'string' },
-          yCol: { type: 'string' },
-          seriesCol: { type: 'string' },
-          agg: {
-            type: 'string',
-            enum: ['sum', 'mean', 'median', 'max', 'min', 'count'],
-          },
-          limit: { type: 'integer' },
-          rationale: { type: 'string' },
-          warning: { type: 'string' },
+    prompt: [
+      `PERGUNTA DO USUÁRIO: ${params.question}`,
+      `BASE REAL: ${params.datasetName}`,
+      `COLUNAS POR TIPO:\n${JSON.stringify(params.schema)}`,
+      `METADADOS DA BASE:\n${JSON.stringify(params.geminiContext)}`,
+    ].join('\n\n'),
+    schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        chartType: {
+          type: 'string',
+          enum: ['bar', 'line', 'pie', 'scatter', 'histogram', 'area', 'heatmap', 'comparison'],
         },
-        required: ['title', 'chartType', 'agg', 'limit', 'rationale'],
+        xCol: { type: 'string' },
+        yCol: { type: 'string' },
+        seriesCol: { type: 'string' },
+        agg: {
+          type: 'string',
+          enum: ['sum', 'mean', 'median', 'max', 'min', 'count'],
+        },
+        limit: { type: 'integer' },
+        rationale: { type: 'string' },
+        warning: { type: 'string' },
       },
-    } as never,
+      required: ['title', 'chartType', 'agg', 'limit', 'rationale'],
+    },
   });
-
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error('Resposta vazia do Gemini.');
-  return JSON.parse(text) as AiChartRecommendation;
+  return result.data;
 }

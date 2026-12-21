@@ -1,43 +1,21 @@
-import { GoogleGenAI } from '@google/genai';
+import { generateJsonWithAI } from './ai/service/aiService.ts';
+import { AITaskType } from './ai/schemas/providerConfig.ts';
 
-export const SQL_AI_MODEL = 'gemini-helium';
-
-let cachedClient: GoogleGenAI | null = null;
-
-function getClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      'GEMINI_API_KEY não configurada no servidor. Configure em Settings > Secrets para usar geração e explicação de SQL com IA.'
-    ) as Error & { statusCode?: number };
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient) {
-    cachedClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-  }
-  return cachedClient;
-}
-
-async function callJson<T>(systemInstruction: string, prompt: string, schema: Record<string, unknown>): Promise<T> {
-  const ai = getClient();
-  const interaction = await ai.interactions.create({
-    model: SQL_AI_MODEL,
-    input: prompt,
-    system_instruction: systemInstruction,
-    store: false,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema,
-    } as never,
+async function callJson<T>(
+  systemInstruction: string,
+  prompt: string,
+  schema: Record<string, unknown>,
+  task: AITaskType = 'generate_sql'
+): Promise<T> {
+  const result = await generateJsonWithAI<T>({
+    agentRole: 'sql_agent',
+    task,
+    category: 'sql_generation',
+    systemInstruction,
+    prompt,
+    schema,
   });
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error('Resposta vazia do Gemini.');
-  return JSON.parse(text) as T;
+  return result.data;
 }
 
 export interface GeneratedSqlResult {
@@ -136,6 +114,7 @@ export async function explainSqlWithAi(params: {
         securityNotes: { type: 'array', items: { type: 'string' } },
       },
       required: ['summary', 'steps', 'tablesAndRelations', 'performanceTips', 'securityNotes'],
-    }
+    },
+    'interpret_results'
   );
 }

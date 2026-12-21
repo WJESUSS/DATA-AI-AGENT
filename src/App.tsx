@@ -19,6 +19,8 @@ import { DashboardsView } from './components/views/DashboardsView';
 import { ReportsView } from './components/views/ReportsView';
 import { HistoryView } from './components/views/HistoryView';
 import { SettingsView } from './components/views/SettingsView';
+import { AICenterView } from './components/views/AICenterView';
+import { AIConfigView } from './components/views/AIConfigView';
 
 const WorkspaceContent: React.FC = () => {
   const { activeRoute, toasts, dismissToast } = usePlatform();
@@ -49,6 +51,10 @@ const WorkspaceContent: React.FC = () => {
         return <ReportsView />;
       case 'history':
         return <HistoryView />;
+      case 'ai_center':
+        return <AICenterView />;
+      case 'ai_config':
+        return <AIConfigView />;
       case 'settings':
         return <SettingsView />;
       default:

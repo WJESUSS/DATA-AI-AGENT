@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BrainCircuit,
   Database,
   FileBarChart2,
   History,
@@ -9,6 +10,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   TableProperties,
   TerminalSquare,
@@ -35,12 +37,14 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'explorer', label: 'Explorador de dados', icon: TableProperties, group: 'principal' },
   { id: 'database', label: 'Banco de dados', icon: Database, group: 'principal' },
   { id: 'chat', label: 'Chat com IA', icon: MessageSquare, group: 'ferramentas' },
+  { id: 'ai_center', label: 'Central de IA', icon: BrainCircuit, group: 'ferramentas' },
   { id: 'process', label: 'Processo da análise', icon: Workflow, group: 'ferramentas' },
   { id: 'sql', label: 'Consultas SQL', icon: TerminalSquare, group: 'ferramentas' },
   { id: 'python', label: 'Laboratório Python', icon: Code2, group: 'ferramentas' },
   { id: 'dashboards', label: 'Dashboard Inteligente', icon: LayoutGrid, group: 'ferramentas' },
   { id: 'reports', label: 'Relatórios', icon: FileBarChart2, group: 'sistema' },
   { id: 'history', label: 'Histórico', icon: History, group: 'sistema' },
+  { id: 'ai_config', label: 'Configuração de IA', icon: SlidersHorizontal, group: 'sistema' },
   { id: 'settings', label: 'Configurações', icon: Settings, group: 'sistema' },
 ];
 
@@ -186,7 +190,7 @@ export const Sidebar: React.FC = () => {
             <div className="px-2.5 py-2 rounded-lg bg-[#11131C] border border-white/[0.06]">
               <p className="text-xs font-medium text-white">Plataforma integrada</p>
               <p className="mt-0.5 text-[11px] text-[#6E7484]">
-                Gemini, SQL, Python e BI ativos
+                Multi-IA, SQL, Python e BI ativos
               </p>
             </div>
           )}

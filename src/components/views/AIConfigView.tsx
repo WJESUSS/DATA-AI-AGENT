@@ -1,0 +1,483 @@
+import React, { useEffect, useState } from 'react';
+import { KeyRound, Save, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { usePlatform } from '../../context/PlatformContext';
+import {
+  Button,
+  ErrorBanner,
+  Panel,
+  SectionHeader,
+  SkeletonLine,
+} from '../ui/Primitives';
+import {
+  fetchAIConfig,
+  fetchAIProviders,
+  updateAIConfig,
+  updateAIProvider,
+} from '../../services/aiApi';
+import {
+  AI_AGENT_LABELS,
+  AI_AGENT_ROLES,
+  AI_PROVIDER_IDS,
+  AI_PROVIDER_LABELS,
+  AI_TASK_CATEGORIES,
+  AI_TASK_LABELS,
+  AIAgentRole,
+  AIProviderConfig,
+  AIProviderId,
+  AIProviderPublicConfig,
+  AISettings,
+} from '../../types/ai';
+
+const inputClass =
+  'w-full h-9 px-3 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF]';
+const labelClass = 'block text-[11px] text-[#A0A5B0] mb-1';
+
+export const AIConfigView: React.FC = () => {
+  const { pushToast } = usePlatform();
+  const [config, setConfig] = useState<AISettings | null>(null);
+  const [providers, setProviders] = useState<AIProviderPublicConfig[]>([]);
+  const [drafts, setDrafts] = useState<Record<AIProviderId, AIProviderConfig> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [cfg, list] = await Promise.all([fetchAIConfig(), fetchAIProviders()]);
+      setConfig(cfg);
+      setProviders(list);
+      setDrafts(structuredClone(cfg.providers));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao carregar configurações de IA.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const updateDraft = (id: AIProviderId, patch: Partial<AIProviderConfig>) => {
+    setDrafts((prev) => (prev ? { ...prev, [id]: { ...prev[id], ...patch } } : prev));
+  };
+
+  const handleSave = async () => {
+    if (!config || !drafts) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateAIConfig({
+        mode: config.mode,
+        defaultProvider: config.defaultProvider,
+        agentAssignments: config.agentAssignments,
+        routingRules: config.routingRules,
+        allowFallback: config.allowFallback,
+        sharingPolicy: config.sharingPolicy,
+        requestTimeoutMs: config.requestTimeoutMs,
+        comparisonWeights: config.comparisonWeights,
+      });
+      for (const id of AI_PROVIDER_IDS) {
+        const draft = drafts[id];
+        await updateAIProvider(id, {
+          enabled: draft.enabled,
+          model: draft.model,
+          priority: draft.priority,
+          maxRequestsPerDay: draft.maxRequestsPerDay,
+          monthlyBudgetUsd: draft.monthlyBudgetUsd,
+          inputCostPerMillion: draft.inputCostPerMillion,
+          outputCostPerMillion: draft.outputCostPerMillion,
+        });
+      }
+      pushToast({
+        type: 'success',
+        title: 'Configuração de IA salva',
+        message: 'Preferências e limites atualizados no servidor.',
+      });
+      await load();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Falha ao salvar configuração de IA.';
+      setError(message);
+      pushToast({ type: 'error', title: 'Falha ao salvar', message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading && !config) {
+    return (
+      <div className="space-y-6">
+        <SectionHeader title="Configuração de Inteligência Artificial" />
+        <Panel className="p-5 space-y-3">
+          <SkeletonLine className="h-5 w-40" />
+          <SkeletonLine className="h-9 w-full" />
+          <SkeletonLine className="h-9 w-2/3" />
+        </Panel>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Configuração de Inteligência Artificial"
+        description="Provedores, modelos, limites, orçamento, privacidade e atribuição de cada agente. Chaves de API ficam apenas em variáveis de ambiente no servidor."
+        action={
+          <Button size="sm" onClick={() => void handleSave()} loading={saving} disabled={!config}>
+            <Save className="w-4 h-4" />
+            <span>Salvar alterações</span>
+          </Button>
+        }
+      />
+
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+
+      <Panel className="p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-[#00E5FF]" />
+          <h2 className="text-base font-semibold text-white">Segurança das credenciais</h2>
+        </div>
+        <p className="text-xs text-[#A0A5B0] leading-relaxed">
+          Nenhuma chave é aceita ou armazenada pela interface, localStorage ou banco de dados.
+          Configure cada chave como variável de ambiente no servidor:
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {providers.map((provider) => (
+            <div
+              key={provider.id}
+              className="rounded-lg border border-white/[0.08] bg-[#0A0B10] px-3 py-2"
+            >
+              <p className="text-[11px] font-medium text-white">{provider.label}</p>
+              <p className="text-[10px] font-mono text-[#00E5FF] truncate">
+                {provider.apiKeyEnv}
+              </p>
+              <p
+                className={`text-[10px] mt-0.5 ${
+                  provider.hasApiKey ? 'text-[#00E5FF]' : 'text-[#6E7484]'
+                }`}
+              >
+                {provider.hasApiKey ? 'Chave presente no ambiente' : 'Chave ausente'}
+              </p>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      {config && drafts && (
+        <>
+          <Panel className="p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[#7C5CFF]" />
+              <h2 className="text-base font-semibold text-white">Provedores de IA</h2>
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {AI_PROVIDER_IDS.map((id) => {
+                const draft = drafts[id];
+                const live = providers.find((provider) => provider.id === id);
+                return (
+                  <div
+                    key={id}
+                    className="rounded-lg border border-white/[0.08] bg-[#0A0B10] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium text-white">{AI_PROVIDER_LABELS[id]}</p>
+                        <p className="text-[10px] font-mono text-[#6E7484]">
+                          {live?.apiKeyEnv} · {live?.connection.status ?? 'unknown'}
+                        </p>
+                      </div>
+                      <label className="flex items-center gap-1.5 text-[11px] text-[#A0A5B0] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={draft.enabled}
+                          onChange={(e) => updateDraft(id, { enabled: e.target.checked })}
+                          className="w-3.5 h-3.5 accent-[#00E5FF] cursor-pointer"
+                        />
+                        Ativo
+                      </label>
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Modelo</label>
+                      <input
+                        value={draft.model}
+                        onChange={(e) => updateDraft(id, { model: e.target.value })}
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <div>
+                        <label className={labelClass}>Prioridade</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={draft.priority}
+                          onChange={(e) => updateDraft(id, { priority: Number(e.target.value) })}
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Limite/dia</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={draft.maxRequestsPerDay}
+                          onChange={(e) =>
+                            updateDraft(id, { maxRequestsPerDay: Number(e.target.value) })
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Orçamento/mês (US$)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={draft.monthlyBudgetUsd}
+                          onChange={(e) =>
+                            updateDraft(id, { monthlyBudgetUsd: Number(e.target.value) })
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Custo entrada /1M</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={draft.inputCostPerMillion}
+                          onChange={(e) =>
+                            updateDraft(id, { inputCostPerMillion: Number(e.target.value) })
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Custo saída /1M</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={draft.outputCostPerMillion}
+                          onChange={(e) =>
+                            updateDraft(id, { outputCostPerMillion: Number(e.target.value) })
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Panel>
+
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <Panel className="p-5 space-y-4">
+              <h2 className="text-base font-semibold text-white">Seleção, fallback e privacidade</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className={labelClass}>Modo padrão</label>
+                  <select
+                    value={config.mode === 'compare' ? 'auto' : config.mode}
+                    onChange={(e) =>
+                      setConfig({ ...config, mode: e.target.value as AISettings['mode'] })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="auto">Automático (roteador decide)</option>
+                    <option value="manual">Manual (provedor escolhido)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Provedor padrão (modo manual)</label>
+                  <select
+                    value={config.defaultProvider}
+                    onChange={(e) =>
+                      setConfig({ ...config, defaultProvider: e.target.value as AIProviderId })
+                    }
+                    className={inputClass}
+                  >
+                    {AI_PROVIDER_IDS.map((id) => (
+                      <option key={id} value={id}>
+                        {AI_PROVIDER_LABELS[id]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Política de privacidade</label>
+                  <select
+                    value={config.sharingPolicy}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        sharingPolicy: e.target.value as AISettings['sharingPolicy'],
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="allowed">Permitir envio aos provedores</option>
+                    <option value="ask">Exigir autorização explícita</option>
+                    <option value="blocked">Bloquear envio externo</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Timeout por requisição (ms)</label>
+                  <input
+                    type="number"
+                    min={5000}
+                    max={180000}
+                    step={1000}
+                    value={config.requestTimeoutMs}
+                    onChange={(e) =>
+                      setConfig({ ...config, requestTimeoutMs: Number(e.target.value) })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+                <span className="text-xs text-[#D6D9E0]">
+                  Permitir fallback automático quando o provedor falhar
+                </span>
+                <input
+                  type="checkbox"
+                  checked={config.allowFallback}
+                  onChange={(e) => setConfig({ ...config, allowFallback: e.target.checked })}
+                  className="w-4 h-4 accent-[#00E5FF] cursor-pointer"
+                />
+              </label>
+              <p className="text-[11px] text-[#6E7484] leading-relaxed flex items-start gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                O fallback só ocorre no modo automático e sempre retorna qual provedor respondeu
+                e quais tentativas falharam. No modo manual e na comparação não há troca silenciosa.
+              </p>
+            </Panel>
+
+            <Panel className="p-5 space-y-4">
+              <h2 className="text-base font-semibold text-white">Atribuição por agente</h2>
+              <p className="text-[11px] text-[#6E7484]">
+                Cada agente pode usar um provedor fixo ou deixar o roteador decidir.
+              </p>
+              <div className="space-y-2.5">
+                {AI_AGENT_ROLES.map((role) => (
+                  <div key={role} className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-[#D6D9E0]">{AI_AGENT_LABELS[role]}</span>
+                    <select
+                      value={config.agentAssignments[role] ?? 'auto'}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          agentAssignments: {
+                            ...config.agentAssignments,
+                            [role]: e.target.value as AIAgentRole | AIProviderId,
+                          } as AISettings['agentAssignments'],
+                        })
+                      }
+                      className="h-8 px-2 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] min-w-[150px]"
+                    >
+                      <option value="auto">Automático</option>
+                      {AI_PROVIDER_IDS.map((id) => (
+                        <option key={id} value={id}>
+                          {AI_PROVIDER_LABELS[id]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <Panel className="p-5 space-y-3">
+              <h2 className="text-base font-semibold text-white">Preferência de roteamento por tarefa</h2>
+              <p className="text-[11px] text-[#6E7484]">
+                É apenas uma preferência de score; o roteador continua considerando capacidades,
+                latência, custo e disponibilidade.
+              </p>
+              <div className="space-y-2">
+                {AI_TASK_CATEGORIES.map((category) => (
+                  <div key={category} className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-[#D6D9E0]">{AI_TASK_LABELS[category]}</span>
+                    <select
+                      value={config.routingRules[category]?.[0] ?? 'none'}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        const nextRules = { ...config.routingRules };
+                        if (value === 'none') delete nextRules[category];
+                        else nextRules[category] = [value as AIProviderId];
+                        setConfig({ ...config, routingRules: nextRules });
+                      }}
+                      className="h-8 px-2 rounded-lg bg-[#0A0B10] border border-white/[0.1] text-xs text-white focus:outline-none focus:border-[#00E5FF] min-w-[150px]"
+                    >
+                      <option value="none">Sem preferência</option>
+                      {AI_PROVIDER_IDS.map((id) => (
+                        <option key={id} value={id}>
+                          {AI_PROVIDER_LABELS[id]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel className="p-5 space-y-3">
+              <h2 className="text-base font-semibold text-white">
+                Critérios de qualidade da comparação
+              </h2>
+              <p className="text-[11px] text-[#6E7484]">
+                Pesos de 0 a 1 usados para pontuar as respostas no comparador. Não indicam qual
+                provedor é superior.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    ['content', 'Conteúdo'],
+                    ['numbers', 'Números'],
+                    ['structure', 'Estrutura'],
+                    ['length', 'Extensão'],
+                    ['latency', 'Latência'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div key={key}>
+                    <label className={labelClass}>{label}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={config.comparisonWeights[key]}
+                      onChange={(e) =>
+                        setConfig({
+                          ...config,
+                          comparisonWeights: {
+                            ...config.comparisonWeights,
+                            [key]: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-[#6E7484] pt-1">
+                Categorias disponíveis: {AI_TASK_CATEGORIES.length} · Agentes:{' '}
+                {AI_AGENT_ROLES.length}
+              </p>
+            </Panel>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

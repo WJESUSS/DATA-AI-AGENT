@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import { GoogleGenAI } from '@google/genai';
+import { generateJsonWithAI } from './ai/service/aiService.ts';
+import { AITaskCategory, AITaskType } from './ai/schemas/providerConfig.ts';
 
-export const ORCHESTRATOR_MODEL = 'gemini-helium';
+export const ORCHESTRATOR_MODEL = 'multi-ia';
 const MAX_SQL_ATTEMPTS = 2;
 const MAX_ORCHESTRATOR_RETRIES = 1;
 
@@ -135,26 +136,8 @@ const ALLOWED_PYTHON_TOOLS = new Set([
   'statistical_suite',
 ]);
 
-let cachedClient: GoogleGenAI | null = null;
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      'A variável de ambiente GEMINI_API_KEY não está configurada no servidor. Verifique Settings > Secrets.'
-    ) as Error & { statusCode?: number };
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient) {
-    cachedClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-  }
-  return cachedClient;
-}
-
 function isRetryable(err: unknown): boolean {
+  if ((err as { retryable?: boolean })?.retryable === true) return true;
   const msg = err instanceof Error ? err.message : String(err);
   return /\b(429|500|502|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded)\b/i.test(msg);
 }
@@ -163,25 +146,22 @@ async function callJsonGemini<T>(params: {
   systemInstruction: string;
   prompt: string;
   schema: Record<string, unknown>;
-}): Promise<T> {
-  const ai = getGeminiClient();
+  agentRole: AgentRoleId;
+  category?: AITaskCategory;
+  task?: AITaskType;
+}): Promise<{ data: T; provider: string; model: string }> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const interaction = await ai.interactions.create({
-        model: ORCHESTRATOR_MODEL,
-        input: params.prompt,
-        system_instruction: params.systemInstruction,
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: params.schema,
-        } as never,
+      const result = await generateJsonWithAI<T>({
+        agentRole: params.agentRole,
+        category: params.category,
+        task: params.task,
+        systemInstruction: params.systemInstruction,
+        prompt: params.prompt,
+        schema: params.schema,
       });
-      const text = interaction.output_text?.trim();
-      if (!text) throw new Error('Resposta JSON vazia do modelo Gemini.');
-      return JSON.parse(text) as T;
+      return { data: result.data, provider: result.provider, model: result.model };
     } catch (err) {
       lastErr = err;
       if (attempt < 2 && isRetryable(err)) {
@@ -425,8 +405,11 @@ export async function executeMultiAgentAnalysis(params: {
   /* ---------- ETAPA 1: AGENTE ORQUESTRADOR (planejamento estruturado) ---------- */
   const orchStart = performance.now();
   let plan: ExecutionPlan;
+  let orchestratorModel = ORCHESTRATOR_MODEL;
   try {
-    plan = await callJsonGemini<ExecutionPlan>({
+    const planResult = await callJsonGemini<ExecutionPlan>({
+      agentRole: 'orchestrator',
+      category: 'complex_reasoning',
       systemInstruction: [
         'Você é o AGENTE ORQUESTRADOR de uma plataforma profissional de análise de dados.',
         'Analise a pergunta do usuário em português, os metadados reais da tabela "dados" e o histórico recente.',
@@ -467,6 +450,9 @@ export async function executeMultiAgentAnalysis(params: {
         required: ['intent', 'rationale', 'requiresSql', 'requiresPython', 'requiresVisualization'],
       },
     });
+    plan = planResult.data;
+    orchestratorModel = planResult.model;
+    log('orchestrator', 'info', `Provedor de IA do planejamento: ${planResult.provider} (${planResult.model}).`);
 
     const rawArgsStr = (plan as unknown as { pythonArgsJson?: string }).pythonArgsJson;
     if (rawArgsStr && typeof rawArgsStr === 'string') {
@@ -534,32 +520,37 @@ export async function executeMultiAgentAnalysis(params: {
       attempts = i + 1;
       log('sql_agent', 'info', i === 0 ? `Gerando consulta SQL: ${goal}` : `Corrigindo consulta SQL (tentativa ${attempts}): ${lastError}`);
 
-      const sqlGen = await callJsonGemini<{ sql: string; explanation: string }>({
-        systemInstruction: [
-          'Você é o AGENTE SQL especializado em SQLite somente leitura.',
-          'Escreva UMA única consulta SELECT ou WITH ... SELECT válida para a tabela chamada exatamente "dados".',
-          'Use aspas duplas em nomes de colunas que contenham espaços ou caracteres especiais.',
-          'NUNCA use DROP, DELETE, UPDATE, INSERT, ALTER, CREATE, PRAGMA ou múltiplos statements.',
-          'Limite resultados com LIMIT (máximo 50).',
-        ].join('\n'),
-        prompt: [
-          `OBJETIVO SQL: ${goal}`,
-          `PERGUNTA ORIGINAL: ${params.question}`,
-          extraHint ? `ORIENTAÇÃO DE REEXECUÇÃO: ${extraHint}` : '',
-          lastError ? `ERRO DA TENTATIVA ANTERIOR: ${lastError}\nSQL ANTERIOR: ${lastSql}` : '',
-          `SCHEMA REAL DA TABELA "dados":\n${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`,
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
-        schema: {
-          type: 'object',
-          properties: {
-            sql: { type: 'string' },
-            explanation: { type: 'string' },
+      const sqlGen = (
+        await callJsonGemini<{ sql: string; explanation: string }>({
+          agentRole: 'sql_agent',
+          category: 'sql_generation',
+          task: 'generate_sql',
+          systemInstruction: [
+            'Você é o AGENTE SQL especializado em SQLite somente leitura.',
+            'Escreva UMA única consulta SELECT ou WITH ... SELECT válida para a tabela chamada exatamente "dados".',
+            'Use aspas duplas em nomes de colunas que contenham espaços ou caracteres especiais.',
+            'NUNCA use DROP, DELETE, UPDATE, INSERT, ALTER, CREATE, PRAGMA ou múltiplos statements.',
+            'Limite resultados com LIMIT (máximo 50).',
+          ].join('\n'),
+          prompt: [
+            `OBJETIVO SQL: ${goal}`,
+            `PERGUNTA ORIGINAL: ${params.question}`,
+            extraHint ? `ORIENTAÇÃO DE REEXECUÇÃO: ${extraHint}` : '',
+            lastError ? `ERRO DA TENTATIVA ANTERIOR: ${lastError}\nSQL ANTERIOR: ${lastSql}` : '',
+            `SCHEMA REAL DA TABELA "dados":\n${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+          schema: {
+            type: 'object',
+            properties: {
+              sql: { type: 'string' },
+              explanation: { type: 'string' },
+            },
+            required: ['sql', 'explanation'],
           },
-          required: ['sql', 'explanation'],
-        },
-      });
+        })
+      ).data;
 
       lastSql = sqlGen.sql;
       const execRes = await runPythonJson(params.sqlScriptPath, [], {
@@ -772,8 +763,12 @@ export async function executeMultiAgentAnalysis(params: {
     }
 
     const analystStart = performance.now();
-    analyst = await callJsonGemini<AnalystVerification>({
-      systemInstruction: [
+    analyst = (
+      await callJsonGemini<AnalystVerification>({
+        agentRole: 'analyst_agent',
+        category: 'statistical_interpretation',
+        task: 'interpret_results',
+        systemInstruction: [
         'Você é o AGENTE ANALISTA responsável por AUDITAR os resultados reais produzidos pelos agentes SQL e Python e redigir a resposta final em português do Brasil.',
         'REGRAS ESTRITAS:',
         '1. NUNCA invente números, nomes, datas ou conclusões. Use somente os números reais presentes nos outputs recebidos.',
@@ -814,8 +809,9 @@ export async function executeMultiAgentAnalysis(params: {
           },
         },
         required: ['approved', 'needsRetry', 'issuesFound', 'finalAnswer', 'metrics'],
-      },
-    });
+        },
+      })
+    ).data;
 
     const willRetry =
       round < MAX_ORCHESTRATOR_RETRIES &&
@@ -860,27 +856,31 @@ export async function executeMultiAgentAnalysis(params: {
         let nextTool = plan.pythonTool || 'get_descriptive_statistics';
         let nextArgs = plan.pythonArgs || {};
         try {
-          const replan = await callJsonGemini<{ tool: string; argsJson: string }>({
-            systemInstruction: [
-              'Você é o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas após revisão do Agente Analista.',
-              'Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.',
-              'Forneça argsJson (string JSON válida) somente com colunas reais da base.',
-            ].join('\n'),
-            prompt: [
-              `PERGUNTA: ${params.question}`,
-              `ORIENTAÇÃO DO ANALISTA: ${analyst.retryGuidance || analyst.retryReason || 'corrigir argumentos'}`,
-              `CHAMADA ANTERIOR: ${JSON.stringify({ tool: pythonResult?.tool, args: pythonResult?.arguments, error: pythonResult?.error })}`,
-              `METADADOS REAIS:\n${JSON.stringify(dsMeta.geminiContext)}`,
-            ].join('\n\n'),
-            schema: {
-              type: 'object',
-              properties: {
-                tool: { type: 'string' },
-                argsJson: { type: 'string' },
+          const replan = (
+            await callJsonGemini<{ tool: string; argsJson: string }>({
+              agentRole: 'orchestrator',
+              category: 'complex_reasoning',
+              systemInstruction: [
+                'Você é o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas após revisão do Agente Analista.',
+                'Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.',
+                'Forneça argsJson (string JSON válida) somente com colunas reais da base.',
+              ].join('\n'),
+              prompt: [
+                `PERGUNTA: ${params.question}`,
+                `ORIENTAÇÃO DO ANALISTA: ${analyst.retryGuidance || analyst.retryReason || 'corrigir argumentos'}`,
+                `CHAMADA ANTERIOR: ${JSON.stringify({ tool: pythonResult?.tool, args: pythonResult?.arguments, error: pythonResult?.error })}`,
+                `METADADOS REAIS:\n${JSON.stringify(dsMeta.geminiContext)}`,
+              ].join('\n\n'),
+              schema: {
+                type: 'object',
+                properties: {
+                  tool: { type: 'string' },
+                  argsJson: { type: 'string' },
+                },
+                required: ['tool', 'argsJson'],
               },
-              required: ['tool', 'argsJson'],
-            },
-          });
+            })
+          ).data;
           if (ALLOWED_PYTHON_TOOLS.has(replan.tool)) {
             nextTool = replan.tool;
           }
@@ -920,7 +920,7 @@ export async function executeMultiAgentAnalysis(params: {
     status,
     retryCount,
     totalDurationMs,
-    model: ORCHESTRATOR_MODEL,
+    model: orchestratorModel,
     plan,
     steps,
     logs,

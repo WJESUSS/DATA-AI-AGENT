@@ -36,6 +36,8 @@ import { explainSqlWithAi, generateSqlWithAi } from './server/sqlAiHelper.ts';
 import { generatePythonAnalysisCode } from './server/pythonAiHelper.ts';
 import { recommendChartWithAi } from './server/biAiHelper.ts';
 import { generateExecutiveNarrative } from './server/reportAiHelper.ts';
+import { createAiRouter } from './server/ai/api/aiRoutes.ts';
+import { getAIService } from './server/ai/service/aiService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -340,6 +342,9 @@ api.use(requireCsrfCheck);
 api.get('/health', (_req, res) => {
   res.json({ ok: true, engine: 'python3-pandas', formats: ['csv', 'xlsx', 'xls'] });
 });
+
+/* ---------- Camada Multi-IA (Strategy/Factory/Registry/Router/Fallback) ---------- */
+api.use('/ai', createAiRouter(getAIService()));
 
 /* Listar datasets da sessão */
 api.get('/datasets', (req: SessionRequest, res) => {
@@ -1039,10 +1044,18 @@ function loadSessionDatasetForAgent(
 }
 
 api.get('/agents/status', (_req, res) => {
+  const aiProviders = getAIService().listProviders();
   res.json({
     ok: true,
-    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    configured: aiProviders.some((provider) => provider.configured && provider.enabled),
     model: ORCHESTRATOR_MODEL,
+    providers: aiProviders.map((provider) => ({
+      id: provider.id,
+      label: provider.label,
+      model: provider.model,
+      enabled: provider.enabled,
+      configured: provider.configured,
+    })),
     agents: [
       'Agente Orquestrador',
       'Agente SQL',

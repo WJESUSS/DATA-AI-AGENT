@@ -11,6 +11,8 @@ export type NavRoute =
   | 'dashboards'
   | 'reports'
   | 'history'
+  | 'ai_center'
+  | 'ai_config'
   | 'settings';
 
 export type ColumnType = 'string' | 'number' | 'date' | 'boolean' | 'integer' | 'float' | 'datetime';

@@ -2,9 +2,9 @@
 import "dotenv/config";
 import crypto3 from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
-import fs4 from "node:fs";
+import fs6 from "node:fs";
 import os from "node:os";
-import path3 from "node:path";
+import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
 import express from "express";
@@ -437,9 +437,1941 @@ async function runDataAgent(params) {
 // server/orchestrator.ts
 import crypto from "node:crypto";
 import { execFile as execFile2 } from "node:child_process";
+import fs4 from "node:fs";
+
+// server/ai/context/aiContext.ts
+var AIContext = class {
+  constructor(strategy) {
+    this.strategy = strategy;
+  }
+  setStrategy(strategy) {
+    this.strategy = strategy;
+  }
+  getStrategy() {
+    return this.strategy;
+  }
+  get providerId() {
+    return this.strategy.id;
+  }
+  generateResponse(request) {
+    return this.strategy.generateResponse(request);
+  }
+  analyzeData(request) {
+    return this.strategy.analyzeData(request);
+  }
+  generateSQL(request) {
+    return this.strategy.generateSQL(request);
+  }
+  generatePython(request) {
+    return this.strategy.generatePython(request);
+  }
+  interpretResults(request) {
+    return this.strategy.interpretResults(request);
+  }
+  checkConnection() {
+    return this.strategy.checkConnection();
+  }
+  getCapabilities() {
+    return this.strategy.getCapabilities();
+  }
+};
+
+// server/ai/schemas/providerConfig.ts
+var AI_PROVIDER_IDS = [
+  "gemini",
+  "claude",
+  "deepseek",
+  "openai"
+];
+function isAIProviderId(value) {
+  return typeof value === "string" && AI_PROVIDER_IDS.includes(value);
+}
+var AI_TASK_CATEGORIES = [
+  "general_question",
+  "data_analysis",
+  "sql_generation",
+  "python_generation",
+  "statistical_interpretation",
+  "executive_report",
+  "complex_reasoning"
+];
+var AI_AGENT_ROLES = [
+  "orchestrator",
+  "sql_agent",
+  "python_agent",
+  "viz_agent",
+  "analyst_agent"
+];
+function isAIAgentRole(value) {
+  return typeof value === "string" && AI_AGENT_ROLES.includes(value);
+}
+
+// server/ai/shared/errors.ts
+var STATUS_BY_KIND = {
+  auth: 403,
+  rate_limit: 429,
+  timeout: 504,
+  unavailable: 503,
+  invalid_response: 502,
+  blocked: 403,
+  unknown: 502
+};
+var AIProviderError = class extends Error {
+  constructor(params) {
+    super(params.message, params.cause ? { cause: params.cause } : void 0);
+    this.name = "AIProviderError";
+    this.kind = params.kind ?? "unknown";
+    this.provider = params.provider;
+    this.statusCode = params.statusCode ?? STATUS_BY_KIND[this.kind];
+    this.retryable = params.retryable ?? ["rate_limit", "timeout", "unavailable"].includes(this.kind);
+  }
+};
+function mapHttpError(provider, status, body) {
+  const detail = body.trim().slice(0, 240);
+  if (status === 401 || status === 403) {
+    return new AIProviderError({
+      provider,
+      kind: "auth",
+      message: `Falha de autentica\xE7\xE3o na API de ${provider}. Verifique a chave configurada no servidor. ${detail}`.trim()
+    });
+  }
+  if (status === 429) {
+    return new AIProviderError({
+      provider,
+      kind: "rate_limit",
+      message: `Limite de requisi\xE7\xF5es atingido em ${provider}. Aguarde e tente novamente. ${detail}`.trim()
+    });
+  }
+  if (status === 408 || status === 504) {
+    return new AIProviderError({
+      provider,
+      kind: "timeout",
+      message: `Tempo esgotado ao comunicar com ${provider}.`
+    });
+  }
+  if (status >= 500) {
+    return new AIProviderError({
+      provider,
+      kind: "unavailable",
+      message: `${provider} est\xE1 indispon\xEDvel no momento (HTTP ${status}). ${detail}`.trim()
+    });
+  }
+  return new AIProviderError({
+    provider,
+    kind: "unknown",
+    message: `Erro da API de ${provider} (HTTP ${status}). ${detail}`.trim()
+  });
+}
+function normalizeUnknownError(provider, err) {
+  if (err instanceof AIProviderError) return err;
+  const raw = err instanceof Error ? err.message : String(err);
+  if (/abort|timeout|timed out|ETIMEDOUT/i.test(raw)) {
+    return new AIProviderError({
+      provider,
+      kind: "timeout",
+      message: `Tempo esgotado ao comunicar com o provedor de IA.`,
+      cause: err
+    });
+  }
+  if (/fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(raw)) {
+    return new AIProviderError({
+      provider,
+      kind: "unavailable",
+      message: `N\xE3o foi poss\xEDvel conectar ao provedor de IA: ${raw.slice(0, 200)}`,
+      cause: err
+    });
+  }
+  return new AIProviderError({
+    provider,
+    kind: "unknown",
+    message: raw.slice(0, 300) || "Erro desconhecido ao chamar o provedor de IA.",
+    cause: err
+  });
+}
+
+// server/ai/factory/aiProviderFactory.ts
+var AIProviderFactory = class {
+  constructor(registry, settingsStore, usageTracker) {
+    this.registry = registry;
+    this.settingsStore = settingsStore;
+    this.usageTracker = usageTracker;
+  }
+  hasApiKey(id) {
+    const config = this.settingsStore.getProvider(id);
+    return Boolean(process.env[config.apiKeyEnv]?.trim());
+  }
+  isEnabled(id) {
+    return this.settingsStore.getProvider(id).enabled;
+  }
+  isConfigured(id) {
+    return this.isEnabled(id) && this.hasApiKey(id);
+  }
+  getRuntimeConfig(id) {
+    const config = this.settingsStore.getProvider(id);
+    const apiKey = process.env[config.apiKeyEnv]?.trim() ?? "";
+    return {
+      id,
+      model: config.model,
+      apiKey,
+      baseUrl: config.baseUrl,
+      timeoutMs: this.settingsStore.get().requestTimeoutMs,
+      inputCostPerMillion: config.inputCostPerMillion,
+      outputCostPerMillion: config.outputCostPerMillion
+    };
+  }
+  create(id) {
+    const config = this.settingsStore.getProvider(id);
+    if (!config.enabled) {
+      throw new AIProviderError({
+        provider: id,
+        kind: "blocked",
+        statusCode: 503,
+        message: `O provedor ${config.label} est\xE1 desativado nas configura\xE7\xF5es de IA.`
+      });
+    }
+    if (!this.hasApiKey(id)) {
+      throw new AIProviderError({
+        provider: id,
+        kind: "unavailable",
+        statusCode: 503,
+        message: `O provedor ${config.label} n\xE3o est\xE1 configurado. Defina ${config.apiKeyEnv} no ambiente do servidor.`
+      });
+    }
+    const limit = this.usageTracker.checkLimits(config);
+    if (!limit.allowed) {
+      throw new AIProviderError({
+        provider: id,
+        kind: "rate_limit",
+        message: limit.reason ?? "Limite de uso atingido."
+      });
+    }
+    return this.registry.create(id, this.getRuntimeConfig(id));
+  }
+  /** Cria a estratégia apenas para consultar capacidades, sem exigir credencial. */
+  describe(id) {
+    return this.registry.create(id, this.getRuntimeConfig(id)).getCapabilities();
+  }
+  availableIds() {
+    return AI_PROVIDER_IDS.filter((id) => this.isConfigured(id));
+  }
+};
+
+// server/ai/fallback/fallbackManager.ts
+var FALLBACK_ELIGIBLE = /* @__PURE__ */ new Set([
+  "unavailable",
+  "timeout",
+  "rate_limited",
+  "auth_error",
+  "error"
+]);
+var FallbackManager = class {
+  async run(params) {
+    const order = [params.primary, ...params.candidates.filter((id) => id !== params.primary)];
+    const attempts = [];
+    let last = null;
+    for (const provider of order) {
+      const response = await params.run(provider);
+      last = response;
+      attempts.push({
+        provider,
+        status: response.status,
+        execution_time: response.execution_time,
+        error_message: response.error_message
+      });
+      if (response.status === "success") {
+        return {
+          ...response,
+          fallback_from: provider !== params.primary ? params.primary : void 0,
+          attempts
+        };
+      }
+      const canContinue = params.allowFallback && params.mode === "auto" && FALLBACK_ELIGIBLE.has(response.status);
+      if (!canContinue) {
+        return { ...response, attempts };
+      }
+    }
+    return { ...last, attempts };
+  }
+};
+
+// server/ai/router/intelligentRouter.ts
+var CATEGORY_REQUIREMENTS = {
+  general_question: ["text"],
+  data_analysis: ["analysis", "text"],
+  sql_generation: ["sql", "text"],
+  python_generation: ["python", "text"],
+  statistical_interpretation: ["interpretation", "text"],
+  executive_report: ["report", "text"],
+  complex_reasoning: ["reasoning", "text"]
+};
+var IntelligentRouter = class {
+  constructor(factory, settingsStore, usageTracker) {
+    this.factory = factory;
+    this.settingsStore = settingsStore;
+    this.usageTracker = usageTracker;
+  }
+  ranking(request) {
+    const settings = this.settingsStore.get();
+    const required = CATEGORY_REQUIREMENTS[request.category] ?? ["text"];
+    const rule = settings.routingRules[request.category] ?? [];
+    const assignment = request.agentRole ? settings.agentAssignments[request.agentRole] : "auto";
+    const ids = this.factory.availableIds();
+    if (ids.length === 0) {
+      throw new AIProviderError({
+        kind: "unavailable",
+        statusCode: 503,
+        message: "Nenhum provedor de IA habilitado e configurado. Defina ao menos uma chave de API no ambiente do servidor (GEMINI_API_KEY, ANTHROPIC_API_KEY, DEEPSEEK_API_KEY ou OPENAI_API_KEY)."
+      });
+    }
+    const candidates = [];
+    for (const id of ids) {
+      const config = settings.providers[id];
+      const limit = this.usageTracker.checkLimits(config);
+      if (!limit.allowed) continue;
+      const capabilities = this.factory.describe(id).capabilities;
+      const stats = this.usageTracker.getStats(id);
+      const reasons = [];
+      let score = 0;
+      for (const capability of required) {
+        if (capabilities.includes(capability)) {
+          score += 25;
+          reasons.push(`Capacidade ${capability} atendida`);
+        } else {
+          score -= 30;
+          reasons.push(`Capacidade ${capability} ausente`);
+        }
+      }
+      if (assignment !== "auto" && assignment === id) {
+        score += 200;
+        reasons.push("Atribui\xE7\xE3o configurada para este agente");
+      }
+      const ruleIndex = rule.indexOf(id);
+      if (ruleIndex >= 0) {
+        score += 50 - ruleIndex * 10;
+        reasons.push(`Regra de roteamento para ${request.category} (posi\xE7\xE3o ${ruleIndex + 1})`);
+      }
+      score += config.priority * 2;
+      reasons.push(`Prioridade configurada ${config.priority}`);
+      if (stats.calls > 0) {
+        const failureRate = stats.failures / stats.calls;
+        if (failureRate > 0) {
+          const penalty = Math.round(failureRate * 40);
+          score -= penalty;
+          reasons.push(`Taxa de falhas ${(failureRate * 100).toFixed(0)}% (\u2212${penalty})`);
+        }
+      }
+      if (stats.lastError && stats.failures > stats.successes) {
+        score -= 15;
+        reasons.push("\xDAltimo estado conhecido indica indisponibilidade");
+      }
+      if (stats.avgLatencyMs > 0) {
+        const latencyScore = Math.max(0, 15 - stats.avgLatencyMs / 1e3);
+        score += latencyScore;
+        reasons.push(`Lat\xEAncia m\xE9dia ${stats.avgLatencyMs} ms (+${latencyScore.toFixed(1)})`);
+      } else {
+        score += 7.5;
+        reasons.push("Sem hist\xF3rico de lat\xEAncia (neutro)");
+      }
+      const estimatedCost = 1500 / 1e6 * config.inputCostPerMillion + 700 / 1e6 * config.outputCostPerMillion;
+      score -= estimatedCost;
+      reasons.push(`Custo estimado por chamada US$ ${estimatedCost.toFixed(5)}`);
+      candidates.push({ provider: id, score: Math.round(score * 100) / 100, reasons });
+    }
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const pa = settings.providers[a.provider].priority;
+      const pb = settings.providers[b.provider].priority;
+      if (pb !== pa) return pb - pa;
+      return a.provider.localeCompare(b.provider);
+    });
+    if (candidates.length === 0) {
+      throw new AIProviderError({
+        kind: "rate_limit",
+        statusCode: 429,
+        message: "Todos os provedores configurados atingiram limites de uso ou or\xE7amento. Ajuste os limites em Configura\xE7\xE3o de IA."
+      });
+    }
+    return candidates;
+  }
+  select(request) {
+    const candidates = this.ranking(request);
+    const [best] = candidates;
+    return {
+      provider: best.provider,
+      score: best.score,
+      reasons: best.reasons,
+      candidates
+    };
+  }
+  rank(request) {
+    return this.ranking(request);
+  }
+};
+
+// server/ai/config/providerSettingsStore.ts
 import fs2 from "node:fs";
+import path2 from "node:path";
+function envValue(name) {
+  const value = process.env[name]?.trim();
+  return value || void 0;
+}
+function defaultAISettings() {
+  const providers = {
+    gemini: {
+      id: "gemini",
+      label: "Google Gemini",
+      enabled: true,
+      model: envValue("GEMINI_MODEL") ?? "gemini-helium",
+      apiKeyEnv: "GEMINI_API_KEY",
+      baseUrl: envValue("GEMINI_BASE_URL") ?? "https://generativelanguage.googleapis.com/v1beta",
+      priority: 8,
+      maxRequestsPerDay: 500,
+      monthlyBudgetUsd: 20,
+      inputCostPerMillion: 0.15,
+      outputCostPerMillion: 0.6
+    },
+    claude: {
+      id: "claude",
+      label: "Claude (Anthropic)",
+      enabled: true,
+      model: envValue("ANTHROPIC_MODEL") ?? "claude-sonnet-4-5",
+      apiKeyEnv: "ANTHROPIC_API_KEY",
+      baseUrl: envValue("ANTHROPIC_BASE_URL") ?? "https://api.anthropic.com",
+      priority: 7,
+      maxRequestsPerDay: 500,
+      monthlyBudgetUsd: 20,
+      inputCostPerMillion: 3,
+      outputCostPerMillion: 15
+    },
+    deepseek: {
+      id: "deepseek",
+      label: "DeepSeek",
+      enabled: true,
+      model: envValue("DEEPSEEK_MODEL") ?? "deepseek-chat",
+      apiKeyEnv: "DEEPSEEK_API_KEY",
+      baseUrl: envValue("DEEPSEEK_BASE_URL") ?? "https://api.deepseek.com",
+      priority: 6,
+      maxRequestsPerDay: 500,
+      monthlyBudgetUsd: 20,
+      inputCostPerMillion: 0.27,
+      outputCostPerMillion: 1.1
+    },
+    openai: {
+      id: "openai",
+      label: "ChatGPT (OpenAI)",
+      enabled: true,
+      model: envValue("OPENAI_MODEL") ?? "gpt-4o-mini",
+      apiKeyEnv: "OPENAI_API_KEY",
+      baseUrl: envValue("OPENAI_BASE_URL") ?? "https://api.openai.com/v1",
+      priority: 7,
+      maxRequestsPerDay: 500,
+      monthlyBudgetUsd: 20,
+      inputCostPerMillion: 0.15,
+      outputCostPerMillion: 0.6
+    }
+  };
+  const agentAssignments = {
+    orchestrator: "auto",
+    sql_agent: "auto",
+    python_agent: "auto",
+    viz_agent: "auto",
+    analyst_agent: "auto"
+  };
+  return {
+    mode: "auto",
+    defaultProvider: "gemini",
+    providers,
+    agentAssignments,
+    routingRules: {},
+    allowFallback: true,
+    sharingPolicy: "allowed",
+    requestTimeoutMs: 6e4,
+    comparisonWeights: { content: 0.3, numbers: 0.2, structure: 0.2, length: 0.15, latency: 0.15 }
+  };
+}
+function defaultSettingsFilePath() {
+  return path2.resolve(process.cwd(), "data", "ai", "providers.json");
+}
+function clampNumber(value, min, max, fallback) {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+function sanitizeProviderConfig(base, patch) {
+  if (!patch) return { ...base };
+  return {
+    ...base,
+    enabled: typeof patch.enabled === "boolean" ? patch.enabled : base.enabled,
+    model: typeof patch.model === "string" && patch.model.trim() ? patch.model.trim().slice(0, 120) : base.model,
+    priority: clampNumber(patch.priority, 0, 100, base.priority),
+    maxRequestsPerDay: Math.round(
+      clampNumber(patch.maxRequestsPerDay, 0, 1e5, base.maxRequestsPerDay)
+    ),
+    monthlyBudgetUsd: clampNumber(patch.monthlyBudgetUsd, 0, 1e5, base.monthlyBudgetUsd),
+    inputCostPerMillion: clampNumber(
+      patch.inputCostPerMillion,
+      0,
+      1e4,
+      base.inputCostPerMillion
+    ),
+    outputCostPerMillion: clampNumber(
+      patch.outputCostPerMillion,
+      0,
+      1e4,
+      base.outputCostPerMillion
+    )
+  };
+}
+var ProviderSettingsStore = class {
+  constructor(filePath = defaultSettingsFilePath()) {
+    this.filePath = filePath;
+    this.settings = this.load();
+  }
+  load() {
+    const defaults = defaultAISettings();
+    let persisted = {};
+    try {
+      if (fs2.existsSync(this.filePath)) {
+        persisted = JSON.parse(fs2.readFileSync(this.filePath, "utf-8"));
+      }
+    } catch {
+      persisted = {};
+    }
+    const providers = {};
+    for (const id of AI_PROVIDER_IDS) {
+      providers[id] = sanitizeProviderConfig(
+        defaults.providers[id],
+        persisted.providers?.[id]
+      );
+    }
+    const agentAssignments = { ...defaults.agentAssignments };
+    if (persisted.agentAssignments && typeof persisted.agentAssignments === "object") {
+      for (const [role, value] of Object.entries(persisted.agentAssignments)) {
+        if (isAIAgentRole(role) && (value === "auto" || isAIProviderId(value))) {
+          agentAssignments[role] = value;
+        }
+      }
+    }
+    const routingRules = {};
+    if (persisted.routingRules && typeof persisted.routingRules === "object") {
+      for (const category of AI_TASK_CATEGORIES) {
+        const list = persisted.routingRules[category];
+        if (Array.isArray(list)) {
+          routingRules[category] = list.filter(isAIProviderId);
+        }
+      }
+    }
+    const mode = persisted.mode === "manual" || persisted.mode === "auto" || persisted.mode === "compare" ? persisted.mode : defaults.mode;
+    const sharingPolicy = persisted.sharingPolicy === "blocked" || persisted.sharingPolicy === "ask" ? persisted.sharingPolicy : "allowed";
+    return {
+      ...defaults,
+      mode,
+      defaultProvider: isAIProviderId(persisted.defaultProvider) ? persisted.defaultProvider : defaults.defaultProvider,
+      providers,
+      agentAssignments,
+      routingRules,
+      allowFallback: typeof persisted.allowFallback === "boolean" ? persisted.allowFallback : defaults.allowFallback,
+      sharingPolicy,
+      requestTimeoutMs: Math.round(
+        clampNumber(persisted.requestTimeoutMs, 5e3, 18e4, defaults.requestTimeoutMs)
+      ),
+      comparisonWeights: {
+        content: clampNumber(persisted.comparisonWeights?.content, 0, 1, defaults.comparisonWeights.content),
+        numbers: clampNumber(persisted.comparisonWeights?.numbers, 0, 1, defaults.comparisonWeights.numbers),
+        structure: clampNumber(persisted.comparisonWeights?.structure, 0, 1, defaults.comparisonWeights.structure),
+        length: clampNumber(persisted.comparisonWeights?.length, 0, 1, defaults.comparisonWeights.length),
+        latency: clampNumber(persisted.comparisonWeights?.latency, 0, 1, defaults.comparisonWeights.latency)
+      }
+    };
+  }
+  get() {
+    return structuredClone(this.settings);
+  }
+  getProvider(id) {
+    return { ...this.settings.providers[id] };
+  }
+  update(patch) {
+    const current = this.settings;
+    const providers = { ...current.providers };
+    if (patch.providers && typeof patch.providers === "object") {
+      for (const id of AI_PROVIDER_IDS) {
+        const incoming = patch.providers[id];
+        if (incoming) providers[id] = sanitizeProviderConfig(providers[id], incoming);
+      }
+    }
+    const agentAssignments = { ...current.agentAssignments };
+    if (patch.agentAssignments && typeof patch.agentAssignments === "object") {
+      for (const [role, value] of Object.entries(patch.agentAssignments)) {
+        if (isAIAgentRole(role) && (value === "auto" || isAIProviderId(value))) {
+          agentAssignments[role] = value;
+        }
+      }
+    }
+    const routingRules = { ...current.routingRules };
+    if (patch.routingRules && typeof patch.routingRules === "object") {
+      for (const category of AI_TASK_CATEGORIES) {
+        const list = patch.routingRules[category];
+        if (Array.isArray(list)) routingRules[category] = list.filter(isAIProviderId);
+      }
+    }
+    this.settings = {
+      ...current,
+      mode: patch.mode === "manual" || patch.mode === "auto" || patch.mode === "compare" ? patch.mode : current.mode,
+      defaultProvider: isAIProviderId(patch.defaultProvider) ? patch.defaultProvider : current.defaultProvider,
+      providers,
+      agentAssignments,
+      routingRules,
+      allowFallback: typeof patch.allowFallback === "boolean" ? patch.allowFallback : current.allowFallback,
+      sharingPolicy: patch.sharingPolicy === "blocked" || patch.sharingPolicy === "ask" ? patch.sharingPolicy : patch.sharingPolicy === "allowed" ? "allowed" : current.sharingPolicy,
+      requestTimeoutMs: Math.round(
+        clampNumber(patch.requestTimeoutMs, 5e3, 18e4, current.requestTimeoutMs)
+      ),
+      comparisonWeights: patch.comparisonWeights ? {
+        content: clampNumber(patch.comparisonWeights.content, 0, 1, current.comparisonWeights.content),
+        numbers: clampNumber(patch.comparisonWeights.numbers, 0, 1, current.comparisonWeights.numbers),
+        structure: clampNumber(patch.comparisonWeights.structure, 0, 1, current.comparisonWeights.structure),
+        length: clampNumber(patch.comparisonWeights.length, 0, 1, current.comparisonWeights.length),
+        latency: clampNumber(patch.comparisonWeights.latency, 0, 1, current.comparisonWeights.latency)
+      } : current.comparisonWeights
+    };
+    this.persist();
+    return this.get();
+  }
+  updateProvider(id, patch) {
+    this.settings.providers[id] = sanitizeProviderConfig(this.settings.providers[id], patch);
+    this.persist();
+    return { ...this.settings.providers[id] };
+  }
+  persist() {
+    try {
+      fs2.mkdirSync(path2.dirname(this.filePath), { recursive: true });
+      fs2.writeFileSync(this.filePath, JSON.stringify(this.settings, null, 2), "utf-8");
+    } catch {
+    }
+  }
+};
+
+// server/ai/usage/usageTracker.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
+function emptyProviderState() {
+  return {
+    calls: 0,
+    successes: 0,
+    failures: 0,
+    totalInputTokens: 0,
+    totalOutputTokens: 0,
+    estimatedCostUsd: 0,
+    totalLatencyMs: 0,
+    lastLatencyMs: null,
+    lastError: null,
+    lastUsedAt: null,
+    requestsToday: 0,
+    costTodayUsd: 0,
+    monthlyCostUsd: 0
+  };
+}
+function todayKey() {
+  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+}
+function monthKey() {
+  return (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+}
+function defaultUsageFilePath() {
+  return path3.resolve(process.cwd(), "data", "ai", "usage.json");
+}
+var UsageTracker = class {
+  constructor(filePath = defaultUsageFilePath()) {
+    this.filePath = filePath;
+    this.state = this.load();
+    this.rolloverWindows();
+  }
+  load() {
+    try {
+      if (fs3.existsSync(this.filePath)) {
+        const parsed = JSON.parse(fs3.readFileSync(this.filePath, "utf-8"));
+        if (parsed && parsed.providers) return parsed;
+      }
+    } catch {
+    }
+    return { dateKey: todayKey(), monthKey: monthKey(), providers: {} };
+  }
+  rolloverWindows() {
+    let changed = false;
+    if (this.state.dateKey !== todayKey()) {
+      this.state.dateKey = todayKey();
+      for (const id of AI_PROVIDER_IDS) {
+        const st = this.state.providers[id];
+        if (st) {
+          st.requestsToday = 0;
+          st.costTodayUsd = 0;
+        }
+      }
+      changed = true;
+    }
+    if (this.state.monthKey !== monthKey()) {
+      this.state.monthKey = monthKey();
+      for (const id of AI_PROVIDER_IDS) {
+        const st = this.state.providers[id];
+        if (st) st.monthlyCostUsd = 0;
+      }
+      changed = true;
+    }
+    if (changed) this.persist();
+  }
+  providerState(id) {
+    this.rolloverWindows();
+    if (!this.state.providers[id]) this.state.providers[id] = emptyProviderState();
+    return this.state.providers[id];
+  }
+  getStats(id) {
+    const st = this.providerState(id);
+    return {
+      provider: id,
+      calls: st.calls,
+      successes: st.successes,
+      failures: st.failures,
+      totalInputTokens: st.totalInputTokens,
+      totalOutputTokens: st.totalOutputTokens,
+      estimatedCostUsd: Math.round(st.estimatedCostUsd * 1e6) / 1e6,
+      avgLatencyMs: st.calls > 0 ? Math.round(st.totalLatencyMs / st.calls) : 0,
+      lastLatencyMs: st.lastLatencyMs,
+      lastError: st.lastError,
+      lastUsedAt: st.lastUsedAt,
+      requestsToday: st.requestsToday,
+      costTodayUsd: Math.round(st.costTodayUsd * 1e6) / 1e6
+    };
+  }
+  checkLimits(config) {
+    const st = this.providerState(config.id);
+    if (config.maxRequestsPerDay > 0 && st.requestsToday >= config.maxRequestsPerDay) {
+      return {
+        allowed: false,
+        reason: `Limite di\xE1rio de ${config.maxRequestsPerDay} chamadas atingido para ${config.label}.`
+      };
+    }
+    if (config.monthlyBudgetUsd > 0 && st.monthlyCostUsd >= config.monthlyBudgetUsd) {
+      return {
+        allowed: false,
+        reason: `Or\xE7amento mensal estimado de US$ ${config.monthlyBudgetUsd.toFixed(2)} atingido para ${config.label}.`
+      };
+    }
+    return { allowed: true };
+  }
+  record(id, response) {
+    const st = this.providerState(id);
+    st.calls += 1;
+    st.requestsToday += 1;
+    st.lastLatencyMs = response.execution_time;
+    st.totalLatencyMs += response.execution_time;
+    st.lastUsedAt = response.timestamp;
+    if (response.status === "success") {
+      st.successes += 1;
+    } else {
+      st.failures += 1;
+      st.lastError = response.error_message;
+    }
+    if (response.token_usage) {
+      st.totalInputTokens += response.token_usage.input_tokens;
+      st.totalOutputTokens += response.token_usage.output_tokens;
+    }
+    if (response.estimated_cost) {
+      st.estimatedCostUsd += response.estimated_cost;
+      st.costTodayUsd += response.estimated_cost;
+      st.monthlyCostUsd += response.estimated_cost;
+    }
+    this.persist();
+  }
+  persist() {
+    try {
+      fs3.mkdirSync(path3.dirname(this.filePath), { recursive: true });
+      fs3.writeFileSync(this.filePath, JSON.stringify(this.state, null, 2), "utf-8");
+    } catch {
+    }
+  }
+};
+
+// server/ai/shared/http.ts
+var fetchTransport = async (options) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  try {
+    const res = await fetch(options.url, {
+      method: options.method,
+      headers: {
+        ...options.body !== void 0 ? { "Content-Type": "application/json" } : {},
+        ...options.headers
+      },
+      body: options.body !== void 0 ? JSON.stringify(options.body) : void 0,
+      signal: controller.signal
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    return { status: res.status, ok: res.ok, text, json };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+function safeJsonParse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+function extractJson(text) {
+  const direct = safeJsonParse(text);
+  if (direct !== null) return direct;
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) {
+    const parsed = safeJsonParse(fenced[1].trim());
+    if (parsed !== null) return parsed;
+  }
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    return safeJsonParse(text.slice(start, end + 1));
+  }
+  return null;
+}
+
+// server/ai/providers/baseStrategy.ts
+var TASK_INSTRUCTIONS = {
+  generate_response: "Responda em portugu\xEAs do Brasil, de forma clara, objetiva e profissional.",
+  analyze_data: [
+    "Voc\xEA \xE9 um analista de dados s\xEAnior.",
+    "Use exclusivamente os n\xFAmeros e colunas fornecidos no contexto.",
+    "NUNCA invente valores, rankings ou conclus\xF5es que n\xE3o estejam nos dados.",
+    "Explique limita\xE7\xF5es quando os dados n\xE3o forem suficientes."
+  ].join(" "),
+  generate_sql: [
+    "Voc\xEA \xE9 um especialista em SQL.",
+    "Gere apenas UMA consulta SELECT ou WITH ... SELECT, somente leitura.",
+    "Use exclusivamente tabelas e colunas do schema fornecido.",
+    "Nunca gere DROP, DELETE, UPDATE, INSERT, ALTER, TRUNCATE ou m\xFAltiplos statements."
+  ].join(" "),
+  generate_python: [
+    "Voc\xEA \xE9 um cientista de dados especialista em Python, Pandas, NumPy e SciPy.",
+    "Escreva c\xF3digo seguro para um sandbox isolado, sem rede, sem acesso a arquivos e sem imports perigosos.",
+    "Use apenas nomes reais de colunas presentes nos metadados."
+  ].join(" "),
+  interpret_results: [
+    "Voc\xEA \xE9 um analista s\xEAnior interpretando resultados estat\xEDsticos.",
+    "Diferencie correla\xE7\xE3o de causalidade e s\xF3 afirme o que os resultados sustentarem."
+  ].join(" ")
+};
+function statusFromKind(kind) {
+  switch (kind) {
+    case "auth":
+      return "auth_error";
+    case "rate_limit":
+      return "rate_limited";
+    case "timeout":
+      return "timeout";
+    case "unavailable":
+      return "unavailable";
+    case "blocked":
+      return "blocked";
+    default:
+      return "error";
+  }
+}
+function round6(value) {
+  return Math.round(value * 1e6) / 1e6;
+}
+var BaseAIProviderStrategy = class {
+  constructor(runtime) {
+    this.runtime = runtime;
+  }
+  generateResponse(request) {
+    return this.run(request, "generate_response");
+  }
+  analyzeData(request) {
+    return this.run(request, "analyze_data");
+  }
+  generateSQL(request) {
+    return this.run(request, "generate_sql");
+  }
+  generatePython(request) {
+    return this.run(request, "generate_python");
+  }
+  interpretResults(request) {
+    return this.run(request, "interpret_results");
+  }
+  estimateCost(usage) {
+    if (!usage) return null;
+    const inputCost = usage.input_tokens / 1e6 * this.runtime.inputCostPerMillion;
+    const outputCost = usage.output_tokens / 1e6 * this.runtime.outputCostPerMillion;
+    return round6(inputCost + outputCost);
+  }
+  buildSystemInstruction(request) {
+    const parts = [
+      request.systemInstruction,
+      TASK_INSTRUCTIONS[request.task],
+      request.jsonSchema ? `Responda SOMENTE com um objeto JSON v\xE1lido (sem markdown) que satisfa\xE7a este JSON Schema:
+${JSON.stringify(request.jsonSchema)}` : ""
+    ];
+    return parts.filter(Boolean).join("\n\n");
+  }
+  async run(request, task) {
+    const start = performance.now();
+    const normalizedRequest = { ...request, task };
+    try {
+      const completion = await this.complete({
+        request: normalizedRequest,
+        systemInstruction: this.buildSystemInstruction(normalizedRequest),
+        prompt: request.prompt
+      });
+      return {
+        provider: this.id,
+        model: completion.model || this.runtime.model,
+        response_text: completion.text,
+        status: "success",
+        execution_time: Math.round(performance.now() - start),
+        token_usage: completion.usage ?? null,
+        estimated_cost: this.estimateCost(completion.usage),
+        tool_calls: completion.toolCalls ?? [],
+        error_message: null,
+        task,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    } catch (err) {
+      const normalized = normalizeUnknownError(this.id, err);
+      return {
+        provider: this.id,
+        model: this.runtime.model,
+        response_text: "",
+        status: statusFromKind(normalized.kind),
+        execution_time: Math.round(performance.now() - start),
+        token_usage: null,
+        estimated_cost: null,
+        tool_calls: [],
+        error_message: normalized.message,
+        task,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+  }
+};
+
+// server/ai/providers/claudeStrategy.ts
+var ANTHROPIC_VERSION = "2023-06-01";
+var ClaudeStrategy = class extends BaseAIProviderStrategy {
+  constructor(runtime, transport = fetchTransport) {
+    super(runtime);
+    this.transport = transport;
+    this.id = "claude";
+    this.label = "Claude (Anthropic)";
+  }
+  getCapabilities() {
+    return {
+      provider: this.id,
+      models: [this.runtime.model],
+      capabilities: [
+        "text",
+        "json",
+        "analysis",
+        "sql",
+        "python",
+        "interpretation",
+        "report",
+        "reasoning",
+        "tools",
+        "vision",
+        "long_context"
+      ],
+      supportsJsonMode: true,
+      supportsToolCalling: true,
+      maxContextTokens: 2e5,
+      modalities: ["text", "image", "file"],
+      notes: "Integra\xE7\xE3o via Messages API da Anthropic (JSON solicitado por instru\xE7\xE3o)."
+    };
+  }
+  headers() {
+    return {
+      "x-api-key": this.runtime.apiKey,
+      "anthropic-version": ANTHROPIC_VERSION
+    };
+  }
+  async complete(params) {
+    const history = params.request.messages.map((m) => `${m.role === "user" ? "Usu\xE1rio" : m.role === "assistant" ? "Assistente" : "Sistema"}: ${m.content}`).join("\n");
+    const userContent = [history, params.prompt].filter(Boolean).join("\n\n");
+    const res = await this.transport({
+      method: "POST",
+      url: `${this.runtime.baseUrl.replace(/\/$/, "")}/v1/messages`,
+      headers: this.headers(),
+      timeoutMs: this.runtime.timeoutMs,
+      body: {
+        model: this.runtime.model,
+        max_tokens: params.request.maxOutputTokens ?? 4096,
+        system: params.systemInstruction || void 0,
+        temperature: params.request.temperature,
+        messages: [{ role: "user", content: userContent }]
+      }
+    });
+    if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
+    const parsed = res.json ?? {};
+    const text = (parsed.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join("\n").trim();
+    if (!text) {
+      throw new AIProviderError({
+        provider: this.id,
+        kind: "invalid_response",
+        message: "O Claude retornou uma resposta vazia."
+      });
+    }
+    const usage = parsed.usage ? {
+      input_tokens: Number(parsed.usage.input_tokens ?? 0),
+      output_tokens: Number(parsed.usage.output_tokens ?? 0),
+      total_tokens: Number(parsed.usage.input_tokens ?? 0) + Number(parsed.usage.output_tokens ?? 0)
+    } : null;
+    const toolCalls = (parsed.content ?? []).filter((block) => block.type === "tool_use").map((block) => ({
+      id: block.id,
+      name: block.name ?? "tool",
+      arguments: block.input && typeof block.input === "object" ? block.input : {}
+    }));
+    return { text, model: parsed.model || this.runtime.model, usage, toolCalls };
+  }
+  async checkConnection() {
+    const start = performance.now();
+    try {
+      const res = await this.transport({
+        method: "GET",
+        url: `${this.runtime.baseUrl.replace(/\/$/, "")}/v1/models`,
+        headers: this.headers(),
+        timeoutMs: Math.min(this.runtime.timeoutMs, 15e3)
+      });
+      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
+      return {
+        provider: this.id,
+        status: "connected",
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: Math.round(performance.now() - start),
+        model: this.runtime.model,
+        message: "Conex\xE3o validada diretamente com a API da Anthropic."
+      };
+    } catch (err) {
+      const normalized = normalizeUnknownError(this.id, err);
+      const status = normalized.kind === "auth" ? "auth_error" : normalized.kind === "rate_limit" ? "limit_reached" : "unavailable";
+      return {
+        provider: this.id,
+        status,
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: Math.round(performance.now() - start),
+        model: this.runtime.model,
+        message: normalized.message
+      };
+    }
+  }
+};
+
+// server/ai/providers/shared/openAiCompatible.ts
+var OpenAICompatibleStrategy = class extends BaseAIProviderStrategy {
+  constructor(runtime, transport) {
+    super(runtime);
+    this.transport = transport;
+  }
+  chatUrl() {
+    return `${this.runtime.baseUrl.replace(/\/$/, "")}/chat/completions`;
+  }
+  modelsUrl() {
+    return `${this.runtime.baseUrl.replace(/\/$/, "")}/models`;
+  }
+  authHeaders() {
+    return { Authorization: `Bearer ${this.runtime.apiKey}` };
+  }
+  async complete(params) {
+    const messages = [];
+    if (params.systemInstruction) {
+      messages.push({ role: "system", content: params.systemInstruction });
+    }
+    for (const msg of params.request.messages) {
+      messages.push({ role: msg.role, content: msg.content });
+    }
+    messages.push({ role: "user", content: params.prompt });
+    const res = await this.transport({
+      method: "POST",
+      url: this.chatUrl(),
+      headers: this.authHeaders(),
+      timeoutMs: this.runtime.timeoutMs,
+      body: {
+        model: this.runtime.model,
+        messages,
+        temperature: params.request.temperature,
+        max_tokens: params.request.maxOutputTokens,
+        response_format: params.request.jsonSchema ? { type: "json_object" } : void 0
+      }
+    });
+    if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
+    const parsed = res.json ?? {};
+    const choice = parsed.choices?.[0]?.message;
+    const text = (choice?.content ?? "").trim();
+    if (!text) {
+      throw new AIProviderError({
+        provider: this.id,
+        kind: "invalid_response",
+        message: `O provedor ${this.id} retornou uma resposta vazia.`
+      });
+    }
+    const usage = parsed.usage ? {
+      input_tokens: Number(parsed.usage.prompt_tokens ?? 0),
+      output_tokens: Number(parsed.usage.completion_tokens ?? 0),
+      total_tokens: Number(
+        parsed.usage.total_tokens ?? Number(parsed.usage.prompt_tokens ?? 0) + Number(parsed.usage.completion_tokens ?? 0)
+      )
+    } : null;
+    const toolCalls = (choice?.tool_calls ?? []).map((call) => ({
+      id: call.id,
+      name: call.function?.name ?? "tool",
+      arguments: this.parseArguments(call.function?.arguments)
+    }));
+    return { text, model: parsed.model || this.runtime.model, usage, toolCalls };
+  }
+  parseArguments(raw) {
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return { raw };
+    }
+  }
+  async checkConnection() {
+    const start = performance.now();
+    try {
+      const res = await this.transport({
+        method: "GET",
+        url: this.modelsUrl(),
+        headers: this.authHeaders(),
+        timeoutMs: Math.min(this.runtime.timeoutMs, 15e3)
+      });
+      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
+      return {
+        provider: this.id,
+        status: "connected",
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: Math.round(performance.now() - start),
+        model: this.runtime.model,
+        message: "Conex\xE3o validada diretamente com a API do provedor."
+      };
+    } catch (err) {
+      const normalized = normalizeUnknownError(this.id, err);
+      return this.connectionStatusFromError(normalized, start);
+    }
+  }
+  connectionStatusFromError(err, start) {
+    const status = err.kind === "auth" ? "auth_error" : err.kind === "rate_limit" ? "limit_reached" : "unavailable";
+    return {
+      provider: this.id,
+      status,
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      latencyMs: Math.round(performance.now() - start),
+      model: this.runtime.model,
+      message: err.message
+    };
+  }
+};
+
+// server/ai/providers/deepseekStrategy.ts
+var DeepSeekStrategy = class extends OpenAICompatibleStrategy {
+  constructor(runtime, transport = fetchTransport) {
+    super(runtime, transport);
+    this.id = "deepseek";
+    this.label = "DeepSeek";
+  }
+  getCapabilities() {
+    return {
+      provider: this.id,
+      models: [this.runtime.model],
+      capabilities: [
+        "text",
+        "json",
+        "analysis",
+        "sql",
+        "python",
+        "interpretation",
+        "reasoning"
+      ],
+      supportsJsonMode: true,
+      supportsToolCalling: false,
+      maxContextTokens: 64e3,
+      modalities: ["text"],
+      notes: "API compat\xEDvel com Chat Completions; sem envio de ferramentas nesta integra\xE7\xE3o."
+    };
+  }
+};
+
+// server/ai/providers/geminiStrategy.ts
 import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
-var ORCHESTRATOR_MODEL = "gemini-helium";
+var cachedClient2 = null;
+function getClient(apiKey) {
+  if (!cachedClient2 || cachedClient2.apiKey !== apiKey) {
+    cachedClient2 = {
+      apiKey,
+      client: new GoogleGenAI2({
+        apiKey,
+        httpOptions: { headers: { "User-Agent": "data-ai-agent" } }
+      })
+    };
+  }
+  return cachedClient2.client;
+}
+function extractUsage(raw) {
+  const record = raw;
+  const usage = record?.usage ?? record?.usage_metadata ?? record?.usageMetadata;
+  if (!usage) return null;
+  const input = Number(
+    usage.input_tokens ?? usage.prompt_token_count ?? usage.inputTokenCount ?? 0
+  );
+  const output = Number(
+    usage.output_tokens ?? usage.candidates_token_count ?? usage.outputTokenCount ?? 0
+  );
+  const total = Number(usage.total_tokens ?? usage.total_token_count ?? input + output);
+  if (!input && !output && !total) return null;
+  return {
+    input_tokens: input,
+    output_tokens: output,
+    total_tokens: total || input + output
+  };
+}
+var defaultGeminiTransport = async (params) => {
+  const ai = getClient(params.apiKey);
+  const interaction = await ai.interactions.create({
+    model: params.model,
+    input: params.input,
+    system_instruction: params.systemInstruction,
+    store: false,
+    ...params.schema ? {
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: params.schema
+      }
+    } : {}
+  });
+  const record = interaction;
+  return {
+    text: record.output_text?.trim() || "",
+    model: record.model,
+    usage: extractUsage(interaction)
+  };
+};
+var GeminiStrategy = class extends BaseAIProviderStrategy {
+  constructor(runtime, transport = defaultGeminiTransport, httpTransport = fetchTransport) {
+    super(runtime);
+    this.transport = transport;
+    this.httpTransport = httpTransport;
+    this.id = "gemini";
+    this.label = "Google Gemini";
+  }
+  getCapabilities() {
+    return {
+      provider: this.id,
+      models: [this.runtime.model],
+      capabilities: [
+        "text",
+        "json",
+        "analysis",
+        "sql",
+        "python",
+        "interpretation",
+        "report",
+        "reasoning",
+        "tools",
+        "vision",
+        "long_context"
+      ],
+      supportsJsonMode: true,
+      supportsToolCalling: true,
+      maxContextTokens: 1e6,
+      modalities: ["text", "image", "audio", "file"],
+      notes: "Integra\xE7\xE3o via SDK oficial @google/genai (interactions API)."
+    };
+  }
+  async complete(params) {
+    const history = params.request.messages.map((m) => `${m.role === "user" ? "Usu\xE1rio" : m.role === "assistant" ? "Assistente" : "Sistema"}: ${m.content}`).join("\n");
+    const input = [history, params.prompt].filter(Boolean).join("\n\n");
+    const result = await this.transport({
+      apiKey: this.runtime.apiKey,
+      model: this.runtime.model,
+      input,
+      systemInstruction: params.systemInstruction || void 0,
+      schema: params.request.jsonSchema
+    });
+    if (!result.text.trim()) {
+      throw new Error("Resposta vazia do Gemini.");
+    }
+    return {
+      text: result.text,
+      model: result.model || this.runtime.model,
+      usage: result.usage ?? null
+    };
+  }
+  async checkConnection() {
+    const start = performance.now();
+    try {
+      const base = this.runtime.baseUrl.replace(/\/$/, "");
+      const res = await this.httpTransport({
+        method: "GET",
+        url: `${base}/models?key=${encodeURIComponent(this.runtime.apiKey)}`,
+        timeoutMs: Math.min(this.runtime.timeoutMs, 15e3)
+      });
+      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
+      return {
+        provider: this.id,
+        status: "connected",
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: Math.round(performance.now() - start),
+        model: this.runtime.model,
+        message: "Conex\xE3o validada diretamente com a API do Google Gemini."
+      };
+    } catch (err) {
+      const normalized = normalizeUnknownError(this.id, err);
+      const status = normalized.kind === "auth" ? "auth_error" : normalized.kind === "rate_limit" ? "limit_reached" : "unavailable";
+      return {
+        provider: this.id,
+        status,
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: Math.round(performance.now() - start),
+        model: this.runtime.model,
+        message: normalized.message
+      };
+    }
+  }
+};
+
+// server/ai/providers/openaiStrategy.ts
+var OpenAIStrategy = class extends OpenAICompatibleStrategy {
+  constructor(runtime, transport = fetchTransport) {
+    super(runtime, transport);
+    this.id = "openai";
+    this.label = "ChatGPT (OpenAI)";
+  }
+  getCapabilities() {
+    return {
+      provider: this.id,
+      models: [this.runtime.model],
+      capabilities: [
+        "text",
+        "json",
+        "analysis",
+        "sql",
+        "python",
+        "interpretation",
+        "report",
+        "reasoning",
+        "tools",
+        "vision"
+      ],
+      supportsJsonMode: true,
+      supportsToolCalling: true,
+      maxContextTokens: 128e3,
+      modalities: ["text", "image", "file"],
+      notes: "Integra\xE7\xE3o via API Chat Completions da OpenAI."
+    };
+  }
+};
+
+// server/ai/registry/providerRegistry.ts
+var ProviderRegistry = class {
+  constructor() {
+    this.creators = /* @__PURE__ */ new Map();
+  }
+  register(id, creator) {
+    this.creators.set(id, creator);
+    return this;
+  }
+  has(id) {
+    return this.creators.has(id);
+  }
+  list() {
+    return [...this.creators.keys()];
+  }
+  create(id, runtime) {
+    const creator = this.creators.get(id);
+    if (!creator) {
+      throw new AIProviderError({
+        provider: id,
+        kind: "unavailable",
+        message: `Provedor de IA n\xE3o registrado: ${id}.`
+      });
+    }
+    return creator(runtime);
+  }
+};
+function createDefaultProviderRegistry() {
+  return new ProviderRegistry().register("gemini", (runtime) => new GeminiStrategy(runtime)).register("claude", (runtime) => new ClaudeStrategy(runtime)).register("deepseek", (runtime) => new DeepSeekStrategy(runtime)).register("openai", (runtime) => new OpenAIStrategy(runtime));
+}
+
+// server/ai/schemas/aiRequest.ts
+var MAX_PROMPT_CHARS = 6e4;
+function normalizeAIRequest(input) {
+  const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+  if (!prompt) throw new Error('O campo "prompt" \xE9 obrigat\xF3rio.');
+  if (prompt.length > MAX_PROMPT_CHARS) {
+    throw new Error(`O prompt excede o limite de ${MAX_PROMPT_CHARS} caracteres.`);
+  }
+  return {
+    task: input.task ?? "generate_response",
+    category: input.category ?? "general_question",
+    prompt,
+    systemInstruction: input.systemInstruction?.trim() || void 0,
+    messages: Array.isArray(input.messages) ? input.messages.slice(-20) : [],
+    jsonSchema: input.jsonSchema,
+    temperature: input.temperature,
+    maxOutputTokens: input.maxOutputTokens,
+    provider: input.provider,
+    providers: Array.isArray(input.providers) ? input.providers : [],
+    mode: input.mode,
+    agentRole: input.agentRole,
+    allowExternalSharing: input.allowExternalSharing === true,
+    metadata: input.metadata ?? {}
+  };
+}
+
+// server/ai/service/aiService.ts
+var STATUS_TO_HTTP = {
+  success: 200,
+  error: 502,
+  timeout: 504,
+  auth_error: 403,
+  rate_limited: 429,
+  unavailable: 503,
+  blocked: 403
+};
+var STATUS_TO_KIND = {
+  success: "unknown",
+  error: "unknown",
+  timeout: "timeout",
+  auth_error: "auth",
+  rate_limited: "rate_limit",
+  unavailable: "unavailable",
+  blocked: "blocked"
+};
+function failureResponse(params) {
+  return {
+    provider: params.provider,
+    model: params.model,
+    response_text: "",
+    status: params.status,
+    execution_time: 0,
+    token_usage: null,
+    estimated_cost: null,
+    tool_calls: [],
+    error_message: params.message,
+    task: params.task,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function round(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+function normalizeLabel(label) {
+  return label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9% ]/g, " ").replace(/\s+/g, " ").trim().slice(0, 48);
+}
+function parseNumberToken(raw) {
+  let s = raw.trim().replace(/^R\$\s*/i, "").replace(/%$/, "").replace(/\s/g, "");
+  if (!s) return null;
+  const hasComma = s.includes(",");
+  const hasDot = s.includes(".");
+  if (hasComma && hasDot) {
+    if (s.lastIndexOf(",") > s.lastIndexOf(".")) {
+      s = s.replace(/\./g, "").replace(",", ".");
+    } else {
+      s = s.replace(/,/g, "");
+    }
+  } else if (hasComma) {
+    const parts = s.split(",");
+    s = parts.length === 2 && parts[1].length !== 3 ? s.replace(",", ".") : s.replace(/,/g, "");
+  } else if (hasDot) {
+    const parts = s.split(".");
+    if (parts.length > 2) s = s.replace(/\./g, "");
+    else if (parts[1]?.length === 3) s = s.replace(".", "");
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+function extractLabeledNumbers(text) {
+  const result = {};
+  const re = /([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9 _%/ºª.-]{2,48})\s*[:=]\s*(?:R\$\s*)?(-?\d[\d.,]*\d|-?\d)/g;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const label = normalizeLabel(match[1]);
+    const value = parseNumberToken(match[2]);
+    if (!label || value === null) continue;
+    if (!(label in result)) result[label] = value;
+  }
+  return result;
+}
+function evaluateQuality(response, weights) {
+  const text = response.response_text ?? "";
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const hasContent = response.status === "success" && text.trim().length > 0;
+  const hasNumbers = /\d/.test(text);
+  const hasStructure = /(^|\n)\s*([-*•]|\d+[.)]|#{1,4}\s|\|)/.test(text);
+  const lengthScore = Math.min(1, words / 150);
+  const latencyScore = Math.max(0, 1 - response.execution_time / 2e4);
+  const criteria = {
+    hasContent,
+    hasNumbers,
+    hasStructure,
+    lengthScore: round(lengthScore),
+    latencyScore: round(latencyScore)
+  };
+  const total = weights.content + weights.numbers + weights.structure + weights.length + weights.latency;
+  const raw = (hasContent ? weights.content : 0) + (hasNumbers ? weights.numbers : 0) + (hasStructure ? weights.structure : 0) + lengthScore * weights.length + latencyScore * weights.latency;
+  return { criteria, score: total > 0 ? Math.round(raw / total * 100) : 0 };
+}
+function buildComparison(prompt, entries, weights) {
+  void weights;
+  const perProvider = entries.map((entry) => ({
+    provider: entry.provider,
+    numbers: extractLabeledNumbers(entry.response.response_text),
+    text: entry.response.response_text,
+    status: entry.response.status
+  }));
+  const keys = /* @__PURE__ */ new Set();
+  for (const item of perProvider) for (const key of Object.keys(item.numbers)) keys.add(key);
+  const numericDivergences = [];
+  for (const key of keys) {
+    const values = {};
+    for (const item of perProvider) {
+      if (key in item.numbers) values[item.provider] = item.numbers[key];
+    }
+    if (Object.keys(values).length < 2) continue;
+    const nums = Object.values(values);
+    const max = Math.max(...nums);
+    const min = Math.min(...nums);
+    const reference = Math.max(Math.abs(max), Math.abs(min), 1);
+    const spreadPercent = round((max - min) / reference * 100, 1);
+    numericDivergences.push({
+      metric: key,
+      values,
+      spreadPercent,
+      divergent: spreadPercent > 10
+    });
+  }
+  const numberCounts = {};
+  for (const item of perProvider) {
+    numberCounts[item.provider] = Object.keys(item.numbers).length;
+  }
+  const counts = Object.values(numberCounts);
+  if (counts.length >= 2) {
+    const max = Math.max(...counts);
+    const min = Math.min(...counts);
+    numericDivergences.push({
+      metric: "quantidade de m\xE9tricas num\xE9ricas identificadas",
+      values: numberCounts,
+      spreadPercent: max > 0 ? round((max - min) / max * 100, 1) : 0,
+      divergent: max > 0 && max - min >= Math.max(2, max * 0.5)
+    });
+  }
+  numericDivergences.sort((a, b) => Number(b.divergent) - Number(a.divergent) || b.spreadPercent - a.spreadPercent);
+  const conceptualNotes = [];
+  const successful = perProvider.filter((item) => item.status === "success");
+  const failed = perProvider.filter((item) => item.status !== "success");
+  if (failed.length > 0) {
+    conceptualNotes.push(
+      `Provedores sem resposta v\xE1lida: ${failed.map((f) => f.provider).join(", ")}.`
+    );
+  }
+  const withNumbers = successful.filter((item) => Object.keys(item.numbers).length > 0);
+  const withoutNumbers = successful.filter((item) => Object.keys(item.numbers).length === 0);
+  if (withNumbers.length > 0 && withoutNumbers.length > 0) {
+    conceptualNotes.push(
+      `Respostas com n\xFAmeros (${withNumbers.map((i) => i.provider).join(", ")}) diferem das sem n\xFAmeros (${withoutNumbers.map((i) => i.provider).join(", ")}).`
+    );
+  }
+  const lengths = successful.map((item) => item.text.length);
+  if (lengths.length >= 2) {
+    const max = Math.max(...lengths);
+    const min = Math.max(1, Math.min(...lengths));
+    if (max / min >= 3) {
+      conceptualNotes.push(
+        "As respostas diferem bastante em extens\xE3o; verifique se a mais curta omitiu contexto relevante."
+      );
+    }
+  }
+  const caveat = successful.filter(
+    (item) => /(nao ha|não há|nao foi possivel|não foi possível|sem dados suficientes|limitad)/i.test(item.text)
+  );
+  if (caveat.length > 0 && caveat.length < successful.length) {
+    conceptualNotes.push(
+      `Somente ${caveat.map((i) => i.provider).join(", ")} declarou limita\xE7\xE3o dos dados; os demais responderam de forma assertiva.`
+    );
+  }
+  conceptualNotes.push(
+    "Nenhuma resposta \xE9 considerada correta apenas por vir de um provedor espec\xEDfico. Valide os n\xFAmeros na fonte de dados."
+  );
+  return {
+    prompt,
+    entries,
+    numericDivergences,
+    conceptualNotes,
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+var AIService = class {
+  constructor(factory, router, fallback, usage, settingsStore) {
+    this.factory = factory;
+    this.router = router;
+    this.fallback = fallback;
+    this.usage = usage;
+    this.settingsStore = settingsStore;
+    this.connectionStatuses = /* @__PURE__ */ new Map();
+  }
+  listProviders() {
+    return AI_PROVIDER_IDS.map((id) => {
+      const config = this.settingsStore.getProvider(id);
+      const hasApiKey = this.factory.hasApiKey(id);
+      let capabilities;
+      try {
+        capabilities = this.factory.describe(id);
+      } catch {
+        capabilities = {
+          provider: id,
+          models: [config.model],
+          capabilities: ["text"],
+          supportsJsonMode: false,
+          supportsToolCalling: false,
+          maxContextTokens: null,
+          modalities: ["text"]
+        };
+      }
+      const connection = this.connectionStatuses.get(id) ?? {
+        provider: id,
+        status: hasApiKey ? "unknown" : "not_configured",
+        checkedAt: null,
+        latencyMs: null,
+        model: config.model
+      };
+      return {
+        ...config,
+        hasApiKey,
+        configured: hasApiKey,
+        capabilities,
+        connection,
+        usage: this.usage.getStats(id)
+      };
+    });
+  }
+  getConfig() {
+    return this.settingsStore.get();
+  }
+  updateConfig(patch) {
+    return this.settingsStore.update(patch);
+  }
+  updateProvider(id, patch) {
+    return this.settingsStore.updateProvider(id, patch);
+  }
+  getUsage() {
+    const result = {};
+    for (const id of AI_PROVIDER_IDS) result[id] = this.usage.getStats(id);
+    return result;
+  }
+  getCapabilities() {
+    const result = {};
+    for (const id of AI_PROVIDER_IDS) result[id] = this.factory.describe(id);
+    return result;
+  }
+  async testProvider(id) {
+    const config = this.settingsStore.getProvider(id);
+    if (!this.factory.hasApiKey(id)) {
+      const status2 = {
+        provider: id,
+        status: "not_configured",
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: null,
+        model: config.model,
+        message: `Defina ${config.apiKeyEnv} no ambiente do servidor.`
+      };
+      this.connectionStatuses.set(id, status2);
+      return status2;
+    }
+    if (!config.enabled) {
+      const status2 = {
+        provider: id,
+        status: "unavailable",
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: null,
+        model: config.model,
+        message: "Provedor desativado nas configura\xE7\xF5es."
+      };
+      this.connectionStatuses.set(id, status2);
+      return status2;
+    }
+    const limit = this.usage.checkLimits(config);
+    if (!limit.allowed) {
+      const status2 = {
+        provider: id,
+        status: "limit_reached",
+        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        latencyMs: null,
+        model: config.model,
+        message: limit.reason
+      };
+      this.connectionStatuses.set(id, status2);
+      return status2;
+    }
+    const strategy = this.factory.create(id);
+    const status = await strategy.checkConnection();
+    this.connectionStatuses.set(id, status);
+    return status;
+  }
+  isPrivacyBlocked(request, settings) {
+    if (settings.sharingPolicy === "allowed") return false;
+    return !(settings.sharingPolicy === "ask" && request.allowExternalSharing);
+  }
+  async runProvider(id, request) {
+    const settings = this.settingsStore.get();
+    const config = settings.providers[id];
+    if (!config.enabled) {
+      return failureResponse({
+        provider: id,
+        model: config.model,
+        status: "blocked",
+        message: `${config.label} est\xE1 desativado nas configura\xE7\xF5es de IA.`,
+        task: request.task
+      });
+    }
+    if (!this.factory.hasApiKey(id)) {
+      return failureResponse({
+        provider: id,
+        model: config.model,
+        status: "unavailable",
+        message: `${config.label} n\xE3o est\xE1 configurado (${config.apiKeyEnv} ausente).`,
+        task: request.task
+      });
+    }
+    const limit = this.usage.checkLimits(config);
+    if (!limit.allowed) {
+      return failureResponse({
+        provider: id,
+        model: config.model,
+        status: "rate_limited",
+        message: limit.reason ?? "Limite de uso atingido.",
+        task: request.task
+      });
+    }
+    let response;
+    try {
+      const strategy = this.factory.create(id);
+      const context = new AIContext(strategy);
+      switch (request.task) {
+        case "analyze_data":
+          response = await context.analyzeData(request);
+          break;
+        case "generate_sql":
+          response = await context.generateSQL(request);
+          break;
+        case "generate_python":
+          response = await context.generatePython(request);
+          break;
+        case "interpret_results":
+          response = await context.interpretResults(request);
+          break;
+        default:
+          response = await context.generateResponse(request);
+      }
+    } catch (err) {
+      const normalized = normalizeUnknownError(id, err);
+      response = failureResponse({
+        provider: id,
+        model: config.model,
+        status: normalized.kind === "auth" ? "auth_error" : normalized.kind === "rate_limit" ? "rate_limited" : normalized.kind === "timeout" ? "timeout" : normalized.kind === "blocked" ? "blocked" : "unavailable",
+        message: normalized.message,
+        task: request.task
+      });
+    }
+    this.usage.record(id, response);
+    return response;
+  }
+  async execute(input) {
+    const request = normalizeAIRequest(input);
+    const settings = this.settingsStore.get();
+    const mode = request.mode ?? settings.mode;
+    if (mode === "compare") {
+      const comparison = await this.compare({
+        prompt: request.prompt,
+        providers: request.providers.length > 0 ? request.providers : AI_PROVIDER_IDS.filter((id) => this.factory.isConfigured(id)),
+        systemInstruction: request.systemInstruction,
+        jsonSchema: request.jsonSchema,
+        temperature: request.temperature,
+        maxOutputTokens: request.maxOutputTokens,
+        allowExternalSharing: request.allowExternalSharing
+      });
+      return {
+        mode: "manual",
+        responses: comparison.entries.map((entry) => entry.response)
+      };
+    }
+    if (this.isPrivacyBlocked(request, settings)) {
+      const provider = request.provider ?? settings.defaultProvider;
+      return {
+        mode: mode === "auto" ? "auto" : "manual",
+        responses: [
+          failureResponse({
+            provider,
+            model: settings.providers[provider].model,
+            status: "blocked",
+            message: "O envio de dados para provedores externos de IA est\xE1 bloqueado pela pol\xEDtica de privacidade. Autorize explicitamente a opera\xE7\xE3o ou ajuste a pol\xEDtica em Configura\xE7\xE3o de IA.",
+            task: request.task
+          })
+        ]
+      };
+    }
+    if (mode === "manual") {
+      const provider = request.provider ?? settings.defaultProvider;
+      const response2 = await this.fallback.run({
+        primary: provider,
+        candidates: [provider],
+        allowFallback: false,
+        mode: "manual",
+        run: (id) => this.runProvider(id, request)
+      });
+      return { mode: "manual", responses: [response2] };
+    }
+    const decision = this.router.select(request);
+    const candidates = decision.candidates.map((candidate) => candidate.provider);
+    const response = await this.fallback.run({
+      primary: decision.provider,
+      candidates,
+      allowFallback: settings.allowFallback,
+      mode: "auto",
+      run: (id) => this.runProvider(id, request)
+    });
+    return {
+      mode: "auto",
+      routing: {
+        provider: decision.provider,
+        score: decision.score,
+        reasons: decision.reasons,
+        candidates: decision.candidates
+      },
+      responses: [response]
+    };
+  }
+  async compare(input) {
+    const settings = this.settingsStore.get();
+    const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+    if (!prompt) throw new Error('O campo "prompt" \xE9 obrigat\xF3rio para compara\xE7\xE3o.');
+    const selected = [...new Set(input.providers)].filter(isAIProviderId);
+    const providers = selected.length > 0 ? selected : AI_PROVIDER_IDS.filter((id) => this.factory.isConfigured(id));
+    if (providers.length === 0) {
+      throw new AIProviderError({
+        kind: "unavailable",
+        statusCode: 503,
+        message: "Nenhum provedor de IA configurado para compara\xE7\xE3o."
+      });
+    }
+    if (providers.length > 4) {
+      throw new Error("Selecione no m\xE1ximo quatro provedores para comparar.");
+    }
+    const entries = [];
+    for (const provider of providers) {
+      if (this.isPrivacyBlocked(
+        normalizeAIRequest({
+          prompt,
+          provider,
+          allowExternalSharing: input.allowExternalSharing
+        }),
+        settings
+      )) {
+        entries.push({
+          provider,
+          response: failureResponse({
+            provider,
+            model: settings.providers[provider].model,
+            status: "blocked",
+            message: "Envio de dados bloqueado pela pol\xEDtica de privacidade. Autorize explicitamente a compara\xE7\xE3o.",
+            task: "generate_response"
+          }),
+          quality: {
+            hasContent: false,
+            hasNumbers: false,
+            hasStructure: false,
+            lengthScore: 0,
+            latencyScore: 0
+          },
+          qualityScore: 0
+        });
+        continue;
+      }
+      const request = normalizeAIRequest({
+        prompt,
+        provider,
+        mode: "manual",
+        systemInstruction: input.systemInstruction,
+        jsonSchema: input.jsonSchema,
+        temperature: input.temperature,
+        maxOutputTokens: input.maxOutputTokens,
+        allowExternalSharing: input.allowExternalSharing
+      });
+      const response = await this.runProvider(provider, request);
+      const quality = evaluateQuality(response, settings.comparisonWeights);
+      entries.push({ provider, response, quality: quality.criteria, qualityScore: quality.score });
+    }
+    return buildComparison(prompt, entries, settings.comparisonWeights);
+  }
+  getRoutingPreview(request) {
+    return this.router.select(normalizeAIRequest(request));
+  }
+};
+var singleton = null;
+function createDefaultAIService() {
+  const settingsStore = new ProviderSettingsStore();
+  const usageTracker = new UsageTracker();
+  const registry = createDefaultProviderRegistry();
+  const factory = new AIProviderFactory(registry, settingsStore, usageTracker);
+  const router = new IntelligentRouter(factory, settingsStore, usageTracker);
+  const fallback = new FallbackManager();
+  return new AIService(factory, router, fallback, usageTracker, settingsStore);
+}
+function getAIService() {
+  if (!singleton) singleton = createDefaultAIService();
+  return singleton;
+}
+async function generateJsonWithAI(params) {
+  const service = getAIService();
+  const result = await service.execute({
+    task: params.task ?? "generate_response",
+    category: params.category ?? "general_question",
+    agentRole: params.agentRole,
+    systemInstruction: params.systemInstruction,
+    prompt: params.prompt,
+    jsonSchema: params.schema,
+    provider: params.provider,
+    mode: params.mode,
+    allowExternalSharing: params.allowExternalSharing
+  });
+  const response = result.responses.find((item) => item.status === "success") ?? result.responses[0];
+  if (!response || response.status !== "success") {
+    throw new AIProviderError({
+      provider: response?.provider,
+      kind: response ? STATUS_TO_KIND[response.status] : "unknown",
+      statusCode: response ? STATUS_TO_HTTP[response.status] : 502,
+      message: response?.error_message || "Nenhum provedor de IA conseguiu responder."
+    });
+  }
+  const data = extractJson(response.response_text);
+  if (data === null) {
+    throw new AIProviderError({
+      provider: response.provider,
+      kind: "invalid_response",
+      statusCode: 502,
+      message: "O provedor de IA n\xE3o retornou um JSON v\xE1lido."
+    });
+  }
+  return { data, provider: response.provider, model: response.model, response };
+}
+
+// server/orchestrator.ts
+var ORCHESTRATOR_MODEL = "multi-ia";
 var MAX_SQL_ATTEMPTS = 2;
 var MAX_ORCHESTRATOR_RETRIES = 1;
 var ALLOWED_PYTHON_TOOLS = /* @__PURE__ */ new Set([
@@ -452,47 +2384,24 @@ var ALLOWED_PYTHON_TOOLS = /* @__PURE__ */ new Set([
   "compute_correlations",
   "statistical_suite"
 ]);
-var cachedClient2 = null;
-function getGeminiClient2() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      "A vari\xE1vel de ambiente GEMINI_API_KEY n\xE3o est\xE1 configurada no servidor. Verifique Settings > Secrets."
-    );
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient2) {
-    cachedClient2 = new GoogleGenAI2({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-  }
-  return cachedClient2;
-}
 function isRetryable(err) {
+  if (err?.retryable === true) return true;
   const msg = err instanceof Error ? err.message : String(err);
   return /\b(429|500|502|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded)\b/i.test(msg);
 }
 async function callJsonGemini(params) {
-  const ai = getGeminiClient2();
   let lastErr;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const interaction = await ai.interactions.create({
-        model: ORCHESTRATOR_MODEL,
-        input: params.prompt,
-        system_instruction: params.systemInstruction,
-        store: false,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: params.schema
-        }
+      const result = await generateJsonWithAI({
+        agentRole: params.agentRole,
+        category: params.category,
+        task: params.task,
+        systemInstruction: params.systemInstruction,
+        prompt: params.prompt,
+        schema: params.schema
       });
-      const text = interaction.output_text?.trim();
-      if (!text) throw new Error("Resposta JSON vazia do modelo Gemini.");
-      return JSON.parse(text);
+      return { data: result.data, provider: result.provider, model: result.model };
     } catch (err) {
       lastErr = err;
       if (attempt < 2 && isRetryable(err)) {
@@ -634,7 +2543,7 @@ async function executeMultiAgentAnalysis(params) {
   const steps = [];
   const log = makeLogger(logs);
   const hasDataset = Boolean(
-    params.datasetMeta && params.currentCsvPath && fs2.existsSync(params.currentCsvPath)
+    params.datasetMeta && params.currentCsvPath && fs4.existsSync(params.currentCsvPath)
   );
   log("orchestrator", "info", `Pergunta recebida: "${params.question.slice(0, 120)}"`);
   if (!hasDataset) {
@@ -679,8 +2588,11 @@ async function executeMultiAgentAnalysis(params) {
   const historyText = params.history.slice(-6).map((h) => `${h.role === "user" ? "Usu\xE1rio" : "Assistente"}: ${h.content.slice(0, 300)}`).join("\n");
   const orchStart = performance.now();
   let plan;
+  let orchestratorModel = ORCHESTRATOR_MODEL;
   try {
-    plan = await callJsonGemini({
+    const planResult = await callJsonGemini({
+      agentRole: "orchestrator",
+      category: "complex_reasoning",
       systemInstruction: [
         "Voc\xEA \xE9 o AGENTE ORQUESTRADOR de uma plataforma profissional de an\xE1lise de dados.",
         'Analise a pergunta do usu\xE1rio em portugu\xEAs, os metadados reais da tabela "dados" e o hist\xF3rico recente.',
@@ -721,6 +2633,9 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
         required: ["intent", "rationale", "requiresSql", "requiresPython", "requiresVisualization"]
       }
     });
+    plan = planResult.data;
+    orchestratorModel = planResult.model;
+    log("orchestrator", "info", `Provedor de IA do planejamento: ${planResult.provider} (${planResult.model}).`);
     const rawArgsStr = plan.pythonArgsJson;
     if (rawArgsStr && typeof rawArgsStr === "string") {
       try {
@@ -781,7 +2696,10 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
     for (let i = 0; i < MAX_SQL_ATTEMPTS; i++) {
       attempts = i + 1;
       log("sql_agent", "info", i === 0 ? `Gerando consulta SQL: ${goal}` : `Corrigindo consulta SQL (tentativa ${attempts}): ${lastError}`);
-      const sqlGen = await callJsonGemini({
+      const sqlGen = (await callJsonGemini({
+        agentRole: "sql_agent",
+        category: "sql_generation",
+        task: "generate_sql",
         systemInstruction: [
           "Voc\xEA \xE9 o AGENTE SQL especializado em SQLite somente leitura.",
           'Escreva UMA \xFAnica consulta SELECT ou WITH ... SELECT v\xE1lida para a tabela chamada exatamente "dados".',
@@ -806,7 +2724,7 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
           },
           required: ["sql", "explanation"]
         }
-      });
+      })).data;
       lastSql = sqlGen.sql;
       const execRes = await runPythonJson(params.sqlScriptPath, [], {
         action: "query",
@@ -952,7 +2870,7 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       summary: "Dispensado pelo Orquestrador para esta solicita\xE7\xE3o."
     });
   }
-  for (let round = 0; round <= MAX_ORCHESTRATOR_RETRIES; round++) {
+  for (let round2 = 0; round2 <= MAX_ORCHESTRATOR_RETRIES; round2++) {
     const vizStart = performance.now();
     if (plan.requiresVisualization) {
       chart = buildChartFromRealOutputs(plan, sqlResult, pythonResult);
@@ -963,8 +2881,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
           id: `st_${crypto.randomBytes(4).toString("hex")}`,
           agent: "viz_agent",
           agentName: "Agente Visualiza\xE7\xE3o",
-          title: round > 0 ? "Atualiza\xE7\xE3o do gr\xE1fico" : "Gera\xE7\xE3o de visualiza\xE7\xE3o",
-          status: round > 0 ? "retried" : "completed",
+          title: round2 > 0 ? "Atualiza\xE7\xE3o do gr\xE1fico" : "Gera\xE7\xE3o de visualiza\xE7\xE3o",
+          status: round2 > 0 ? "retried" : "completed",
           durationMs: Math.round(performance.now() - vizStart),
           toolsUsed: ["chart_spec_builder"],
           summary: `Gr\xE1fico ${chart.chartType} (${chart.data.length} pontos reais)`,
@@ -985,7 +2903,7 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       }
     } else {
       table = buildTableFromOutputs(sqlResult, pythonResult);
-      if (round === 0) {
+      if (round2 === 0) {
         steps.push({
           id: `st_${crypto.randomBytes(4).toString("hex")}`,
           agent: "viz_agent",
@@ -999,7 +2917,10 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       }
     }
     const analystStart = performance.now();
-    analyst = await callJsonGemini({
+    analyst = (await callJsonGemini({
+      agentRole: "analyst_agent",
+      category: "statistical_interpretation",
+      task: "interpret_results",
       systemInstruction: [
         "Voc\xEA \xE9 o AGENTE ANALISTA respons\xE1vel por AUDITAR os resultados reais produzidos pelos agentes SQL e Python e redigir a resposta final em portugu\xEAs do Brasil.",
         "REGRAS ESTRITAS:",
@@ -1012,7 +2933,7 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       ].join("\n"),
       prompt: [
         `PERGUNTA ORIGINAL: ${params.question}`,
-        `RODADA DE VERIFICA\xC7\xC3O: ${round + 1} de ${MAX_ORCHESTRATOR_RETRIES + 1}`,
+        `RODADA DE VERIFICA\xC7\xC3O: ${round2 + 1} de ${MAX_ORCHESTRATOR_RETRIES + 1}`,
         `PLANO DO ORQUESTRADOR: ${JSON.stringify(plan)}`,
         sqlResult ? `RESULTADO REAL DO AGENTE SQL:
 ${JSON.stringify({ sql: sqlResult.sql, rowCount: sqlResult.rowCount, columns: sqlResult.columns, rows: sqlResult.rows.slice(0, 20), error: sqlResult.error })}` : "AGENTE SQL: n\xE3o acionado",
@@ -1044,8 +2965,8 @@ ${JSON.stringify({ tool: pythonResult.tool, args: pythonResult.arguments, error:
         },
         required: ["approved", "needsRetry", "issuesFound", "finalAnswer", "metrics"]
       }
-    });
-    const willRetry = round < MAX_ORCHESTRATOR_RETRIES && analyst.needsRetry && (analyst.retryTarget === "sql" || analyst.retryTarget === "python");
+    })).data;
+    const willRetry = round2 < MAX_ORCHESTRATOR_RETRIES && analyst.needsRetry && (analyst.retryTarget === "sql" || analyst.retryTarget === "python");
     steps.push({
       id: `st_${crypto.randomBytes(4).toString("hex")}`,
       agent: "analyst_agent",
@@ -1078,7 +2999,9 @@ ${JSON.stringify({ tool: pythonResult.tool, args: pythonResult.arguments, error:
         let nextTool = plan.pythonTool || "get_descriptive_statistics";
         let nextArgs = plan.pythonArgs || {};
         try {
-          const replan = await callJsonGemini({
+          const replan = (await callJsonGemini({
+            agentRole: "orchestrator",
+            category: "complex_reasoning",
             systemInstruction: [
               "Voc\xEA \xE9 o AGENTE ORQUESTRADOR ajustando uma chamada Python/Pandas ap\xF3s revis\xE3o do Agente Analista.",
               "Escolha EXATAMENTE UMA ferramenta entre: get_dataset_metadata, get_descriptive_statistics, aggregate_data, analyze_time_series, detect_data_quality_issues, filter_and_preview_rows, compute_correlations, statistical_suite.",
@@ -1099,7 +3022,7 @@ ${JSON.stringify(dsMeta.geminiContext)}`
               },
               required: ["tool", "argsJson"]
             }
-          });
+          })).data;
           if (ALLOWED_PYTHON_TOOLS.has(replan.tool)) {
             nextTool = replan.tool;
           }
@@ -1131,7 +3054,7 @@ ${JSON.stringify(dsMeta.geminiContext)}`
     status,
     retryCount,
     totalDurationMs,
-    model: ORCHESTRATOR_MODEL,
+    model: orchestratorModel,
     plan,
     steps,
     logs,
@@ -1147,8 +3070,8 @@ ${JSON.stringify(dsMeta.geminiContext)}`
 
 // server/dbStore.ts
 import crypto2 from "node:crypto";
-import fs3 from "node:fs";
-import path2 from "node:path";
+import fs5 from "node:fs";
+import path4 from "node:path";
 function getEncryptionKey(secret) {
   return crypto2.scryptSync(secret, "data-ai-agent-db-vault-v1", 32);
 }
@@ -1230,71 +3153,45 @@ function parseConnectionUri(uri) {
   };
 }
 function readConnectionsFile(sessionDir) {
-  const filePath = path2.join(sessionDir, "db_connections.json");
-  if (!fs3.existsSync(filePath)) return [];
+  const filePath = path4.join(sessionDir, "db_connections.json");
+  if (!fs5.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs5.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 function writeConnectionsFile(sessionDir, list) {
-  const filePath = path2.join(sessionDir, "db_connections.json");
-  fs3.writeFileSync(filePath, JSON.stringify(list.slice(0, 20), null, 2), "utf-8");
+  const filePath = path4.join(sessionDir, "db_connections.json");
+  fs5.writeFileSync(filePath, JSON.stringify(list.slice(0, 20), null, 2), "utf-8");
 }
 function readSqlHistoryFile(sessionDir) {
-  const filePath = path2.join(sessionDir, "sql_history.json");
-  if (!fs3.existsSync(filePath)) return [];
+  const filePath = path4.join(sessionDir, "sql_history.json");
+  if (!fs5.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs3.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs5.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 function writeSqlHistoryFile(sessionDir, list) {
-  const filePath = path2.join(sessionDir, "sql_history.json");
-  fs3.writeFileSync(filePath, JSON.stringify(list.slice(0, 50), null, 2), "utf-8");
+  const filePath = path4.join(sessionDir, "sql_history.json");
+  fs5.writeFileSync(filePath, JSON.stringify(list.slice(0, 50), null, 2), "utf-8");
 }
 
 // server/sqlAiHelper.ts
-import { GoogleGenAI as GoogleGenAI3 } from "@google/genai";
-var SQL_AI_MODEL = "gemini-helium";
-var cachedClient3 = null;
-function getClient() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para usar gera\xE7\xE3o e explica\xE7\xE3o de SQL com IA."
-    );
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient3) {
-    cachedClient3 = new GoogleGenAI3({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-  }
-  return cachedClient3;
-}
-async function callJson(systemInstruction, prompt, schema) {
-  const ai = getClient();
-  const interaction = await ai.interactions.create({
-    model: SQL_AI_MODEL,
-    input: prompt,
-    system_instruction: systemInstruction,
-    store: false,
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema
-    }
+async function callJson(systemInstruction, prompt, schema, task = "generate_sql") {
+  const result = await generateJsonWithAI({
+    agentRole: "sql_agent",
+    task,
+    category: "sql_generation",
+    systemInstruction,
+    prompt,
+    schema
   });
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error("Resposta vazia do Gemini.");
-  return JSON.parse(text);
+  return result.data;
 }
 async function generateSqlWithAi(params) {
   const dialectLabel = params.dialect === "sqlite" ? "SQLite (SQLAlchemy)" : "PostgreSQL / Supabase";
@@ -1366,42 +3263,18 @@ ${JSON.stringify(params.authorizedSchema)}` : ""
         securityNotes: { type: "array", items: { type: "string" } }
       },
       required: ["summary", "steps", "tablesAndRelations", "performanceTips", "securityNotes"]
-    }
+    },
+    "interpret_results"
   );
 }
 
 // server/pythonAiHelper.ts
-import { GoogleGenAI as GoogleGenAI4 } from "@google/genai";
-var PYTHON_AI_MODEL = "gemini-helium";
-var cachedClient4 = null;
-function getClient2() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para gerar c\xF3digo Python com IA."
-    );
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient4) {
-    cachedClient4 = new GoogleGenAI4({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-  }
-  return cachedClient4;
-}
 async function generatePythonAnalysisCode(params) {
-  const ai = getClient2();
-  const interaction = await ai.interactions.create({
-    model: PYTHON_AI_MODEL,
-    input: [
-      `SOLICITA\xC7\xC3O DO USU\xC1RIO: ${params.prompt}`,
-      params.datasetMeta ? `BASE ATIVA (vari\xE1vel 'df' j\xE1 carregada em mem\xF3ria): ${params.datasetMeta.name}
-METADADOS REAIS:
-${JSON.stringify(params.datasetMeta.geminiContext)}` : "Nenhuma base carregada (df \xE9 um DataFrame vazio)."
-    ].join("\n\n"),
-    system_instruction: [
+  const result = await generateJsonWithAI({
+    agentRole: "python_agent",
+    task: "generate_python",
+    category: "python_generation",
+    systemInstruction: [
       "Voc\xEA \xE9 um cientista de dados especialista em Python (Pandas, NumPy, SciPy e statistics).",
       "Escreva c\xF3digo Python limpo, real e pronto para rodar no sandbox isolado do DATA AI AGENT.",
       "AMBIENTE J\xC1 INJETADO NO SANDBOX:",
@@ -1417,62 +3290,34 @@ ${JSON.stringify(params.datasetMeta.geminiContext)}` : "Nenhuma base carregada (
       '4. Trate valores nulos (dropna / pd.to_numeric(..., errors="coerce")) antes de c\xE1lculos estat\xEDsticos ou SciPy.',
       "5. Escreva title e explanation em portugu\xEAs do Brasil claro."
     ].join("\n"),
-    store: false,
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: {
-        type: "object",
-        properties: {
-          title: { type: "string" },
-          code: { type: "string" },
-          explanation: { type: "string" },
-          librariesUsed: { type: "array", items: { type: "string" } },
-          warning: { type: "string" }
-        },
-        required: ["title", "code", "explanation", "librariesUsed"]
-      }
+    prompt: [
+      `SOLICITA\xC7\xC3O DO USU\xC1RIO: ${params.prompt}`,
+      params.datasetMeta ? `BASE ATIVA (vari\xE1vel 'df' j\xE1 carregada em mem\xF3ria): ${params.datasetMeta.name}
+METADADOS REAIS:
+${JSON.stringify(params.datasetMeta.geminiContext)}` : "Nenhuma base carregada (df \xE9 um DataFrame vazio)."
+    ].join("\n\n"),
+    schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        code: { type: "string" },
+        explanation: { type: "string" },
+        librariesUsed: { type: "array", items: { type: "string" } },
+        warning: { type: "string" }
+      },
+      required: ["title", "code", "explanation", "librariesUsed"]
     }
   });
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error("Resposta vazia do Gemini.");
-  return JSON.parse(text);
+  return result.data;
 }
 
 // server/biAiHelper.ts
-import { GoogleGenAI as GoogleGenAI5 } from "@google/genai";
-var BI_AI_MODEL = "gemini-helium";
-var cachedClient5 = null;
-function getClient3() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para escolher gr\xE1ficos com IA."
-    );
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient5) {
-    cachedClient5 = new GoogleGenAI5({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-  }
-  return cachedClient5;
-}
 async function recommendChartWithAi(params) {
-  const ai = getClient3();
-  const interaction = await ai.interactions.create({
-    model: BI_AI_MODEL,
-    input: [
-      `PERGUNTA DO USU\xC1RIO: ${params.question}`,
-      `BASE REAL: ${params.datasetName}`,
-      `COLUNAS POR TIPO:
-${JSON.stringify(params.schema)}`,
-      `METADADOS DA BASE:
-${JSON.stringify(params.geminiContext)}`
-    ].join("\n\n"),
-    system_instruction: [
+  const result = await generateJsonWithAI({
+    agentRole: "viz_agent",
+    task: "analyze_data",
+    category: "data_analysis",
+    systemInstruction: [
       "Voc\xEA \xE9 um especialista em Business Intelligence e Visualiza\xE7\xE3o de Dados.",
       "Escolha o MELHOR tipo de gr\xE1fico e as colunas REAIS da base para responder \xE0 pergunta do usu\xE1rio.",
       "TIPOS PERMITIDOS:",
@@ -1490,64 +3335,55 @@ ${JSON.stringify(params.geminiContext)}`
       '3. Se a pergunta pedir algo sem coluna correspondente na base, escolha o gr\xE1fico real mais pr\xF3ximo dispon\xEDvel e explique a limita\xE7\xE3o no campo "warning".',
       '4. Escreva "title", "rationale" (explicando por que este gr\xE1fico \xE9 ideal para a pergunta e tipo de dado) e "warning" em portugu\xEAs do Brasil claro.'
     ].join("\n"),
-    store: false,
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: {
-        type: "object",
-        properties: {
-          title: { type: "string" },
-          chartType: {
-            type: "string",
-            enum: ["bar", "line", "pie", "scatter", "histogram", "area", "heatmap", "comparison"]
-          },
-          xCol: { type: "string" },
-          yCol: { type: "string" },
-          seriesCol: { type: "string" },
-          agg: {
-            type: "string",
-            enum: ["sum", "mean", "median", "max", "min", "count"]
-          },
-          limit: { type: "integer" },
-          rationale: { type: "string" },
-          warning: { type: "string" }
+    prompt: [
+      `PERGUNTA DO USU\xC1RIO: ${params.question}`,
+      `BASE REAL: ${params.datasetName}`,
+      `COLUNAS POR TIPO:
+${JSON.stringify(params.schema)}`,
+      `METADADOS DA BASE:
+${JSON.stringify(params.geminiContext)}`
+    ].join("\n\n"),
+    schema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        chartType: {
+          type: "string",
+          enum: ["bar", "line", "pie", "scatter", "histogram", "area", "heatmap", "comparison"]
         },
-        required: ["title", "chartType", "agg", "limit", "rationale"]
-      }
+        xCol: { type: "string" },
+        yCol: { type: "string" },
+        seriesCol: { type: "string" },
+        agg: {
+          type: "string",
+          enum: ["sum", "mean", "median", "max", "min", "count"]
+        },
+        limit: { type: "integer" },
+        rationale: { type: "string" },
+        warning: { type: "string" }
+      },
+      required: ["title", "chartType", "agg", "limit", "rationale"]
     }
   });
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error("Resposta vazia do Gemini.");
-  return JSON.parse(text);
+  return result.data;
 }
 
 // server/reportAiHelper.ts
-import { GoogleGenAI as GoogleGenAI6 } from "@google/genai";
-var REPORT_AI_MODEL = "gemini-helium";
-var cachedClient6 = null;
-function getClient4() {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY n\xE3o configurada no servidor. Configure em Settings > Secrets para redigir conclus\xF5es com IA."
-    );
-    err.statusCode = 503;
-    throw err;
-  }
-  if (!cachedClient6) {
-    cachedClient6 = new GoogleGenAI6({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-  }
-  return cachedClient6;
-}
 async function generateExecutiveNarrative(params) {
-  const ai = getClient4();
-  const interaction = await ai.interactions.create({
-    model: REPORT_AI_MODEL,
-    input: [
+  const result = await generateJsonWithAI({
+    agentRole: "analyst_agent",
+    task: "interpret_results",
+    category: "executive_report",
+    systemInstruction: [
+      "Voc\xEA \xE9 um Diretor de Analytics / Consultor Executivo redigindo um relat\xF3rio profissional em portugu\xEAs do Brasil para gestores e diretoria.",
+      "RIGOR ABSOLUTO COM DADOS REAIS:",
+      "1. Use APENAS os n\xFAmeros, categorias, regi\xF5es, datas e anomalias presentes no JSON fornecido. NUNCA invente n\xFAmeros, percentuais ou causas externas n\xE3o comprovadas.",
+      '2. Se a base tiver poucos registros (< 30), valores ausentes relevantes, ou n\xE3o possuir coluna temporal/regi\xE3o, classifique confidenceLevel como "limitada" (ou "moderada") e explique explicitamente em dataLimitations.',
+      '3. NUNCA apresente recomenda\xE7\xF5es como certezas quando os dados n\xE3o forem suficientes: use linguagem prudente ("os dados sugerem", "recomenda-se validar", "h\xE1 ind\xEDcio preliminar").',
+      "4. Escreva textos claros, objetivos, executivos e sem jarg\xF5es t\xE9cnicos desnecess\xE1rios.",
+      "5. Em keyFindings, liste 3 a 5 descobertas concretas com os n\xFAmeros reais. Em recommendations, liste 2 a 4 pr\xF3ximos passos pr\xE1ticos condicionados \xE0 sufici\xEAncia dos dados."
+    ].join("\n"),
+    prompt: [
       `T\xCDTULO DO RELAT\xD3RIO: ${params.title}`,
       `FOCO / CATEGORIA: ${params.category}`,
       `BASE REAL ANALISADA: ${params.datasetName}`,
@@ -1557,67 +3393,331 @@ ${JSON.stringify(params.datasetInfo)}`,
 ${JSON.stringify(params.overview)}`,
       params.extraInstructions ? `INSTRU\xC7\xC3O ADICIONAL DO GESTOR: ${params.extraInstructions}` : ""
     ].filter(Boolean).join("\n\n"),
-    system_instruction: [
-      "Voc\xEA \xE9 um Diretor de Analytics / Consultor Executivo redigindo um relat\xF3rio profissional em portugu\xEAs do Brasil para gestores e diretoria.",
-      "RIGOR ABSOLUTO COM DADOS REAIS:",
-      "1. Use APENAS os n\xFAmeros, categorias, regi\xF5es, datas e anomalias presentes no JSON fornecido. NUNCA invente n\xFAmeros, percentuais ou causas externas n\xE3o comprovadas.",
-      '2. Se a base tiver poucos registros (< 30), valores ausentes relevantes, ou n\xE3o possuir coluna temporal/regi\xE3o, classifique confidenceLevel como "limitada" (ou "moderada") e explique explicitamente em dataLimitations.',
-      '3. NUNCA apresente recomenda\xE7\xF5es como certezas quando os dados n\xE3o forem suficientes: use linguagem prudente ("os dados sugerem", "recomenda-se validar", "h\xE1 ind\xEDcio preliminar").',
-      "4. Escreva textos claros, objetivos, executivos e sem jarg\xF5es t\xE9cnicos desnecess\xE1rios.",
-      "5. Em keyFindings, liste 3 a 5 descobertas concretas com os n\xFAmeros reais. Em recommendations, liste 2 a 4 pr\xF3ximos passos pr\xE1ticos condicionados \xE0 sufici\xEAncia dos dados."
-    ].join("\n"),
-    store: false,
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: {
-        type: "object",
-        properties: {
-          executiveSummary: { type: "string" },
-          comparisonsSummary: { type: "string" },
-          trendsSummary: { type: "string" },
-          anomaliesSummary: { type: "string" },
-          keyFindings: { type: "array", items: { type: "string" } },
-          conclusions: { type: "string" },
-          recommendations: { type: "array", items: { type: "string" } },
-          confidenceLevel: { type: "string", enum: ["alta", "moderada", "limitada"] },
-          dataLimitations: { type: "string" }
-        },
-        required: [
-          "executiveSummary",
-          "comparisonsSummary",
-          "trendsSummary",
-          "anomaliesSummary",
-          "keyFindings",
-          "conclusions",
-          "recommendations",
-          "confidenceLevel",
-          "dataLimitations"
-        ]
-      }
+    schema: {
+      type: "object",
+      properties: {
+        executiveSummary: { type: "string" },
+        comparisonsSummary: { type: "string" },
+        trendsSummary: { type: "string" },
+        anomaliesSummary: { type: "string" },
+        keyFindings: { type: "array", items: { type: "string" } },
+        conclusions: { type: "string" },
+        recommendations: { type: "array", items: { type: "string" } },
+        confidenceLevel: { type: "string", enum: ["alta", "moderada", "limitada"] },
+        dataLimitations: { type: "string" }
+      },
+      required: [
+        "executiveSummary",
+        "comparisonsSummary",
+        "trendsSummary",
+        "anomaliesSummary",
+        "keyFindings",
+        "conclusions",
+        "recommendations",
+        "confidenceLevel",
+        "dataLimitations"
+      ]
     }
   });
-  const text = interaction.output_text?.trim();
-  if (!text) throw new Error("Resposta vazia do Gemini.");
-  return JSON.parse(text);
+  return result.data;
+}
+
+// server/ai/api/aiRoutes.ts
+import { Router as Router2 } from "express";
+
+// server/ai/api/providerRoutes.ts
+import { Router } from "express";
+function wrap(handler) {
+  return (req, res, next) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+  };
+}
+function sendAiError(res, err) {
+  const status = err instanceof AIProviderError ? err.statusCode : 500;
+  res.status(status).json({
+    ok: false,
+    error: err instanceof Error ? err.message : "Erro inesperado na camada de IA."
+  });
+}
+var ALLOWED_PROVIDER_KEYS = /* @__PURE__ */ new Set([
+  "enabled",
+  "model",
+  "priority",
+  "maxRequestsPerDay",
+  "monthlyBudgetUsd",
+  "inputCostPerMillion",
+  "outputCostPerMillion"
+]);
+function createProviderRouter(service) {
+  const router = Router();
+  router.get(
+    "/",
+    wrap((_req, res) => {
+      res.json({ ok: true, providers: service.listProviders() });
+    })
+  );
+  router.patch(
+    "/:id",
+    wrap((req, res) => {
+      const id = req.params.id;
+      if (!isAIProviderId(id)) {
+        res.status(400).json({ ok: false, error: "Provedor de IA inv\xE1lido." });
+        return;
+      }
+      const body = req.body ?? {};
+      const forbidden = Object.keys(body).filter(
+        (key) => /api.?key|secret|token|password/i.test(key) || !ALLOWED_PROVIDER_KEYS.has(key)
+      );
+      if (forbidden.length > 0) {
+        res.status(400).json({
+          ok: false,
+          error: "Chaves de API e segredos nunca s\xE3o aceitos pela interface. Configure-os em vari\xE1veis de ambiente no servidor."
+        });
+        return;
+      }
+      if ("enabled" in body && typeof body.enabled !== "boolean") {
+        res.status(400).json({ ok: false, error: 'O campo "enabled" deve ser booleano.' });
+        return;
+      }
+      if ("model" in body && (typeof body.model !== "string" || !body.model.trim())) {
+        res.status(400).json({ ok: false, error: 'O campo "model" deve ser um texto n\xE3o vazio.' });
+        return;
+      }
+      for (const key of [
+        "priority",
+        "maxRequestsPerDay",
+        "monthlyBudgetUsd",
+        "inputCostPerMillion",
+        "outputCostPerMillion"
+      ]) {
+        if (key in body && (!Number.isFinite(Number(body[key])) || Number(body[key]) < 0)) {
+          res.status(400).json({ ok: false, error: `O campo "${key}" deve ser um n\xFAmero \u2265 0.` });
+          return;
+        }
+      }
+      service.updateProvider(id, body);
+      const provider = service.listProviders().find((item) => item.id === id);
+      res.json({ ok: true, provider });
+    })
+  );
+  router.post(
+    "/:id/test",
+    wrap(async (req, res) => {
+      const id = req.params.id;
+      if (!isAIProviderId(id)) {
+        res.status(400).json({ ok: false, error: "Provedor de IA inv\xE1lido." });
+        return;
+      }
+      const connection = await service.testProvider(id);
+      res.json({ ok: connection.status === "connected", connection });
+    })
+  );
+  return router;
+}
+
+// server/ai/api/aiRoutes.ts
+function wrap2(handler) {
+  return (req, res, next) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+  };
+}
+function createRateLimiter(limit, windowMs) {
+  const buckets = /* @__PURE__ */ new Map();
+  return (req, res, next) => {
+    const key = req.sessionId || req.ip || "anon";
+    const now = Date.now();
+    const recent = (buckets.get(key) ?? []).filter((ts) => ts > now - windowMs);
+    if (recent.length >= limit) {
+      res.status(429).json({
+        ok: false,
+        error: `Limite de ${limit} chamadas de IA por minuto atingido. Aguarde e tente novamente.`
+      });
+      return;
+    }
+    recent.push(now);
+    buckets.set(key, recent);
+    next();
+  };
+}
+var ALLOWED_CONFIG_KEYS = /* @__PURE__ */ new Set([
+  "mode",
+  "defaultProvider",
+  "agentAssignments",
+  "routingRules",
+  "allowFallback",
+  "sharingPolicy",
+  "requestTimeoutMs",
+  "comparisonWeights"
+]);
+function createAiRouter(service) {
+  const router = Router2();
+  const limiter = createRateLimiter(30, 6e4);
+  router.use("/providers", createProviderRouter(service));
+  router.get(
+    "/config",
+    wrap2((_req, res) => {
+      res.json({ ok: true, config: service.getConfig() });
+    })
+  );
+  router.put(
+    "/config",
+    wrap2((req, res) => {
+      const body = req.body ?? {};
+      const unknown = Object.keys(body).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));
+      if (unknown.length > 0) {
+        res.status(400).json({ ok: false, error: `Campos n\xE3o permitidos: ${unknown.join(", ")}.` });
+        return;
+      }
+      if (body.mode && !["manual", "auto", "compare"].includes(String(body.mode))) {
+        res.status(400).json({ ok: false, error: "Modo de IA inv\xE1lido." });
+        return;
+      }
+      if (body.defaultProvider && !isAIProviderId(body.defaultProvider)) {
+        res.status(400).json({ ok: false, error: "Provedor padr\xE3o inv\xE1lido." });
+        return;
+      }
+      if (body.sharingPolicy && !["allowed", "ask", "blocked"].includes(String(body.sharingPolicy))) {
+        res.status(400).json({ ok: false, error: "Pol\xEDtica de privacidade inv\xE1lida." });
+        return;
+      }
+      if (body.agentAssignments) {
+        if (typeof body.agentAssignments !== "object") {
+          res.status(400).json({ ok: false, error: "agentAssignments inv\xE1lido." });
+          return;
+        }
+        for (const [role, value] of Object.entries(body.agentAssignments)) {
+          if (!isAIAgentRole(role) || !(value === "auto" || isAIProviderId(value))) {
+            res.status(400).json({ ok: false, error: `Atribui\xE7\xE3o inv\xE1lida para o agente ${role}.` });
+            return;
+          }
+        }
+      }
+      if (body.routingRules) {
+        if (typeof body.routingRules !== "object") {
+          res.status(400).json({ ok: false, error: "routingRules inv\xE1lido." });
+          return;
+        }
+        for (const [category, list] of Object.entries(body.routingRules)) {
+          if (!AI_TASK_CATEGORIES.includes(category)) {
+            res.status(400).json({ ok: false, error: `Categoria desconhecida: ${category}.` });
+            return;
+          }
+          if (!Array.isArray(list) || list.some((item) => !isAIProviderId(item))) {
+            res.status(400).json({ ok: false, error: `Regra inv\xE1lida para ${category}.` });
+            return;
+          }
+        }
+      }
+      const config = service.updateConfig(body);
+      res.json({ ok: true, config });
+    })
+  );
+  router.get(
+    "/capabilities",
+    wrap2((_req, res) => {
+      res.json({ ok: true, capabilities: service.getCapabilities() });
+    })
+  );
+  router.get(
+    "/usage",
+    wrap2((_req, res) => {
+      res.json({ ok: true, usage: service.getUsage() });
+    })
+  );
+  router.get(
+    "/status",
+    wrap2((_req, res) => {
+      const config = service.getConfig();
+      const providers = service.listProviders();
+      res.json({
+        ok: true,
+        mode: config.mode,
+        defaultProvider: config.defaultProvider,
+        sharingPolicy: config.sharingPolicy,
+        allowFallback: config.allowFallback,
+        configuredProviders: providers.filter((p) => p.configured).map((p) => p.id),
+        agentAssignments: config.agentAssignments
+      });
+    })
+  );
+  router.post(
+    "/execute",
+    limiter,
+    wrap2(async (req, res) => {
+      const body = req.body ?? {};
+      if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+        res.status(400).json({ ok: false, error: "Informe um prompt." });
+        return;
+      }
+      if (body.provider && !isAIProviderId(body.provider)) {
+        res.status(400).json({ ok: false, error: "Provedor inv\xE1lido." });
+        return;
+      }
+      if (body.providers && (!Array.isArray(body.providers) || body.providers.some((p) => !isAIProviderId(p)))) {
+        res.status(400).json({ ok: false, error: "Lista de provedores inv\xE1lida." });
+        return;
+      }
+      const result = await service.execute(body);
+      res.json({ ok: true, result });
+    })
+  );
+  router.post(
+    "/compare",
+    limiter,
+    wrap2(async (req, res) => {
+      const body = req.body ?? {};
+      const providers = Array.isArray(body.providers) ? body.providers : [];
+      if (providers.some((p) => !isAIProviderId(p))) {
+        res.status(400).json({ ok: false, error: "Lista de provedores inv\xE1lida." });
+        return;
+      }
+      if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+        res.status(400).json({ ok: false, error: "Informe uma pergunta para comparar." });
+        return;
+      }
+      const comparison = await service.compare({
+        prompt: body.prompt,
+        providers,
+        systemInstruction: typeof body.systemInstruction === "string" ? body.systemInstruction : void 0,
+        allowExternalSharing: body.allowExternalSharing === true
+      });
+      res.json({ ok: true, comparison });
+    })
+  );
+  router.post(
+    "/routing-preview",
+    wrap2((req, res) => {
+      const body = req.body ?? {};
+      if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+        res.status(400).json({ ok: false, error: "Informe um prompt." });
+        return;
+      }
+      const routing = service.getRoutingPreview(body);
+      res.json({ ok: true, routing });
+    })
+  );
+  router.use((err, _req, res, _next) => {
+    sendAiError(res, err);
+  });
+  return router;
 }
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path3.dirname(__filename);
+var __dirname = path5.dirname(__filename);
 var PORT = Number(process.env.PORT || 3e3);
 var IS_PROD = process.env.NODE_ENV === "production";
 var SESSION_COOKIE = "data_ai_sid";
 var SESSION_SECRET = process.env.SESSION_SECRET || crypto3.randomBytes(32).toString("hex");
 var DB_VAULT_SECRET = process.env.DB_ENCRYPTION_KEY || SESSION_SECRET;
-var DATA_ROOT = path3.resolve(__dirname, "data", "sessions");
-var PYTHON_SCRIPT = path3.resolve(__dirname, "python", "data_processor.py");
-var ANALYTICS_TOOLS_SCRIPT = path3.resolve(__dirname, "python", "analytics_tools.py");
-var SQL_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "sql_engine.py");
-var DB_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "db_engine.py");
-var PYTHON_SANDBOX_SCRIPT = path3.resolve(__dirname, "python", "python_sandbox.py");
-var BI_ENGINE_SCRIPT = path3.resolve(__dirname, "python", "bi_engine.py");
-var REPORT_EXPORTER_SCRIPT = path3.resolve(__dirname, "python", "report_exporter.py");
+var DATA_ROOT = path5.resolve(__dirname, "data", "sessions");
+var PYTHON_SCRIPT = path5.resolve(__dirname, "python", "data_processor.py");
+var ANALYTICS_TOOLS_SCRIPT = path5.resolve(__dirname, "python", "analytics_tools.py");
+var SQL_ENGINE_SCRIPT = path5.resolve(__dirname, "python", "sql_engine.py");
+var DB_ENGINE_SCRIPT = path5.resolve(__dirname, "python", "db_engine.py");
+var PYTHON_SANDBOX_SCRIPT = path5.resolve(__dirname, "python", "python_sandbox.py");
+var BI_ENGINE_SCRIPT = path5.resolve(__dirname, "python", "bi_engine.py");
+var REPORT_EXPORTER_SCRIPT = path5.resolve(__dirname, "python", "report_exporter.py");
 var ALLOWED_EXTS = /* @__PURE__ */ new Set([".csv", ".xlsx", ".xls"]);
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -1625,7 +3725,7 @@ var CHAT_RATE_LIMIT_PER_MIN = 20;
 var CHAT_MIN_INTERVAL_MS = 1e3;
 var chatRateBuckets = /* @__PURE__ */ new Map();
 var chatActiveRequests = /* @__PURE__ */ new Set();
-fs4.mkdirSync(DATA_ROOT, { recursive: true });
+fs6.mkdirSync(DATA_ROOT, { recursive: true });
 function signSessionId(sid) {
   const sig = crypto3.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   return `${sid}.${sig}`;
@@ -1690,11 +3790,11 @@ function resolveSessionDir(sessionId) {
   if (!SAFE_ID_RE.test(sessionId)) {
     throw new Error("Sess\xE3o inv\xE1lida.");
   }
-  const dir = path3.resolve(DATA_ROOT, sessionId);
-  if (!dir.startsWith(DATA_ROOT + path3.sep)) {
+  const dir = path5.resolve(DATA_ROOT, sessionId);
+  if (!dir.startsWith(DATA_ROOT + path5.sep)) {
     throw new Error("Acesso negado ao diret\xF3rio da sess\xE3o.");
   }
-  fs4.mkdirSync(dir, { recursive: true });
+  fs6.mkdirSync(dir, { recursive: true });
   return dir;
 }
 function resolveDatasetDir(sessionId, datasetId) {
@@ -1702,8 +3802,8 @@ function resolveDatasetDir(sessionId, datasetId) {
     throw new Error("Identificador de base inv\xE1lido.");
   }
   const sessionDir = resolveSessionDir(sessionId);
-  const dir = path3.resolve(sessionDir, datasetId);
-  if (!dir.startsWith(sessionDir + path3.sep)) {
+  const dir = path5.resolve(sessionDir, datasetId);
+  if (!dir.startsWith(sessionDir + path5.sep)) {
     throw new Error("Acesso negado \xE0 base de dados.");
   }
   return dir;
@@ -1750,7 +3850,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2).replace(".", ",")} MB`;
 }
 function safeBaseName(originalName) {
-  const withoutExt = path3.basename(originalName, path3.extname(originalName));
+  const withoutExt = path5.basename(originalName, path5.extname(originalName));
   return withoutExt.replace(/[\r\n\0<>:"/\\|?*]+/g, " ").trim().slice(0, 120) || "Base importada";
 }
 var ALLOWED_MISSING_ACTIONS = /* @__PURE__ */ new Set([
@@ -1798,16 +3898,16 @@ function sanitizePlan(raw) {
   };
 }
 function readDatasetMeta(datasetDir) {
-  const metaPath = path3.join(datasetDir, "metadata.json");
-  if (!fs4.existsSync(metaPath)) return null;
+  const metaPath = path5.join(datasetDir, "metadata.json");
+  if (!fs6.existsSync(metaPath)) return null;
   try {
-    return JSON.parse(fs4.readFileSync(metaPath, "utf-8"));
+    return JSON.parse(fs6.readFileSync(metaPath, "utf-8"));
   } catch {
     return null;
   }
 }
 function writeDatasetMeta(datasetDir, meta) {
-  fs4.writeFileSync(path3.join(datasetDir, "metadata.json"), JSON.stringify(meta, null, 2), "utf-8");
+  fs6.writeFileSync(path5.join(datasetDir, "metadata.json"), JSON.stringify(meta, null, 2), "utf-8");
 }
 var app = express();
 app.set("trust proxy", 1);
@@ -1822,7 +3922,7 @@ var upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const ext = path3.extname(file.originalname || "").toLowerCase();
+    const ext = path5.extname(file.originalname || "").toLowerCase();
     if (!ALLOWED_EXTS.has(ext)) {
       cb(new Error("Formato inv\xE1lido. Envie apenas arquivos CSV, XLSX ou XLS."));
       return;
@@ -1836,14 +3936,15 @@ api.use(requireCsrfCheck);
 api.get("/health", (_req, res) => {
   res.json({ ok: true, engine: "python3-pandas", formats: ["csv", "xlsx", "xls"] });
 });
+api.use("/ai", createAiRouter(getAIService()));
 api.get("/datasets", (req, res) => {
   try {
     const sessionDir = resolveSessionDir(req.sessionId);
-    const entries = fs4.readdirSync(sessionDir, { withFileTypes: true });
+    const entries = fs6.readdirSync(sessionDir, { withFileTypes: true });
     const list = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
-      const meta = readDatasetMeta(path3.join(sessionDir, entry.name));
+      const meta = readDatasetMeta(path5.join(sessionDir, entry.name));
       if (meta && meta.sessionId === req.sessionId) {
         list.push(meta);
       }
@@ -1866,7 +3967,7 @@ api.post("/datasets/upload", (req, res) => {
       return;
     }
     const originalName = req.file.originalname;
-    const ext = path3.extname(originalName).toLowerCase();
+    const ext = path5.extname(originalName).toLowerCase();
     if (!ALLOWED_EXTS.has(ext)) {
       res.status(400).json({ ok: false, error: "Formato inv\xE1lido. Utilize CSV, XLSX ou XLS." });
       return;
@@ -1888,11 +3989,11 @@ api.post("/datasets/upload", (req, res) => {
     let datasetDir = "";
     try {
       datasetDir = resolveDatasetDir(req.sessionId, datasetId);
-      fs4.mkdirSync(datasetDir, { recursive: true });
-      const rawPath = path3.join(datasetDir, `upload${ext}`);
-      const originalCsv = path3.join(datasetDir, "original.csv");
-      const currentCsv = path3.join(datasetDir, "current.csv");
-      fs4.writeFileSync(rawPath, req.file.buffer);
+      fs6.mkdirSync(datasetDir, { recursive: true });
+      const rawPath = path5.join(datasetDir, `upload${ext}`);
+      const originalCsv = path5.join(datasetDir, "original.csv");
+      const currentCsv = path5.join(datasetDir, "current.csv");
+      fs6.writeFileSync(rawPath, req.file.buffer);
       const sheetName = typeof req.body?.sheetName === "string" && req.body.sheetName.trim() ? req.body.sheetName.trim().slice(0, 120) : void 0;
       const pyResult = await runPythonProcessor("ingest", {
         rawPath,
@@ -1909,7 +4010,7 @@ api.post("/datasets/upload", (req, res) => {
         id: datasetId,
         sessionId: req.sessionId,
         name: customName,
-        originalFileName: path3.basename(originalName).slice(0, 180),
+        originalFileName: path5.basename(originalName).slice(0, 180),
         description: customDesc,
         sourceType: ext.slice(1),
         sizeBytes: req.file.size,
@@ -1922,8 +4023,8 @@ api.post("/datasets/upload", (req, res) => {
       writeDatasetMeta(datasetDir, meta);
       res.status(201).json({ ok: true, dataset: meta });
     } catch (err) {
-      if (datasetDir && fs4.existsSync(datasetDir)) {
-        fs4.rmSync(datasetDir, { recursive: true, force: true });
+      if (datasetDir && fs6.existsSync(datasetDir)) {
+        fs6.rmSync(datasetDir, { recursive: true, force: true });
       }
       res.status(400).json({
         ok: false,
@@ -1981,12 +4082,12 @@ api.post("/datasets/:id/sheet", async (req, res) => {
       res.status(400).json({ ok: false, error: "Informe o nome da planilha." });
       return;
     }
-    const rawPath = path3.join(dir, `upload.${meta.sourceType}`);
+    const rawPath = path5.join(dir, `upload.${meta.sourceType}`);
     const pyResult = await runPythonProcessor("ingest", {
       rawPath,
       ext: `.${meta.sourceType}`,
-      originalCsv: path3.join(dir, "original.csv"),
-      currentCsv: path3.join(dir, "current.csv"),
+      originalCsv: path5.join(dir, "original.csv"),
+      currentCsv: path5.join(dir, "current.csv"),
       sheetName
     });
     meta.profile = pyResult.profile;
@@ -2011,7 +4112,7 @@ api.post("/datasets/:id/transform/preview", async (req, res) => {
     }
     const plan = sanitizePlan(req.body?.plan);
     const pyResult = await runPythonProcessor("preview_transform", {
-      currentCsv: path3.join(dir, "current.csv"),
+      currentCsv: path5.join(dir, "current.csv"),
       plan
     });
     res.json(pyResult);
@@ -2032,7 +4133,7 @@ api.post("/datasets/:id/transform/apply", async (req, res) => {
     }
     const plan = sanitizePlan(req.body?.plan);
     const pyResult = await runPythonProcessor("apply_transform", {
-      currentCsv: path3.join(dir, "current.csv"),
+      currentCsv: path5.join(dir, "current.csv"),
       plan
     });
     const before = pyResult.before;
@@ -2077,8 +4178,8 @@ api.post("/datasets/:id/reset", async (req, res) => {
       return;
     }
     const pyResult = await runPythonProcessor("reset_original", {
-      originalCsv: path3.join(dir, "original.csv"),
-      currentCsv: path3.join(dir, "current.csv")
+      originalCsv: path5.join(dir, "original.csv"),
+      currentCsv: path5.join(dir, "current.csv")
     });
     meta.profile = pyResult.profile;
     meta.treatmentHistory = [];
@@ -2100,8 +4201,8 @@ api.get("/datasets/:id/export", (req, res) => {
       res.status(404).json({ ok: false, error: "Base n\xE3o encontrada." });
       return;
     }
-    const currentCsv = path3.join(dir, "current.csv");
-    if (!fs4.existsSync(currentCsv)) {
+    const currentCsv = path5.join(dir, "current.csv");
+    if (!fs6.existsSync(currentCsv)) {
       res.status(404).json({ ok: false, error: "Arquivo processado n\xE3o encontrado." });
       return;
     }
@@ -2121,7 +4222,7 @@ api.delete("/datasets/:id", (req, res) => {
       res.status(404).json({ ok: false, error: "Base n\xE3o encontrada." });
       return;
     }
-    fs4.rmSync(dir, { recursive: true, force: true });
+    fs6.rmSync(dir, { recursive: true, force: true });
     res.json({ ok: true });
   } catch {
     res.status(400).json({ ok: false, error: "Falha ao remover base." });
@@ -2129,13 +4230,13 @@ api.delete("/datasets/:id", (req, res) => {
 });
 function getChatsFilePath(sessionId) {
   const sessionDir = resolveSessionDir(sessionId);
-  return path3.join(sessionDir, "chats.json");
+  return path5.join(sessionDir, "chats.json");
 }
 function readSessionChats(sessionId) {
   const filePath = getChatsFilePath(sessionId);
-  if (!fs4.existsSync(filePath)) return [];
+  if (!fs6.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs4.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs6.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -2143,7 +4244,7 @@ function readSessionChats(sessionId) {
 }
 function writeSessionChats(sessionId, sessions) {
   const filePath = getChatsFilePath(sessionId);
-  fs4.writeFileSync(filePath, JSON.stringify(sessions.slice(0, 30), null, 2), "utf-8");
+  fs6.writeFileSync(filePath, JSON.stringify(sessions.slice(0, 30), null, 2), "utf-8");
 }
 function checkChatRateLimit(sessionId) {
   if (chatActiveRequests.has(sessionId)) {
@@ -2268,7 +4369,7 @@ api.post("/chat", async (req, res) => {
           sizeLabel: meta.sizeLabel,
           geminiContext: meta.profile.geminiContext || {}
         };
-        currentCsvPath = path3.join(dir, "current.csv");
+        currentCsvPath = path5.join(dir, "current.csv");
       }
     }
     const sessions = readSessionChats(sessionId);
@@ -2338,13 +4439,13 @@ api.post("/chat", async (req, res) => {
 });
 function getTracesFilePath(sessionId) {
   const sessionDir = resolveSessionDir(sessionId);
-  return path3.join(sessionDir, "traces.json");
+  return path5.join(sessionDir, "traces.json");
 }
 function readSessionTraces(sessionId) {
   const filePath = getTracesFilePath(sessionId);
-  if (!fs4.existsSync(filePath)) return [];
+  if (!fs6.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs4.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs6.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -2352,7 +4453,7 @@ function readSessionTraces(sessionId) {
 }
 function writeSessionTraces(sessionId, traces) {
   const filePath = getTracesFilePath(sessionId);
-  fs4.writeFileSync(filePath, JSON.stringify(traces.slice(0, 40), null, 2), "utf-8");
+  fs6.writeFileSync(filePath, JSON.stringify(traces.slice(0, 40), null, 2), "utf-8");
 }
 function traceToAttachments(trace) {
   const attachments = [];
@@ -2409,14 +4510,22 @@ function loadSessionDatasetForAgent(sessionId, requestedDatasetId) {
       sizeLabel: meta.sizeLabel,
       geminiContext: meta.profile.geminiContext || {}
     },
-    currentCsvPath: path3.join(dir, "current.csv")
+    currentCsvPath: path5.join(dir, "current.csv")
   };
 }
 api.get("/agents/status", (_req, res) => {
+  const aiProviders = getAIService().listProviders();
   res.json({
     ok: true,
-    configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    configured: aiProviders.some((provider) => provider.configured && provider.enabled),
     model: ORCHESTRATOR_MODEL,
+    providers: aiProviders.map((provider) => ({
+      id: provider.id,
+      label: provider.label,
+      model: provider.model,
+      enabled: provider.enabled,
+      configured: provider.configured
+    })),
     agents: [
       "Agente Orquestrador",
       "Agente SQL",
@@ -2678,17 +4787,17 @@ function safeTableIdentifier(name) {
 }
 function buildSessionDatasetCsvMap(sessionId, singleDatasetId) {
   const sessionDir = resolveSessionDir(sessionId);
-  const entries = fs4.readdirSync(sessionDir, { withFileTypes: true });
+  const entries = fs6.readdirSync(sessionDir, { withFileTypes: true });
   const csvMap = {};
   const labelMap = {};
   const usedNames = /* @__PURE__ */ new Set();
   for (const entry of entries) {
     if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
     if (singleDatasetId && entry.name !== singleDatasetId) continue;
-    const dir = path3.join(sessionDir, entry.name);
-    const csvPath = path3.join(dir, "current.csv");
+    const dir = path5.join(sessionDir, entry.name);
+    const csvPath = path5.join(dir, "current.csv");
     const meta = readDatasetMeta(dir);
-    if (!meta || meta.sessionId !== sessionId || !fs4.existsSync(csvPath)) continue;
+    if (!meta || meta.sessionId !== sessionId || !fs6.existsSync(csvPath)) continue;
     let tblName = safeTableIdentifier(meta.name);
     let suffix = 2;
     while (usedNames.has(tblName)) {
@@ -3231,20 +5340,20 @@ api.delete("/db/sql/history/:id", (req, res) => {
   }
 });
 function getPythonHistoryPath(sessionId) {
-  return path3.join(resolveSessionDir(sessionId), "python_history.json");
+  return path5.join(resolveSessionDir(sessionId), "python_history.json");
 }
 function readPythonHistory(sessionId) {
   const filePath = getPythonHistoryPath(sessionId);
-  if (!fs4.existsSync(filePath)) return [];
+  if (!fs6.existsSync(filePath)) return [];
   try {
-    const parsed = JSON.parse(fs4.readFileSync(filePath, "utf-8"));
+    const parsed = JSON.parse(fs6.readFileSync(filePath, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 function writePythonHistory(sessionId, list) {
-  fs4.writeFileSync(getPythonHistoryPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), "utf-8");
+  fs6.writeFileSync(getPythonHistoryPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), "utf-8");
 }
 function runPythonSandboxSubprocess(payload, timeoutMs = 15e3) {
   return new Promise((resolve, reject) => {
@@ -3339,7 +5448,7 @@ api.post("/python/execute", async (req, res) => {
       const dir = resolveDatasetDir(sessionId, datasetId);
       const meta = readDatasetMeta(dir);
       if (meta && meta.sessionId === sessionId) {
-        currentCsv = path3.join(dir, "current.csv");
+        currentCsv = path5.join(dir, "current.csv");
         datasetName = meta.name;
       }
     }
@@ -3467,29 +5576,29 @@ function runBiEngine(action, payload) {
   });
 }
 function getBiDashboardsPath(sessionId) {
-  return path3.join(resolveSessionDir(sessionId), "bi_dashboards.json");
+  return path5.join(resolveSessionDir(sessionId), "bi_dashboards.json");
 }
 function readBiDashboards(sessionId) {
   const file = getBiDashboardsPath(sessionId);
-  if (!fs4.existsSync(file)) return [];
+  if (!fs6.existsSync(file)) return [];
   try {
-    const parsed = JSON.parse(fs4.readFileSync(file, "utf-8"));
+    const parsed = JSON.parse(fs6.readFileSync(file, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 function writeBiDashboards(sessionId, list) {
-  fs4.writeFileSync(getBiDashboardsPath(sessionId), JSON.stringify(list.slice(0, 30), null, 2), "utf-8");
+  fs6.writeFileSync(getBiDashboardsPath(sessionId), JSON.stringify(list.slice(0, 30), null, 2), "utf-8");
 }
 function resolveCurrentCsvForBi(sessionId, datasetId) {
   if (!datasetId || !SAFE_ID_RE.test(datasetId)) {
     throw new Error("Selecione uma base de dados importada v\xE1lida.");
   }
   const dir = resolveDatasetDir(sessionId, datasetId);
-  const currentCsv = path3.join(dir, "current.csv");
+  const currentCsv = path5.join(dir, "current.csv");
   const meta = readDatasetMeta(dir);
-  if (!meta || meta.sessionId !== sessionId || !fs4.existsSync(currentCsv)) {
+  if (!meta || meta.sessionId !== sessionId || !fs6.existsSync(currentCsv)) {
     throw new Error("Base de dados n\xE3o encontrada nesta sess\xE3o.");
   }
   const profile = meta.profile;
@@ -3644,20 +5753,20 @@ api.delete("/bi/dashboards/:id", (req, res) => {
   }
 });
 function getReportsPath(sessionId) {
-  return path3.join(resolveSessionDir(sessionId), "executive_reports.json");
+  return path5.join(resolveSessionDir(sessionId), "executive_reports.json");
 }
 function readExecutiveReports(sessionId) {
   const file = getReportsPath(sessionId);
-  if (!fs4.existsSync(file)) return [];
+  if (!fs6.existsSync(file)) return [];
   try {
-    const parsed = JSON.parse(fs4.readFileSync(file, "utf-8"));
+    const parsed = JSON.parse(fs6.readFileSync(file, "utf-8"));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 function writeExecutiveReports(sessionId, list) {
-  fs4.writeFileSync(getReportsPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), "utf-8");
+  fs6.writeFileSync(getReportsPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), "utf-8");
 }
 function formatBrNumber(v) {
   if (typeof v !== "number" || Number.isNaN(v)) return "\u2014";
@@ -3831,8 +5940,8 @@ api.post("/reports/generate", async (req, res) => {
   try {
     const dir = resolveDatasetDir(sessionId, datasetId);
     const meta = readDatasetMeta(dir);
-    const currentCsv = path3.join(dir, "current.csv");
-    if (!meta || meta.sessionId !== sessionId || !fs4.existsSync(currentCsv)) {
+    const currentCsv = path5.join(dir, "current.csv");
+    if (!meta || meta.sessionId !== sessionId || !fs6.existsSync(currentCsv)) {
       res.status(404).json({ ok: false, error: "Base de dados n\xE3o encontrada nesta sess\xE3o." });
       return;
     }
@@ -3948,23 +6057,23 @@ api.get("/reports/:id/export", async (req, res) => {
     res.status(404).json({ ok: false, error: "Relat\xF3rio n\xE3o encontrado." });
     return;
   }
-  const tmpDir = fs4.mkdtempSync(path3.join(os.tmpdir(), "dataai_rep_"));
+  const tmpDir = fs6.mkdtempSync(path5.join(os.tmpdir(), "dataai_rep_"));
   const ext = format === "xlsx" ? "xlsx" : "pdf";
-  const outPath = path3.join(tmpDir, `relatorio.${ext}`);
+  const outPath = path5.join(tmpDir, `relatorio.${ext}`);
   const safeFileName = String(report.title || "relatorio").toLowerCase().replace(/[^a-z0-9-_]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "relatorio";
   try {
     await runReportExporter(format, report, outPath);
     const contentType = format === "xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf";
     res.setHeader("Content-Type", contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${safeFileName}.${ext}"`);
-    res.send(fs4.readFileSync(outPath));
+    res.send(fs6.readFileSync(outPath));
   } catch (err) {
     res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : "Erro ao exportar relat\xF3rio."
     });
   } finally {
-    fs4.rmSync(tmpDir, { recursive: true, force: true });
+    fs6.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 api.delete("/reports/:id", (req, res) => {
@@ -4001,10 +6110,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path3.resolve(__dirname, "dist");
+    const distDir = path5.resolve(__dirname, "dist");
     app.use(express.static(distDir));
     app.get("*", (_req, res) => {
-      res.sendFile(path3.join(distDir, "index.html"));
+      res.sendFile(path5.join(distDir, "index.html"));
     });
   }
   app.listen(PORT, "0.0.0.0", () => {
