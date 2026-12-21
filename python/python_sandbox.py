@@ -38,6 +38,7 @@ import scipy
 from scipy import stats
 
 from sandbox_guard import (
+    ALLOWED_ROOT_MODULES,
     FORBIDDEN_ATTR_NAMES,
     FORBIDDEN_IMPORT_NAMES,
     audit_code_ast,
