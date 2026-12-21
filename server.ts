@@ -33,6 +33,7 @@ import {
 } from './server/dbStore.ts';
 import { explainSqlWithAi, generateSqlWithAi } from './server/sqlAiHelper.ts';
 import { generatePythonAnalysisCode } from './server/pythonAiHelper.ts';
+import { recommendChartWithAi } from './server/biAiHelper.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,6 +50,7 @@ const ANALYTICS_TOOLS_SCRIPT = path.resolve(__dirname, 'python', 'analytics_tool
 const SQL_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'sql_engine.py');
 const DB_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'db_engine.py');
 const PYTHON_SANDBOX_SCRIPT = path.resolve(__dirname, 'python', 'python_sandbox.py');
+const BI_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'bi_engine.py');
 const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -2191,6 +2193,255 @@ api.delete('/python/history/:id', (req: SessionRequest, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao excluir item.' });
+  }
+});
+
+/* ---------- Módulo Business Intelligence (Dashboard Inteligente) ---------- */
+function runBiEngine(
+  action: 'overview' | 'chart',
+  payload: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      'python3',
+      [BI_ENGINE_SCRIPT, '--action', action],
+      { timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = 'Falha ao calcular visualizações com Python/Pandas.';
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+            } catch {
+              message = stderr.trim().slice(0, 300) || message;
+            }
+          }
+          reject(new Error(message));
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout) as { ok?: boolean; result?: Record<string, unknown>; error?: string };
+          if (!parsed.ok || !parsed.result) {
+            reject(new Error(parsed.error || 'Erro retornado pelo motor de BI.'));
+            return;
+          }
+          resolve(parsed.result);
+        } catch {
+          reject(new Error('Resposta inválida do motor de BI Python.'));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(payload));
+    child.stdin?.end();
+  });
+}
+
+function getBiDashboardsPath(sessionId: string): string {
+  return path.join(resolveSessionDir(sessionId), 'bi_dashboards.json');
+}
+
+function readBiDashboards(sessionId: string): Record<string, unknown>[] {
+  const file = getBiDashboardsPath(sessionId);
+  if (!fs.existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeBiDashboards(sessionId: string, list: Record<string, unknown>[]): void {
+  fs.writeFileSync(getBiDashboardsPath(sessionId), JSON.stringify(list.slice(0, 30), null, 2), 'utf-8');
+}
+
+function resolveCurrentCsvForBi(sessionId: string, datasetId: string): {
+  currentCsv: string;
+  datasetMeta: { id: string; name: string; geminiContext: Record<string, unknown> };
+} {
+  if (!datasetId || !SAFE_ID_RE.test(datasetId)) {
+    throw new Error('Selecione uma base de dados importada válida.');
+  }
+  const dir = resolveDatasetDir(sessionId, datasetId);
+  const currentCsv = path.join(dir, 'current.csv');
+  const meta = readDatasetMeta(dir);
+  if (!meta || meta.sessionId !== sessionId || !fs.existsSync(currentCsv)) {
+    throw new Error('Base de dados não encontrada nesta sessão.');
+  }
+  const profile = meta.profile as { geminiContext?: Record<string, unknown> } | undefined;
+  return {
+    currentCsv,
+    datasetMeta: {
+      id: meta.id,
+      name: meta.name,
+      geminiContext: profile?.geminiContext || {},
+    },
+  };
+}
+
+api.post('/bi/overview', async (req: SessionRequest, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId!, datasetId);
+    const config = req.body?.config && typeof req.body.config === 'object' ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === 'object' ? req.body.filters : {};
+    const overview = await runBiEngine('overview', { currentCsv, config, filters });
+    res.json({ ok: true, datasetName: datasetMeta.name, datasetId: datasetMeta.id, overview });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao gerar indicadores do dashboard.',
+    });
+  }
+});
+
+api.post('/bi/chart', async (req: SessionRequest, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { currentCsv } = resolveCurrentCsvForBi(req.sessionId!, datasetId);
+    const spec = req.body?.spec && typeof req.body.spec === 'object' ? req.body.spec : {};
+    const filters = req.body?.filters && typeof req.body.filters === 'object' ? req.body.filters : {};
+    const chart = await runBiEngine('chart', { currentCsv, spec, filters });
+    res.json({ ok: true, chart });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao gerar gráfico personalizado.',
+    });
+  }
+});
+
+api.post('/bi/ai-chart', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+  const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+  const filters = req.body?.filters && typeof req.body.filters === 'object' ? req.body.filters : {};
+
+  if (!question) {
+    res.status(400).json({ ok: false, error: 'Descreva a visualização ou pergunta desejada.' });
+    return;
+  }
+
+  const limitCheck = checkChatRateLimit(sessionId);
+  if (!limitCheck.ok) {
+    res.status(429).json({ ok: false, error: limitCheck.error });
+    return;
+  }
+
+  chatActiveRequests.add(sessionId);
+  try {
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(sessionId, datasetId);
+    const overview = (await runBiEngine('overview', { currentCsv, filters: {}, config: {} })) as {
+      schema: {
+        allColumns: string[];
+        numericColumns: string[];
+        dateColumns: string[];
+        categoricalColumns: string[];
+      };
+    };
+
+    const recommendation = await recommendChartWithAi({
+      question,
+      datasetName: datasetMeta.name,
+      schema: overview.schema,
+      geminiContext: datasetMeta.geminiContext,
+    });
+
+    const chart = await runBiEngine('chart', {
+      currentCsv,
+      spec: recommendation,
+      filters,
+    });
+
+    res.json({ ok: true, recommendation, chart });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    chatActiveRequests.delete(sessionId);
+  }
+});
+
+api.get('/bi/dashboards', (req: SessionRequest, res) => {
+  try {
+    res.json({ ok: true, dashboards: readBiDashboards(req.sessionId!) });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao carregar dashboards salvos.',
+    });
+  }
+});
+
+api.post('/bi/dashboards', (req: SessionRequest, res) => {
+  try {
+    const body = req.body as Record<string, unknown>;
+    const title = typeof body?.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    const datasetId = typeof body?.datasetId === 'string' ? body.datasetId.trim() : '';
+    if (!title) {
+      res.status(400).json({ ok: false, error: 'Informe um título para o dashboard personalizado.' });
+      return;
+    }
+    const { datasetMeta } = resolveCurrentCsvForBi(req.sessionId!, datasetId);
+    const rawWidgets = Array.isArray(body?.widgets) ? body.widgets.slice(0, 12) : [];
+    const allowedTypes = new Set(['bar', 'line', 'pie', 'scatter', 'histogram', 'area', 'heatmap', 'comparison']);
+    const allowedAggs = new Set(['sum', 'mean', 'median', 'max', 'min', 'count']);
+
+    const widgets = rawWidgets
+      .filter((w): w is Record<string, unknown> => Boolean(w && typeof w === 'object'))
+      .map((w) => ({
+        id: typeof w.id === 'string' && SAFE_ID_RE.test(w.id) ? w.id : `wdg_${crypto.randomBytes(6).toString('hex')}`,
+        title: typeof w.title === 'string' ? w.title.trim().slice(0, 120) : 'Gráfico',
+        chartType: typeof w.chartType === 'string' && allowedTypes.has(w.chartType) ? w.chartType : 'bar',
+        xCol: typeof w.xCol === 'string' ? w.xCol.slice(0, 120) : undefined,
+        yCol: typeof w.yCol === 'string' ? w.yCol.slice(0, 120) : undefined,
+        seriesCol: typeof w.seriesCol === 'string' ? w.seriesCol.slice(0, 120) : undefined,
+        agg: typeof w.agg === 'string' && allowedAggs.has(w.agg) ? w.agg : 'sum',
+        limit: Math.max(3, Math.min(Number(w.limit) || 12, 24)),
+        aiRationale: typeof w.aiRationale === 'string' ? w.aiRationale.slice(0, 600) : undefined,
+        question: typeof w.question === 'string' ? w.question.slice(0, 240) : undefined,
+      }));
+
+    const existingId = typeof body?.id === 'string' && SAFE_ID_RE.test(body.id) ? body.id : '';
+    const now = new Date().toISOString();
+    const record = {
+      id: existingId || `bid_${crypto.randomBytes(6).toString('hex')}`,
+      title,
+      description: typeof body?.description === 'string' ? body.description.trim().slice(0, 300) : '',
+      datasetId: datasetMeta.id,
+      datasetName: datasetMeta.name,
+      widgets,
+      updatedAt: now,
+    };
+
+    const list = readBiDashboards(req.sessionId!);
+    const next = [record, ...list.filter((d) => d.id !== record.id)];
+    writeBiDashboards(req.sessionId!, next);
+    res.status(201).json({ ok: true, dashboard: record, dashboards: next });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao salvar dashboard personalizado.',
+    });
+  }
+});
+
+api.delete('/bi/dashboards/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const list = readBiDashboards(req.sessionId!);
+    const next = list.filter((d) => d.id !== req.params.id);
+    writeBiDashboards(req.sessionId!, next);
+    res.json({ ok: true, dashboards: next });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao excluir dashboard.',
+    });
   }
 });
 

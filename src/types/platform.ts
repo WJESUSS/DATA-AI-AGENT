@@ -692,3 +692,205 @@ export interface GeneratedPythonCode {
   librariesUsed: string[];
   warning?: string;
 }
+
+/* ---------- Módulo BI — Dashboard Inteligente ---------- */
+export type BiChartType =
+  | 'bar'
+  | 'line'
+  | 'pie'
+  | 'scatter'
+  | 'histogram'
+  | 'area'
+  | 'heatmap'
+  | 'comparison';
+
+export type BiAggType = 'sum' | 'mean' | 'median' | 'max' | 'min' | 'count';
+
+export interface BiScatterPoint {
+  x: number;
+  y: number;
+  label?: string;
+}
+
+export interface BiHeatmapCell {
+  row: number;
+  col: number;
+  rowLabel: string;
+  colLabel: string;
+  value: number;
+}
+
+export interface BiHeatmapData {
+  rows: string[];
+  cols: string[];
+  cells: BiHeatmapCell[];
+  min: number;
+  max: number;
+  metricLabel: string;
+  isCorrelation?: boolean;
+}
+
+export interface BiChartDatum {
+  label: string;
+  primary: number;
+  secondary?: number;
+  binStart?: number;
+  binEnd?: number;
+  [key: string]: string | number | undefined;
+}
+
+export interface BiChartPayload {
+  title: string;
+  chartType: BiChartType;
+  primaryLabel: string;
+  data?: BiChartDatum[];
+  seriesKeys?: string[];
+  scatterData?: BiScatterPoint[];
+  xLabel?: string;
+  yLabel?: string;
+  correlation?: number | null;
+  heatmap?: BiHeatmapData;
+  filteredRows?: number;
+}
+
+export interface BiColumnSchema {
+  allColumns: string[];
+  numericColumns: string[];
+  dateColumns: string[];
+  categoricalColumns: string[];
+  suggestedMetric: string | null;
+  suggestedDate: string | null;
+  suggestedCategory: string | null;
+  suggestedRegion: string | null;
+}
+
+export interface BiConfig {
+  metricCol?: string | null;
+  dateCol?: string | null;
+  categoryCol?: string | null;
+  regionCol?: string | null;
+  compareMode?: 'category' | 'region' | 'period';
+}
+
+export interface BiFilters {
+  periodFrom?: string;
+  periodTo?: string;
+  categories?: string[];
+  regions?: string[];
+  dateCol?: string | null;
+  categoryCol?: string | null;
+  regionCol?: string | null;
+}
+
+export interface BiAnomalySample {
+  rowIndex: number | string;
+  label: string;
+  date: string | null;
+  value: number;
+  zScore: number;
+  direction: 'acima' | 'abaixo';
+}
+
+export interface BiAnomaliesInfo {
+  available: boolean;
+  column?: string;
+  iqrCount: number;
+  zScoreCount: number;
+  bounds: [number | null, number | null] | null;
+  median?: number | null;
+  mean?: number | null;
+  std?: number | null;
+  samples: BiAnomalySample[];
+}
+
+export interface BiOverviewResponse {
+  schema: BiColumnSchema;
+  activeConfig: {
+    metricCol: string | null;
+    dateCol: string | null;
+    categoryCol: string | null;
+    regionCol: string | null;
+    compareMode: string;
+  };
+  filterOptions: {
+    periods: string[];
+    categories: string[];
+    regions: string[];
+  };
+  kpis: {
+    totalRows: number;
+    filteredRows: number;
+    isRevenueMetric: boolean;
+    metricColumn: string | null;
+    metricSum: number | null;
+    metricAvg: number | null;
+    metricMedian: number | null;
+    metricMin: number | null;
+    metricMax: number | null;
+    topPerformer: {
+      dimension: string | null;
+      name: string;
+      value: number;
+      sharePct: number | null;
+    } | null;
+    trend: {
+      available: boolean;
+      direction?: 'crescimento' | 'queda' | 'estabilidade';
+      growthPct?: number | null;
+      slope?: number | null;
+      rValue?: number | null;
+      peakPeriod?: { label: string; primary: number };
+      lowestPeriod?: { label: string; primary: number };
+      periodsCount?: number;
+    };
+    anomaliesCount: number;
+    zScoreAnomaliesCount: number;
+  };
+  anomalies: BiAnomaliesInfo;
+  charts: {
+    trend: BiChartPayload | null;
+    area: BiChartPayload | null;
+    categoryBar: BiChartPayload | null;
+    regionPie: BiChartPayload | null;
+    comparison: BiChartPayload | null;
+    histogram: BiChartPayload | null;
+    scatter: BiChartPayload | null;
+    heatmap: BiChartPayload | null;
+  };
+}
+
+export interface BiWidgetSpec {
+  id: string;
+  title: string;
+  chartType: BiChartType;
+  xCol?: string;
+  yCol?: string;
+  seriesCol?: string;
+  agg: BiAggType;
+  limit: number;
+  aiRationale?: string;
+  question?: string;
+}
+
+export interface BiSavedDashboard {
+  id: string;
+  title: string;
+  description?: string;
+  datasetId: string;
+  datasetName: string;
+  widgets: BiWidgetSpec[];
+  updatedAt: string;
+}
+
+export interface BiAiRecommendation {
+  title: string;
+  chartType: BiChartType;
+  xCol?: string;
+  yCol?: string;
+  seriesCol?: string;
+  agg: BiAggType;
+  limit: number;
+  rationale: string;
+  warning?: string;
+}
+

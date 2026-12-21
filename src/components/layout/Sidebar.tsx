@@ -38,7 +38,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'process', label: 'Processo da análise', icon: Workflow, group: 'ferramentas' },
   { id: 'sql', label: 'Consultas SQL', icon: TerminalSquare, group: 'ferramentas' },
   { id: 'python', label: 'Laboratório Python', icon: Code2, group: 'ferramentas' },
-  { id: 'dashboards', label: 'Dashboards', icon: LayoutGrid, group: 'ferramentas' },
+  { id: 'dashboards', label: 'Dashboard Inteligente', icon: LayoutGrid, group: 'ferramentas' },
   { id: 'reports', label: 'Relatórios', icon: FileBarChart2, group: 'sistema' },
   { id: 'history', label: 'Histórico', icon: History, group: 'sistema' },
   { id: 'settings', label: 'Configurações', icon: Settings, group: 'sistema' },
