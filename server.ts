@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
@@ -34,6 +35,7 @@ import {
 import { explainSqlWithAi, generateSqlWithAi } from './server/sqlAiHelper.ts';
 import { generatePythonAnalysisCode } from './server/pythonAiHelper.ts';
 import { recommendChartWithAi } from './server/biAiHelper.ts';
+import { generateExecutiveNarrative } from './server/reportAiHelper.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,6 +53,7 @@ const SQL_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'sql_engine.py');
 const DB_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'db_engine.py');
 const PYTHON_SANDBOX_SCRIPT = path.resolve(__dirname, 'python', 'python_sandbox.py');
 const BI_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'bi_engine.py');
+const REPORT_EXPORTER_SCRIPT = path.resolve(__dirname, 'python', 'report_exporter.py');
 const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -2441,6 +2444,422 @@ api.delete('/bi/dashboards/:id', (req: SessionRequest, res) => {
     res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : 'Erro ao excluir dashboard.',
+    });
+  }
+});
+
+/* ---------- Módulo Relatórios Executivos (PDF + Excel + IA) ---------- */
+function getReportsPath(sessionId: string): string {
+  return path.join(resolveSessionDir(sessionId), 'executive_reports.json');
+}
+
+function readExecutiveReports(sessionId: string): Record<string, unknown>[] {
+  const file = getReportsPath(sessionId);
+  if (!fs.existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeExecutiveReports(sessionId: string, list: Record<string, unknown>[]): void {
+  fs.writeFileSync(getReportsPath(sessionId), JSON.stringify(list.slice(0, 40), null, 2), 'utf-8');
+}
+
+function formatBrNumber(v: unknown): string {
+  if (typeof v !== 'number' || Number.isNaN(v)) return '—';
+  if (Math.abs(v - Math.round(v)) < 1e-9) {
+    return Math.round(v).toLocaleString('pt-BR');
+  }
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function buildReportTablesFromOverview(overview: Record<string, unknown>, profile: Record<string, unknown>): {
+  title: string;
+  columns: string[];
+  rows: (string | number)[][];
+}[] {
+  const tables: { title: string; columns: string[]; rows: (string | number)[][] }[] = [];
+  const charts = (overview.charts || {}) as Record<string, {
+    title?: string;
+    primaryLabel?: string;
+    data?: { label: string; primary: number; [k: string]: unknown }[];
+    seriesKeys?: string[];
+  } | null>;
+
+  if (charts.categoryBar?.data?.length) {
+    const total = charts.categoryBar.data.reduce((s, p) => s + (Number(p.primary) || 0), 0);
+    tables.push({
+      title: `Desempenho — ${charts.categoryBar.title || 'Por categoria'}`,
+      columns: ['Categoria', charts.categoryBar.primaryLabel || 'Valor', 'Participação (%)'],
+      rows: charts.categoryBar.data.map((p) => [
+        p.label,
+        Number(p.primary) || 0,
+        total > 0 ? Number(((Number(p.primary) / total) * 100).toFixed(2)) : 0,
+      ]),
+    });
+  }
+
+  if (charts.comparison?.data?.length && charts.comparison.seriesKeys?.length) {
+    const keys = charts.comparison.seriesKeys;
+    tables.push({
+      title: charts.comparison.title || 'Tabela comparativa',
+      columns: ['Grupo', ...keys],
+      rows: charts.comparison.data.map((row) => [
+        String(row.label),
+        ...keys.map((k) => Number(row[k] ?? 0)),
+      ]),
+    });
+  }
+
+  if (charts.regionPie?.data?.length) {
+    const total = charts.regionPie.data.reduce((s, p) => s + (Number(p.primary) || 0), 0);
+    tables.push({
+      title: `Participação — ${charts.regionPie.title || 'Por região'}`,
+      columns: ['Região', charts.regionPie.primaryLabel || 'Valor', 'Participação (%)'],
+      rows: charts.regionPie.data.map((p) => [
+        p.label,
+        Number(p.primary) || 0,
+        total > 0 ? Number(((Number(p.primary) / total) * 100).toFixed(2)) : 0,
+      ]),
+    });
+  }
+
+  const numStats = Array.isArray(profile.numericStats) ? (profile.numericStats as Record<string, unknown>[]) : [];
+  if (numStats.length > 0) {
+    tables.push({
+      title: 'Estatísticas descritivas das colunas numéricas',
+      columns: ['Coluna', 'Contagem', 'Média', 'Mediana', 'Desvio padrão', 'Mínimo', 'Máximo'],
+      rows: numStats.slice(0, 12).map((s) => [
+        String(s.column ?? ''),
+        Number(s.count ?? 0),
+        Number(s.mean ?? 0),
+        Number(s.median ?? 0),
+        Number(s.std ?? 0),
+        Number(s.min ?? 0),
+        Number(s.max ?? 0),
+      ]),
+    });
+  }
+
+  return tables;
+}
+
+function buildFactualNarrative(
+  datasetInfo: Record<string, unknown>,
+  overview: Record<string, unknown>
+): Record<string, unknown> {
+  const kpis = (overview.kpis || {}) as Record<string, unknown>;
+  const trend = (kpis.trend || {}) as Record<string, unknown>;
+  const top = (kpis.topPerformer || null) as { dimension?: string; name?: string; value?: number; sharePct?: number } | null;
+  const anomalies = (overview.anomalies || {}) as { available?: boolean; iqrCount?: number; zScoreCount?: number; column?: string };
+  const rowCount = Number(datasetInfo.rowCount ?? 0);
+  const confidenceLevel = rowCount < 30 || !trend.available ? 'limitada' : rowCount < 100 ? 'moderada' : 'alta';
+
+  const findings: string[] = [
+    `Base analisada com ${formatBrNumber(rowCount)} registros e ${formatBrNumber(Number(datasetInfo.columnCount ?? 0))} colunas (qualidade estrutural: ${formatBrNumber(Number(datasetInfo.qualityScore ?? 0))}%).`,
+  ];
+  if (kpis.metricColumn && typeof kpis.metricSum === 'number') {
+    findings.push(
+      `Soma total de "${String(kpis.metricColumn)}": ${formatBrNumber(kpis.metricSum)} (média ${formatBrNumber(kpis.metricAvg)} e mediana ${formatBrNumber(kpis.metricMedian)}).`
+    );
+  }
+  if (top?.name) {
+    findings.push(
+      `Maior participação em ${top.dimension || 'categoria'}: "${top.name}" com ${formatBrNumber(top.value)} (${formatBrNumber(top.sharePct)}%).`
+    );
+  }
+  if (trend.available) {
+    findings.push(
+      `Comportamento temporal classificado como "${String(trend.direction)}" com variação acumulada de ${formatBrNumber(trend.growthPct)}%.`
+    );
+  }
+  if (anomalies.available) {
+    findings.push(
+      `Foram identificados ${Number(anomalies.iqrCount ?? 0)} registro(s) fora da faixa IQR (${Number(anomalies.zScoreCount ?? 0)} com Z-score > 3) em "${anomalies.column}".`
+    );
+  }
+
+  return {
+    executiveSummary: findings.slice(0, 3).join(' '),
+    comparisonsSummary: top?.name
+      ? `Entre os grupos analisados, "${top.name}" lidera com ${formatBrNumber(top.value)} (${formatBrNumber(top.sharePct)}% do total exibido).`
+      : 'Não há colunas categóricas suficientes para gerar comparações entre grupos.',
+    trendsSummary: trend.available
+      ? `Ao longo de ${Number(trend.periodsCount ?? 0)} períodos, a série apresenta tendência de ${String(trend.direction)} (${formatBrNumber(trend.growthPct)}% do início ao fim).`
+      : 'A base não possui coluna temporal suficiente para calcular tendência estatística.',
+    anomaliesSummary: anomalies.available
+      ? `${Number(anomalies.iqrCount ?? 0)} ponto(s) fora da faixa esperada (IQR) em "${anomalies.column}" (${Number(anomalies.zScoreCount ?? 0)} com Z-score > 3).`
+      : 'Não há valores numéricos suficientes para detecção de anomalias.',
+    keyFindings: findings,
+    conclusions:
+      'Síntese objetiva produzida a partir dos cálculos estatísticos reais da base (sem narrativa gerada por IA). Recomenda-se revisar os valores atípicos e validar eventuais causas de negócio antes de decisões estratégicas.',
+    recommendations: [
+      'Revisar as anomalias listadas na tabela para diferenciar erros de registro de picos reais de operação.',
+      rowCount < 30
+        ? 'Ampliar o volume de registros antes de extrapolar conclusões de longo prazo.'
+        : 'Acompanhar a evolução dos principais segmentos nos próximos fechamentos.',
+    ],
+    confidenceLevel,
+    dataLimitations:
+      rowCount < 30
+        ? `Amostra reduzida (${rowCount} registros): os resultados devem ser interpretados como indícios preliminares.`
+        : !trend.available
+          ? 'Ausência de série temporal suficiente impede avaliar sazonalidade ou tendências de período.'
+          : 'Análise restrita às colunas disponíveis na base importada; fatores externos não estão incluídos.',
+  };
+}
+
+function runReportExporter(
+  format: 'pdf' | 'xlsx',
+  reportPayload: Record<string, unknown>,
+  outputPath: string
+): Promise<{ ok: boolean; sizeBytes: number }> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      'python3',
+      [REPORT_EXPORTER_SCRIPT, '--format', format, '--output', outputPath],
+      { timeout: 35_000, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          let message = `Falha ao exportar relatório em ${format.toUpperCase()}.`;
+          if (stderr) {
+            try {
+              const parsed = JSON.parse(stderr.trim());
+              if (parsed?.error) message = String(parsed.error);
+            } catch {
+              message = stderr.trim().slice(0, 300) || message;
+            }
+          }
+          reject(new Error(message));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout) as { ok: boolean; sizeBytes: number });
+        } catch {
+          reject(new Error('Resposta inválida do exportador de relatórios.'));
+        }
+      }
+    );
+    child.stdin?.write(JSON.stringify(reportPayload));
+    child.stdin?.end();
+  });
+}
+
+api.get('/reports', (req: SessionRequest, res) => {
+  try {
+    res.json({ ok: true, reports: readExecutiveReports(req.sessionId!) });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao listar relatórios.',
+    });
+  }
+});
+
+api.post('/reports/generate', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 140) : '';
+  const category = typeof req.body?.category === 'string' ? req.body.category.trim().slice(0, 80) : 'Análise Executiva';
+  const author = typeof req.body?.author === 'string' ? req.body.author.trim().slice(0, 80) : 'DATA AI AGENT';
+  const extraInstructions = typeof req.body?.extraInstructions === 'string' ? req.body.extraInstructions.trim().slice(0, 400) : '';
+  const useAi = req.body?.useAi !== false;
+
+  if (!title) {
+    res.status(400).json({ ok: false, error: 'Informe um título para o relatório executivo.' });
+    return;
+  }
+
+  if (useAi) {
+    const limitCheck = checkChatRateLimit(sessionId);
+    if (!limitCheck.ok) {
+      res.status(429).json({ ok: false, error: limitCheck.error });
+      return;
+    }
+    chatActiveRequests.add(sessionId);
+  }
+
+  try {
+    const dir = resolveDatasetDir(sessionId, datasetId);
+    const meta = readDatasetMeta(dir);
+    const currentCsv = path.join(dir, 'current.csv');
+    if (!meta || meta.sessionId !== sessionId || !fs.existsSync(currentCsv)) {
+      res.status(404).json({ ok: false, error: 'Base de dados não encontrada nesta sessão.' });
+      return;
+    }
+
+    const profile = (meta.profile || {}) as Record<string, unknown>;
+    const overview = await runBiEngine('overview', { currentCsv, config: {}, filters: {} });
+    const tables = buildReportTablesFromOverview(overview, profile);
+
+    const datasetInfo = {
+      id: meta.id,
+      name: meta.name,
+      originalFileName: meta.originalFileName,
+      sourceType: meta.sourceType,
+      sizeLabel: meta.sizeLabel,
+      rowCount: Number(profile.rowCount ?? 0),
+      columnCount: Number(profile.columnCount ?? 0),
+      qualityScore: Number(profile.qualityScore ?? 0),
+      duplicateRowCount: Number(profile.duplicateRowCount ?? 0),
+      totalNullCount: Number(profile.totalNullCount ?? 0),
+    };
+
+    const narrative = useAi
+      ? await generateExecutiveNarrative({
+          title,
+          category,
+          datasetName: meta.name,
+          datasetInfo,
+          overview: {
+            kpis: overview.kpis,
+            anomalies: overview.anomalies,
+            activeConfig: overview.activeConfig,
+            topTables: tables.slice(0, 3),
+          },
+          extraInstructions,
+        })
+      : buildFactualNarrative(datasetInfo, overview);
+
+    const kpis = (overview.kpis || {}) as Record<string, unknown>;
+    const top = (kpis.topPerformer || null) as { name?: string; value?: number; sharePct?: number } | null;
+    const trend = (kpis.trend || {}) as Record<string, unknown>;
+
+    const metrics: { label: string; value: string; delta?: string }[] = [
+      {
+        label: 'Registros analisados',
+        value: formatBrNumber(Number(kpis.totalRows ?? datasetInfo.rowCount)),
+        delta: `${datasetInfo.columnCount} colunas`,
+      },
+      {
+        label: kpis.isRevenueMetric ? 'Faturamento total' : 'Soma da métrica',
+        value: typeof kpis.metricSum === 'number' ? formatBrNumber(kpis.metricSum) : '—',
+        delta: kpis.metricColumn ? `média ${formatBrNumber(kpis.metricAvg)}` : 'sem coluna numérica',
+      },
+      {
+        label: 'Qualidade da base',
+        value: `${formatBrNumber(datasetInfo.qualityScore)}%`,
+        delta: `${datasetInfo.totalNullCount} nulos · ${datasetInfo.duplicateRowCount} dup.`,
+      },
+      {
+        label: 'Tendência',
+        value: trend.available ? String(trend.direction) : 'N/D',
+        delta:
+          trend.available && typeof trend.growthPct === 'number'
+            ? `${trend.growthPct >= 0 ? '+' : ''}${formatBrNumber(trend.growthPct)}%`
+            : 'sem coluna de data',
+      },
+      {
+        label: 'Desempenho líder',
+        value: top?.name || '—',
+        delta: top?.sharePct !== undefined ? `${formatBrNumber(top.sharePct)}% do total` : undefined,
+      },
+      {
+        label: 'Anomalias (IQR)',
+        value: formatBrNumber(Number(kpis.anomaliesCount ?? 0)),
+        delta: `${Number(kpis.zScoreAnomaliesCount ?? 0)} com Z-score > 3`,
+      },
+    ];
+
+    const now = new Date();
+    const analysisDateLabel = now.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const record: Record<string, unknown> = {
+      id: `rep_${crypto.randomBytes(6).toString('hex')}`,
+      title,
+      category,
+      author,
+      datasetId: meta.id,
+      datasetName: meta.name,
+      datasetInfo,
+      createdAt: now.toISOString(),
+      analysisDateLabel,
+      aiGenerated: useAi,
+      metrics,
+      tables,
+      charts: overview.charts,
+      anomalies: overview.anomalies,
+      ...narrative,
+    };
+
+    const list = readExecutiveReports(sessionId);
+    const next = [record, ...list];
+    writeExecutiveReports(sessionId, next);
+    res.status(201).json({ ok: true, report: record, reports: next });
+  } catch (err) {
+    const formatted = formatGeminiError(err);
+    res.status(formatted.status).json({ ok: false, error: formatted.message });
+  } finally {
+    if (useAi) chatActiveRequests.delete(sessionId);
+  }
+});
+
+api.get('/reports/:id/export', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const reportId = req.params.id;
+  const format = String(req.query.format || 'pdf').toLowerCase() === 'xlsx' ? 'xlsx' : 'pdf';
+
+  if (!SAFE_ID_RE.test(reportId)) {
+    res.status(400).json({ ok: false, error: 'Identificador de relatório inválido.' });
+    return;
+  }
+
+  const report = readExecutiveReports(sessionId).find((r) => r.id === reportId);
+  if (!report) {
+    res.status(404).json({ ok: false, error: 'Relatório não encontrado.' });
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dataai_rep_'));
+  const ext = format === 'xlsx' ? 'xlsx' : 'pdf';
+  const outPath = path.join(tmpDir, `relatorio.${ext}`);
+  const safeFileName = String(report.title || 'relatorio')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/gi, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60) || 'relatorio';
+
+  try {
+    await runReportExporter(format, report, outPath);
+    const contentType =
+      format === 'xlsx'
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : 'application/pdf';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}.${ext}"`);
+    res.send(fs.readFileSync(outPath));
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao exportar relatório.',
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+api.delete('/reports/:id', (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const next = readExecutiveReports(req.sessionId!).filter((r) => r.id !== req.params.id);
+    writeExecutiveReports(req.sessionId!, next);
+    res.json({ ok: true, reports: next });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao excluir relatório.',
     });
   }
 });

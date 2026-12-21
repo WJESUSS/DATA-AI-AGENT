@@ -894,3 +894,57 @@ export interface BiAiRecommendation {
   warning?: string;
 }
 
+/* ---------- Módulo Relatórios Executivos ---------- */
+export interface ReportTableBlock {
+  title: string;
+  columns: string[];
+  rows: (string | number)[][];
+}
+
+export interface ExecutiveReportRecord {
+  id: string;
+  title: string;
+  category: string;
+  author: string;
+  datasetId: string;
+  datasetName: string;
+  datasetInfo: {
+    id: string;
+    name: string;
+    originalFileName: string;
+    sourceType: string;
+    sizeLabel: string;
+    rowCount: number;
+    columnCount: number;
+    qualityScore: number;
+    duplicateRowCount: number;
+    totalNullCount: number;
+  };
+  createdAt: string;
+  analysisDateLabel: string;
+  aiGenerated: boolean;
+  confidenceLevel: 'alta' | 'moderada' | 'limitada';
+  dataLimitations: string;
+  executiveSummary: string;
+  comparisonsSummary: string;
+  trendsSummary: string;
+  anomaliesSummary: string;
+  keyFindings: string[];
+  conclusions: string;
+  recommendations: string[];
+  metrics: { label: string; value: string; delta?: string }[];
+  tables: ReportTableBlock[];
+  charts: {
+    trend: BiChartPayload | null;
+    area: BiChartPayload | null;
+    categoryBar: BiChartPayload | null;
+    regionPie: BiChartPayload | null;
+    comparison: BiChartPayload | null;
+    histogram: BiChartPayload | null;
+    scatter: BiChartPayload | null;
+    heatmap: BiChartPayload | null;
+  };
+  anomalies: BiAnomaliesInfo;
+}
+
+

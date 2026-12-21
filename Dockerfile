@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-xlrd \
     python3-sqlalchemy \
     python3-psycopg2 \
+    python3-reportlab \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
