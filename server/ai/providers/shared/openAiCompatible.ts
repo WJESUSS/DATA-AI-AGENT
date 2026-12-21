@@ -83,7 +83,15 @@ export abstract class OpenAICompatibleStrategy extends BaseAIProviderStrategy {
 
     if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
 
-    const parsed = (res.json ?? {}) as OpenAIChatResponse;
+    if (res.json === null) {
+      throw new AIProviderError({
+        provider: this.id,
+        kind: 'invalid_response',
+        message: `HTTP ${res.status}: ${(res.text || 'resposta vazia').slice(0, 300)}`,
+      });
+    }
+
+    const parsed = res.json as OpenAIChatResponse;
     const choice = parsed.choices?.[0]?.message;
     const text = (choice?.content ?? '').trim();
     if (!text) {

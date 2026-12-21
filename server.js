@@ -1415,7 +1415,14 @@ var ClaudeStrategy = class extends BaseAIProviderStrategy {
       }
     });
     if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-    const parsed = res.json ?? {};
+    if (res.json === null) {
+      throw new AIProviderError({
+        provider: this.id,
+        kind: "invalid_response",
+        message: `HTTP ${res.status}: ${(res.text || "resposta vazia").slice(0, 300)}`
+      });
+    }
+    const parsed = res.json;
     const text = (parsed.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join("\n").trim();
     if (!text) {
       throw new AIProviderError({
@@ -1507,7 +1514,14 @@ var OpenAICompatibleStrategy = class extends BaseAIProviderStrategy {
       }
     });
     if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-    const parsed = res.json ?? {};
+    if (res.json === null) {
+      throw new AIProviderError({
+        provider: this.id,
+        kind: "invalid_response",
+        message: `HTTP ${res.status}: ${(res.text || "resposta vazia").slice(0, 300)}`
+      });
+    }
+    const parsed = res.json;
     const choice = parsed.choices?.[0]?.message;
     const text = (choice?.content ?? "").trim();
     if (!text) {

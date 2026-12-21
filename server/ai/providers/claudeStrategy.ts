@@ -86,7 +86,15 @@ export class ClaudeStrategy extends BaseAIProviderStrategy {
 
     if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
 
-    const parsed = (res.json ?? {}) as AnthropicMessageResponse;
+    if (res.json === null) {
+      throw new AIProviderError({
+        provider: this.id,
+        kind: 'invalid_response',
+        message: `HTTP ${res.status}: ${(res.text || 'resposta vazia').slice(0, 300)}`,
+      });
+    }
+
+    const parsed = res.json as AnthropicMessageResponse;
     const text = (parsed.content ?? [])
       .filter((block): block is { type: 'text'; text?: string } => block.type === 'text')
       .map((block) => block.text ?? '')

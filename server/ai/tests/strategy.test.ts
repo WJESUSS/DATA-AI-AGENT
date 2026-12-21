@@ -80,6 +80,19 @@ test('OpenAIStrategy mapeia timeout do transporte', async () => {
   assert.equal(response.status, 'timeout');
 });
 
+test('OpenAIStrategy preserva corpo não-JSON na mensagem de erro', async () => {
+  const strategy = new OpenAIStrategy(runtime('openai', 'https://api.openai.test/v1'), async () => ({
+    status: 200,
+    ok: true,
+    text: '<html>upstream error</html>',
+    json: null,
+  }));
+  const response = await strategy.generateResponse(request);
+  assert.equal(response.status, 'error');
+  assert.match(response.error_message ?? '', /HTTP 200/);
+  assert.match(response.error_message ?? '', /upstream error/);
+});
+
 test('ClaudeStrategy normaliza blocos de conteúdo e uso', async () => {
   const strategy = new ClaudeStrategy(
     runtime('claude', 'https://api.anthropic.test'),
