@@ -27,40 +27,62 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
 }
 
 let installed = false;
+let sessionBootstrap: Promise<void> | null = null;
 
 /**
  * Adiciona o token CSRF (cookie de duplo envio) em todas as requisições /api.
- * O bootstrap /api/session garante o cookie antes de qualquer POST.
+ * Um bootstrap em /api/session garante cookies válidos, inclusive após o
+ * servidor reiniciar com outro segredo (cookie antigo deixa de valer).
  */
 export function installCsrfFetchInterceptor(): void {
   if (installed) return;
   installed = true;
   const originalFetch = globalThis.fetch.bind(globalThis);
 
+  const ensureSession = (force = false): Promise<void> => {
+    if (!force && readCookie(CSRF_COOKIE)) return Promise.resolve();
+    if (!sessionBootstrap) {
+      sessionBootstrap = originalFetch('/api/session', { credentials: 'include' })
+        .then(() => undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          sessionBootstrap = null;
+        });
+    }
+    return sessionBootstrap;
+  };
+
+  const withCsrfHeader = (input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined => {
+    const token = readCookie(CSRF_COOKIE);
+    if (!token) return init;
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined)
+    );
+    headers.set('X-CSRF-Token', token);
+    return { ...init, headers };
+  };
+
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    let nextInit = init;
     const apiRequest = isApiRequest(input);
     const mutating = !SAFE_METHODS.has(requestMethod(input, init));
 
-    if (apiRequest && mutating && !readCookie(CSRF_COOKIE)) {
-      try {
-        await originalFetch('/api/session', { credentials: 'include' });
-      } catch {
-        // Se o bootstrap falhar, a requisição seguirá e o servidor responderá 403.
+    if (apiRequest && mutating) await ensureSession();
+
+    let response = await originalFetch(input, apiRequest ? withCsrfHeader(input, init) : init);
+
+    if (apiRequest && mutating && response.status === 403) {
+      const payload = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { error?: string } | null;
+      if (payload?.error && /csrf/i.test(payload.error)) {
+        await ensureSession(true);
+        response = await originalFetch(input, withCsrfHeader(input, init));
       }
     }
 
-    if (apiRequest) {
-      const token = readCookie(CSRF_COOKIE);
-      if (token) {
-        const headers = new Headers(
-          init?.headers ?? (input instanceof Request ? input.headers : undefined)
-        );
-        headers.set('X-CSRF-Token', token);
-        nextInit = { ...init, headers };
-      }
-    }
-
-    return originalFetch(input, nextInit);
+    return response;
   };
+
+  void ensureSession(true);
 }
