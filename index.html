@@ -9,6 +9,8 @@
     <meta property="og:description" content="Plataforma futurista de análise de dados com inteligência artificial, consultas SQL, laboratório Python, dashboards dinâmicos, relatórios executivos e chat analítico." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/src/assets/images/data-agente-32.png" />
+    <link rel="apple-touch-icon" href="/src/assets/images/data-agente-128.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
@@ -17,7 +19,8 @@
         try {
           var saved = localStorage.getItem('data_ai_agent_theme');
           if (!saved) {
-            var rawSettings = localStorage.getItem('data_ai_agent_v1_settings');
+            var ns = localStorage.getItem('data_ai_agent_v1_namespace') || 'anon';
+            var rawSettings = localStorage.getItem('data_ai_agent_v1_' + ns + ':settings');
             if (rawSettings) {
               var parsed = JSON.parse(rawSettings);
               if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) {

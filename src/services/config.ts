@@ -1,4 +1,4 @@
-import avatarAnalyst from '../assets/images/avatar_data_analyst_1797806583433.jpg';
+import avatarDataAgent from '../assets/images/data-agente-128.png';
 
 /**
  * Configuração de integração da plataforma DATA AI AGENT.
@@ -12,7 +12,7 @@ export const PLATFORM_CONFIG = {
     email: 'washingtonjesus.santos@ucsal.edu.br',
     role: 'Analista de Dados',
     organization: 'Data AI Lab',
-    avatarUrl: avatarAnalyst,
+    avatarUrl: avatarDataAgent,
   },
   endpoints: {
     apiBaseUrl: '/api',

@@ -449,9 +449,11 @@ export const SettingsView: React.FC = () => {
                       className="w-10 h-10 rounded-full object-cover border border-brand-blue/40 shrink-0"
                     />
                   ) : (
-                    <div className="w-10 h-10 rounded-full bg-surface-elevated border border-brand-blue/40 flex items-center justify-center text-xs font-semibold text-ink shrink-0">
-                      {initials}
-                    </div>
+                    <img
+                      src={PLATFORM_CONFIG.defaultUser.avatarUrl}
+                      alt={settings.userName}
+                      className="w-10 h-10 rounded-full object-cover border border-brand-blue/40 shrink-0"
+                    />
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-ink truncate">
