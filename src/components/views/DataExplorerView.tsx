@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  TableProperties,
   Trash2,
   Upload,
   Wand2,
@@ -280,7 +281,9 @@ export const DataExplorerView: React.FC = () => {
     return (
       <div className="space-y-6">
         <SectionHeader
-          title="Explorador de dados"
+          title="Data Explorer"
+          icon={<TableProperties className="w-6 h-6" />}
+          accent="cyan"
           description="Carregando bases processadas na sua sessão..."
         />
         <Panel className="p-8 text-center text-sm text-ink-muted">
@@ -293,7 +296,11 @@ export const DataExplorerView: React.FC = () => {
   if (backendError) {
     return (
       <div className="space-y-6">
-        <SectionHeader title="Explorador de dados" />
+        <SectionHeader
+          title="Data Explorer"
+          icon={<TableProperties className="w-6 h-6" />}
+          accent="cyan"
+        />
         <ErrorBanner message={backendError} onRetry={refreshBackendDatasets} />
       </div>
     );
@@ -303,11 +310,13 @@ export const DataExplorerView: React.FC = () => {
     return (
       <div className="space-y-6">
         <SectionHeader
-          title="Explorador de dados"
+          title="Data Explorer"
+          icon={<TableProperties className="w-6 h-6" />}
+          accent="cyan"
           description="Inspecione colunas, tipos de dados, qualidade, estatísticas descritivas e aplique tratamentos reais com Python e Pandas."
         />
         <EmptyState
-          icon={<Upload className="w-6 h-6 text-brand-blue" />}
+          icon={<Upload className="w-6 h-6 text-brand-cyan" />}
           title="Nenhuma base importada nesta sessão"
           description="Esta área exibe exclusivamente arquivos reais enviados por você (CSV, XLSX ou XLS) e processados com Python/Pandas no servidor."
           action={
@@ -329,7 +338,9 @@ export const DataExplorerView: React.FC = () => {
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Explorador de dados"
+        title="Data Explorer"
+        icon={<TableProperties className="w-6 h-6" />}
+        accent="cyan"
         description={`${dataset.originalFileName} · ${dataset.sizeLabel} · enviado em ${formatDateTime(dataset.uploadedAt)}`}
         action={
           <>
@@ -438,7 +449,7 @@ export const DataExplorerView: React.FC = () => {
 
       {/* Navegação por abas */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-line overflow-x-auto max-w-full">
+        <div className="flex items-center gap-5 border-b border-line overflow-x-auto max-w-full">
           {(
             [
               { id: 'overview', label: 'Qualidade & Schema' },
@@ -452,11 +463,19 @@ export const DataExplorerView: React.FC = () => {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
-                tab === t.id ? 'bg-card text-ink' : 'text-ink-muted hover:text-ink'
+              className={`relative pb-2.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                tab === t.id
+                  ? 'text-brand-cyan font-semibold'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               {t.label}
+              {tab === t.id && (
+                <span
+                  className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-brand-cyan via-brand-blue to-brand-purple"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           ))}
         </div>

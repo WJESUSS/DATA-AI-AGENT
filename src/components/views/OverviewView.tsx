@@ -6,11 +6,13 @@ import {
   Database,
   FileBarChart2,
   FolderOpen,
+  ImagePlus,
   MessageSquare,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   TerminalSquare,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
@@ -22,7 +24,7 @@ import { ActivityItem } from '../../types/platform';
 import { formatCompactNumber, formatNumber, formatRelativeTime } from '../../utils/formatters';
 import { Button, Panel, StatCard } from '../ui/Primitives';
 import { AnalyticsAreaChart, AnalyticsBarChart } from '../charts/AnalyticsCharts';
-import dataAgentLogo from '../../assets/images/data-agente-128.png';
+import heroPrismBackdrop from '../../assets/images/hero_executive_prism_1797944088696.jpg';
 
 const ACTIVITY_LABELS: Record<string, string> = {
   analysis: 'Análise IA',
@@ -59,13 +61,17 @@ export const OverviewView: React.FC = () => {
     setActiveRoute,
     setNewAnalysisModalOpen,
     settings,
+    updateSettings,
+    pushToast,
     hasDemoData,
     loadDemoData,
     clearDemoData,
+    theme,
   } = usePlatform();
 
   const [chartRange, setChartRange] = useState<'6m' | '12m'>('12m');
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [liveStats, setLiveStats] = useState({
     sqlCount: 0,
     aiTracesCount: 0,
@@ -192,6 +198,51 @@ export const OverviewView: React.FC = () => {
     setLastRefresh(new Date().toISOString());
   };
 
+  const handleHeroImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      pushToast({ type: 'error', title: 'Arquivo inválido', message: 'Selecione uma imagem (PNG, JPG ou WebP).' });
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      pushToast({ type: 'error', title: 'Imagem muito grande', message: 'Use uma imagem de até 8 MB.' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 1280;
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/webp', 0.86);
+        setHeroImgFailed(false);
+        updateSettings({ heroImageUrl: dataUrl });
+        pushToast({ type: 'success', title: 'Plano de fundo atualizado', message: 'Sua imagem foi aplicada ao painel principal.' });
+      };
+      img.onerror = () =>
+        pushToast({ type: 'error', title: 'Erro ao ler imagem', message: 'Tente outro arquivo.' });
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleHeroImageReset = () => {
+    setHeroImgFailed(false);
+    updateSettings({ heroImageUrl: undefined });
+    pushToast({ type: 'info', title: 'Fundo padrão restaurado', message: 'O visual arquitetônico original está ativo novamente.' });
+  };
+
+  const activeHeroImage = settings.heroImageUrl || heroPrismBackdrop;
+  const isDark = theme === 'dark';
+
   const services: { label: string; state: string; tone: ServiceTone; icon: React.FC<{ className?: string }> }[] = [
     {
       label: 'Banco',
@@ -223,67 +274,109 @@ export const OverviewView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Hero */}
-      <section className="relative overflow-hidden rounded-2xl glass-panel p-6 sm:p-8">
+      {/* Hero Executivo */}
+      <section className="group/hero relative overflow-hidden rounded-2xl border border-white/15 dark:border-white/12 shadow-[0_24px_60px_-28px_rgba(8,13,25,0.65)] min-h-[268px] flex flex-col justify-center">
+        {/* Fundo artístico de alto padrão ou imagem enviada pelo usuário */}
+        {!heroImgFailed && (
+          <img
+            src={activeHeroImage}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
+            className="absolute inset-0 w-full h-full object-cover object-right scale-[1.01] transition-transform duration-700 ease-out group-hover/hero:scale-[1.03]"
+          />
+        )}
+
+        {/* Scrim editorial calibrado para legibilidade total em ambos os temas */}
         <div
-          className="absolute -top-28 -right-20 w-80 h-80 rounded-full bg-brand-cyan/15 blur-[100px]"
+          className="absolute inset-0"
+          style={{
+            background: isDark
+              ? 'linear-gradient(100deg, rgba(8,13,25,0.92) 0%, rgba(10,16,32,0.78) 46%, rgba(8,13,25,0.34) 100%)'
+              : 'linear-gradient(100deg, rgba(12,20,38,0.88) 0%, rgba(18,28,52,0.72) 50%, rgba(12,20,38,0.32) 100%)',
+          }}
           aria-hidden="true"
         />
         <div
-          className="absolute -bottom-32 left-1/4 w-96 h-96 rounded-full bg-brand-purple/15 blur-[110px]"
+          className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-white/30 via-sky-200/20 to-transparent"
           aria-hidden="true"
         />
 
-        <div className="relative z-10 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-center">
+        {/* Botão discreto para personalizar ou restaurar a imagem de fundo */}
+        <div className="absolute top-3.5 right-3.5 z-20 flex items-center gap-1.5 opacity-80 sm:opacity-0 sm:group-hover/hero:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+          <label
+            htmlFor="hero-bg-upload"
+            title="Usar imagem própria no painel"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-950/60 hover:bg-slate-950/80 border border-white/15 text-[11px] font-medium text-slate-100 backdrop-blur-md cursor-pointer transition-colors"
+          >
+            <ImagePlus className="w-3.5 h-3.5 text-sky-300" />
+            <span>{settings.heroImageUrl ? 'Trocar fundo' : 'Personalizar fundo'}</span>
+          </label>
+          <input
+            id="hero-bg-upload"
+            type="file"
+            accept="image/*"
+            onChange={handleHeroImageUpload}
+            className="hidden"
+          />
+          {settings.heroImageUrl && (
+            <button
+              type="button"
+              onClick={handleHeroImageReset}
+              title="Restaurar imagem padrão"
+              aria-label="Restaurar imagem padrão"
+              className="inline-flex items-center justify-center h-8 w-8 rounded-lg bg-slate-950/60 hover:bg-rose-950/75 border border-white/15 text-slate-200 hover:text-rose-200 backdrop-blur-md cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="relative z-10 p-6 sm:p-8 lg:p-10 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-end">
           <div className="min-w-0">
-            <p className="text-sm text-ink-muted">Olá, {firstName}</p>
-            <h1 className="mt-1 font-display text-3xl sm:text-4xl xl:text-[42px] font-extrabold tracking-tight leading-[1.08]">
-              <span className="text-ink">DATA AI </span>
-              <span className="bg-gradient-to-r from-brand-cyan via-brand-blue to-brand-purple bg-clip-text text-transparent">
+            <p className="text-sm text-slate-200/90 font-medium">Olá, {firstName}</p>
+            <h1 className="mt-1.5 font-display text-3xl sm:text-4xl xl:text-[44px] font-bold tracking-tight leading-[1.06] text-white text-balance">
+              DATA AI{' '}
+              <span className="bg-gradient-to-r from-sky-300 via-blue-300 to-indigo-300 bg-clip-text text-transparent">
                 AGENT
               </span>
             </h1>
-            <p className="mt-2.5 text-sm text-ink-muted max-w-xl leading-relaxed">
-              Seu agente inteligente de análise de dados. Converse com seus dados, crie análises,
-              visualize informações e tome decisões com o poder da IA.
+            <p className="mt-3 text-sm sm:text-[15px] text-slate-200/85 max-w-xl leading-relaxed">
+              Seu agente inteligente de análise de dados. Converse com suas bases, explore SQL e Python, visualize indicadores e tome decisões com precisão.
             </p>
-            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <div className="mt-6 flex flex-wrap items-center gap-3">
               <Button onClick={() => setNewAnalysisModalOpen(true)}>
                 <Sparkles className="w-4 h-4" />
                 <span>Começar agora</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
-              <Button variant="secondary" onClick={() => setActiveRoute('import')}>
+              <button
+                type="button"
+                onClick={() => setActiveRoute('import')}
+                className="inline-flex items-center justify-center gap-2 font-medium rounded-lg px-4 py-2 text-sm min-h-[38px] bg-white/12 hover:bg-white/20 text-white border border-white/22 backdrop-blur-md transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer"
+              >
                 <Upload className="w-4 h-4" />
                 <span>Importar dados</span>
-              </Button>
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 min-w-0">
-            <div className="hidden sm:flex justify-center xl:justify-start">
-              <img
-                src={dataAgentLogo}
-                alt="DATA AI AGENT"
-                className="w-24 h-24 object-contain rounded-2xl border border-brand-cyan/25 bg-surface-inset/60 p-2 shadow-[0_0_45px_-8px_var(--brand-cyan-glow)] animate-ambient-float"
-              />
-            </div>
-
-            <div className="rounded-xl border border-line bg-card/70 backdrop-blur px-4 py-3 flex items-center gap-3">
+          <div className="flex flex-col gap-2.5 min-w-0">
+            <div className="rounded-xl border border-white/15 bg-slate-950/45 backdrop-blur-xl px-4 py-3 flex items-center gap-3">
               <CheckCircle2
-                className={`w-5 h-5 shrink-0 ${
-                  backendError ? 'text-status-danger' : 'text-status-success'
+                className={`w-4 h-4 shrink-0 ${
+                  backendError ? 'text-rose-400' : 'text-emerald-400'
                 }`}
               />
               <div className="min-w-0">
-                <p className="text-sm font-medium text-ink truncate">
+                <p className="text-sm font-medium text-white truncate">
                   {backendError
                     ? 'Banco com instabilidade'
                     : connections.length > 0
                     ? 'Banco conectado'
                     : 'Backend conectado'}
                 </p>
-                <p className="text-[11px] text-ink-subtle truncate">
+                <p className="text-[11px] text-slate-300/80 truncate">
                   {backendError
                     ? backendError
                     : connections.length > 0
@@ -297,16 +390,16 @@ export const OverviewView: React.FC = () => {
               type="button"
               onClick={() => void handleRefresh()}
               disabled={backendLoading}
-              className="rounded-xl border border-line bg-card/70 backdrop-blur px-4 py-3 flex items-center justify-between gap-3 text-left hover:border-brand-cyan/40 transition-colors cursor-pointer disabled:opacity-70"
+              className="rounded-xl border border-white/15 bg-slate-950/45 hover:bg-slate-950/60 backdrop-blur-xl px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer disabled:opacity-70"
             >
               <div className="min-w-0">
-                <p className="text-[11px] text-ink-subtle">Última atualização</p>
-                <p className="text-sm font-medium text-ink truncate">
+                <p className="text-[11px] text-slate-300/80">Última atualização</p>
+                <p className="text-sm font-medium text-white truncate">
                   {lastUpdate ? formatRelativeTime(lastUpdate) : 'Sem registros ainda'}
                 </p>
               </div>
               <RefreshCw
-                className={`w-4 h-4 text-brand-cyan shrink-0 ${backendLoading ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 text-sky-300 shrink-0 ${backendLoading ? 'animate-spin' : ''}`}
               />
             </button>
           </div>

@@ -161,7 +161,7 @@ export const Sidebar: React.FC = () => {
     <>
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 z-20 bg-sidebar backdrop-blur-xl border-r border-line transition-[width] duration-200 ease-out ${
+        className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 z-20 bg-sidebar backdrop-blur-2xl border-r border-line transition-[width] duration-200 ease-out ${
           sidebarCollapsed ? 'w-[72px]' : 'w-[252px]'
         }`}
       >
@@ -196,37 +196,38 @@ export const Sidebar: React.FC = () => {
               <PanelLeftOpen className="w-4 h-4" />
             </button>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveRoute('settings')}
-                className="w-full mb-2 flex items-center gap-2.5 px-2 py-2 rounded-xl bg-surface-elevated border border-line hover:border-brand-cyan/35 transition-colors text-left cursor-pointer group"
-              >
-                <span className="relative shrink-0">
-                  <img
-                    src={settings.userAvatarUrl || settings.avatarUrl}
-                    alt={settings.userName}
-                    className="w-8 h-8 rounded-full object-cover border border-brand-blue/40"
-                  />
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-status-success border-2 border-card" />
+            <button
+              type="button"
+              onClick={() => setActiveRoute('settings')}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl bg-fill-subtle border border-line hover:border-line-strong hover:bg-fill-hover transition-colors text-left cursor-pointer group"
+            >
+              {settings.userAvatarUrl || settings.avatarUrl ? (
+                <img
+                  src={settings.userAvatarUrl || settings.avatarUrl}
+                  alt={settings.userName}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover border border-brand-blue/35 shrink-0"
+                />
+              ) : (
+                <span className="w-8 h-8 rounded-full bg-brand-blue-soft border border-brand-blue/30 flex items-center justify-center text-xs font-semibold text-ink shrink-0">
+                  {settings.userName
+                    .split(' ')
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0].toUpperCase())
+                    .join('')}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-medium text-ink truncate">
-                    {settings.userName}
-                  </span>
-                  <span className="block text-[11px] text-ink-subtle truncate">
-                    {settings.userRole}
-                  </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-medium text-ink truncate">
+                  {settings.userName}
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-ink-subtle group-hover:text-brand-cyan transition-colors shrink-0" />
-              </button>
-              <div className="px-2.5 py-2 rounded-lg bg-surface-elevated border border-line">
-                <p className="text-xs font-medium text-ink">Plataforma integrada</p>
-                <p className="mt-0.5 text-[11px] text-ink-subtle">
-                  Multi-IA, SQL, Python e BI ativos
-                </p>
-              </div>
-            </>
+                <span className="block text-[11px] text-ink-subtle truncate">
+                  {settings.userRole}
+                </span>
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-ink-subtle group-hover:text-ink transition-colors shrink-0" />
+            </button>
           )}
         </div>
       </aside>

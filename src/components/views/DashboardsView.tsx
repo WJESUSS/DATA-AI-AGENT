@@ -3,7 +3,10 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  BarChart3,
+  CheckCircle2,
   LayoutGrid,
+  Lightbulb,
   Loader2,
   Pin,
   Plus,
@@ -429,7 +432,9 @@ export const DashboardsView: React.FC = () => {
     return (
       <div className="space-y-6">
         <SectionHeader
-          title="Dashboard Inteligente"
+          title="Análise de Dados"
+          icon={<BarChart3 className="w-6 h-6" />}
+          accent="violet"
           description="Business Intelligence dinâmico conectado exclusivamente às bases reais importadas e processadas em Python/Pandas."
         />
         <Panel className="p-10 text-center space-y-4">
@@ -459,7 +464,9 @@ export const DashboardsView: React.FC = () => {
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Dashboard Inteligente"
+        title="Análise de Dados"
+        icon={<BarChart3 className="w-6 h-6" />}
+        accent="violet"
         description="Indicadores dinâmicos, anomalias, comparativos e gráficos exportáveis calculados em tempo real via Python/Pandas/SciPy."
         action={
           <div className="flex items-center gap-2 flex-wrap">
@@ -492,21 +499,29 @@ export const DashboardsView: React.FC = () => {
 
       {/* Navegação por abas + Seletor de base */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-line w-fit overflow-x-auto max-w-full">
+        <div className="flex items-center gap-5 border-b border-line w-fit overflow-x-auto max-w-full">
           {([
-            { id: 'overview', label: 'Visão inteligente' },
-            { id: 'ai', label: 'Gráfico com IA' },
+            { id: 'overview', label: 'Visão Geral' },
+            { id: 'ai', label: 'Insights IA' },
             { id: 'custom', label: `Personalizados (${savedDashboards.length})` },
           ] as { id: BiTab; label: string }[]).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
-                tab === item.id ? 'bg-card text-ink' : 'text-ink-muted hover:text-ink'
+              className={`relative pb-2.5 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                tab === item.id
+                  ? 'text-brand-blue font-semibold'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               {item.label}
+              {tab === item.id && (
+                <span
+                  className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-brand-cyan via-brand-blue to-brand-purple"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           ))}
         </div>
@@ -725,11 +740,11 @@ export const DashboardsView: React.FC = () => {
         <div className="space-y-6">
           {/* KPIs dinâmicos reais */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-            <div className="rounded-xl bg-card border border-line p-4">
+            <div className="futuristic-card kpi-glow-cyan rounded-2xl p-4">
               <p className="text-xs text-ink-muted">
                 {overview?.kpis.isRevenueMetric ? 'Faturamento total' : 'Soma da métrica'}
               </p>
-              <p className="mt-2 font-display text-2xl font-semibold text-ink tabular-nums truncate">
+              <p className="mt-2 font-display text-2xl font-bold text-ink tabular-nums truncate">
                 {loading && !overview
                   ? '—'
                   : overview?.kpis.metricSum !== null && overview?.kpis.metricSum !== undefined
@@ -743,9 +758,9 @@ export const DashboardsView: React.FC = () => {
               </p>
             </div>
 
-            <div className="rounded-xl bg-card border border-line p-4">
+            <div className="futuristic-card kpi-glow-blue rounded-2xl p-4">
               <p className="text-xs text-ink-muted">Registros processados</p>
-              <p className="mt-2 font-display text-2xl font-semibold text-ink tabular-nums">
+              <p className="mt-2 font-display text-2xl font-bold text-ink tabular-nums">
                 {overview ? overview.kpis.filteredRows.toLocaleString('pt-BR') : '—'}
               </p>
               <p className="mt-1 text-[11px] text-ink-subtle tabular-nums">
@@ -755,17 +770,17 @@ export const DashboardsView: React.FC = () => {
               </p>
             </div>
 
-            <div className="rounded-xl bg-card border border-line p-4">
+            <div className="futuristic-card kpi-glow-violet rounded-2xl p-4">
               <p className="text-xs text-ink-muted">Tendência</p>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-display text-2xl font-semibold text-ink capitalize truncate">
+                <span className="font-display text-2xl font-bold text-ink capitalize truncate">
                   {overview?.kpis.trend.available ? overview.kpis.trend.direction : 'N/D'}
                 </span>
                 {overview?.kpis.trend.available &&
                   typeof overview.kpis.trend.growthPct === 'number' && (
                     <span
-                      className={`text-xs font-mono tabular-nums inline-flex items-center ${
-                        overview.kpis.trend.growthPct >= 0 ? 'text-brand-blue' : 'text-brand-purple'
+                      className={`text-xs font-mono font-semibold tabular-nums inline-flex items-center ${
+                        overview.kpis.trend.growthPct >= 0 ? 'text-status-success' : 'text-brand-purple'
                       }`}
                     >
                       {overview.kpis.trend.growthPct >= 0 ? (
@@ -784,9 +799,9 @@ export const DashboardsView: React.FC = () => {
               </p>
             </div>
 
-            <div className="rounded-xl bg-card border border-line p-4">
+            <div className="futuristic-card kpi-glow-success rounded-2xl p-4">
               <p className="text-xs text-ink-muted">Melhor desempenho</p>
-              <p className="mt-2 font-display text-xl font-semibold text-ink truncate">
+              <p className="mt-2 font-display text-xl font-bold text-ink truncate">
                 {overview?.kpis.topPerformer?.name || '—'}
               </p>
               <p className="mt-1 text-[11px] text-ink-subtle tabular-nums truncate">
@@ -796,9 +811,9 @@ export const DashboardsView: React.FC = () => {
               </p>
             </div>
 
-            <div className="rounded-xl bg-card border border-line p-4">
+            <div className="futuristic-card kpi-glow-amber rounded-2xl p-4">
               <p className="text-xs text-ink-muted">Anomalias detectadas</p>
-              <p className="mt-2 font-display text-2xl font-semibold text-ink tabular-nums">
+              <p className="mt-2 font-display text-2xl font-bold text-ink tabular-nums">
                 {overview ? overview.kpis.anomaliesCount.toLocaleString('pt-BR') : '—'}
               </p>
               <p className="mt-1 text-[11px] text-ink-subtle tabular-nums">
@@ -917,6 +932,70 @@ export const DashboardsView: React.FC = () => {
                     onExported={handleExportedToast}
                   />
                 )}
+              </div>
+
+              {/* Faixa Principais Insights + Banner vibrante azul→violeta (dados reais) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                <Panel className="lg:col-span-8 p-5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Lightbulb className="w-4 h-4 text-status-warning shrink-0" />
+                    <h3 className="text-sm font-bold text-ink">Principais Insights</h3>
+                  </div>
+                  <ul className="space-y-2.5 text-sm text-ink-muted">
+                    {overview.kpis.trend.available && (
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-status-success shrink-0 mt-0.5" />
+                        <span>
+                          Tendência atual:{' '}
+                          <strong className="text-ink capitalize">{overview.kpis.trend.direction}</strong>
+                          {typeof overview.kpis.trend.growthPct === 'number' &&
+                            ` (${Math.abs(overview.kpis.trend.growthPct).toFixed(1).replace('.', ',')}% de variação no período)`}
+                          {overview.kpis.trend.peakPeriod &&
+                            `, com pico em ${overview.kpis.trend.peakPeriod.label}.`}
+                        </span>
+                      </li>
+                    )}
+                    {overview.kpis.topPerformer && (
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-status-success shrink-0 mt-0.5" />
+                        <span>
+                          <strong className="text-ink">{overview.kpis.topPerformer.name}</strong> lidera com{' '}
+                          <strong className="text-ink tabular-nums">
+                            {formatCompactNumber(overview.kpis.topPerformer.value)}
+                          </strong>
+                          {overview.kpis.topPerformer.sharePct !== undefined &&
+                            ` (${overview.kpis.topPerformer.sharePct}% do total).`}
+                        </span>
+                      </li>
+                    )}
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-status-success shrink-0 mt-0.5" />
+                      <span>
+                        Base processada com{' '}
+                        <strong className="text-ink tabular-nums">
+                          {overview.kpis.filteredRows.toLocaleString('pt-BR')}
+                        </strong>{' '}
+                        registro(s) e{' '}
+                        <strong className="text-ink tabular-nums">{overview.kpis.anomaliesCount}</strong>{' '}
+                        anomalia(s) identificada(s) via IQR.
+                      </span>
+                    </li>
+                  </ul>
+                </Panel>
+
+                <div className="lg:col-span-4 gradient-banner rounded-2xl p-6 text-white flex flex-col justify-between gap-4 relative overflow-hidden">
+                  <div className="w-11 h-11 rounded-xl bg-white/18 border border-white/25 flex items-center justify-center backdrop-blur-sm">
+                    <BarChart3 className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <p className="font-display text-lg font-bold leading-snug">
+                      Dados analisados com inteligência artificial!
+                    </p>
+                    <p className="mt-1.5 text-xs text-white/85 tabular-nums">
+                      {overview.kpis.filteredRows.toLocaleString('pt-BR')} linhas · {allCols.length} colunas · motor Python/SciPy
+                    </p>
+                  </div>
+                </div>
               </div>
 
               {/* Anomalias reais detectadas */}

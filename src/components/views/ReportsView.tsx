@@ -227,10 +227,7 @@ export const ReportsView: React.FC = () => {
         <div className="rounded-xl bg-surface-inset border border-line overflow-hidden">
           {/* Cabeçalho executivo fixo */}
           <div className="bg-surface-inset border-b border-line p-6 relative">
-            <div className="absolute top-0 left-0 right-0 h-[3px] flex">
-              <div className="w-2/3 bg-brand-blue" />
-              <div className="w-1/3 bg-brand-purple" />
-            </div>
+            <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-brand-cyan via-brand-blue to-brand-purple" />
 
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="space-y-1.5">
@@ -265,20 +262,26 @@ export const ReportsView: React.FC = () => {
           </div>
 
           {/* Paginação por seções */}
-          <div className="px-6 py-3 bg-card border-b border-line flex items-center justify-between gap-3 overflow-x-auto">
-            <div className="flex items-center gap-1">
+          <div className="px-6 pt-3 bg-card border-b border-line flex items-center justify-between gap-3 overflow-x-auto">
+            <div className="flex items-center gap-5">
               {REPORT_PAGES.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => setActivePage(p.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`relative pb-3 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                     activePage === p.id
-                      ? 'bg-card text-ink'
+                      ? 'text-brand-cyan font-semibold'
                       : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {p.label}
+                  {activePage === p.id && (
+                    <span
+                      className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-brand-cyan via-brand-blue to-brand-purple"
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               ))}
             </div>
@@ -546,6 +549,8 @@ export const ReportsView: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Relatórios Executivos"
+        icon={<FileBarChart2 className="w-6 h-6" />}
+        accent="success"
         description="Gere apresentações completas com resumo, KPIs, gráficos, tabelas, tendências, anomalias e conclusões fundamentadas — exportáveis em PDF e Excel."
         action={
           <Button

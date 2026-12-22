@@ -434,7 +434,9 @@ export const AnalysisProcessView: React.FC = () => {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Processo da análise"
+        title="Processo da IA"
+        icon={<Workflow className="w-6 h-6" />}
+        accent="cyan"
         description="Auditoria completa do fluxo entre Orquestrador, Agente SQL, Agente Python, Agente Visualização e Agente Analista com logs reais e reexecução controlada."
         action={
           <Button variant="secondary" size="sm" onClick={loadData} disabled={loading}>

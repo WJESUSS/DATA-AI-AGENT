@@ -111,7 +111,11 @@ export const AIConfigView: React.FC = () => {
   if (loading && !config) {
     return (
       <div className="space-y-6">
-        <SectionHeader title="Configuração de Inteligência Artificial" />
+        <SectionHeader
+          title="Configuração de Inteligência Artificial"
+          icon={<SlidersHorizontal className="w-6 h-6" />}
+          accent="blue"
+        />
         <Panel className="p-5 space-y-3">
           <SkeletonLine className="h-5 w-40" />
           <SkeletonLine className="h-9 w-full" />
@@ -125,6 +129,8 @@ export const AIConfigView: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Configuração de Inteligência Artificial"
+        icon={<SlidersHorizontal className="w-6 h-6" />}
+        accent="blue"
         description="Provedores, modelos, limites, orçamento, privacidade e atribuição de cada agente. Chaves de API ficam apenas em variáveis de ambiente no servidor."
         action={
           <Button size="sm" onClick={() => void handleSave()} loading={saving} disabled={!config}>

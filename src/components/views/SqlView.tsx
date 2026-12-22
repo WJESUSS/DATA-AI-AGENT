@@ -12,6 +12,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  TerminalSquare,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -44,9 +45,11 @@ import {
   Button,
   EmptyState,
   ErrorBanner,
+  GradientButton,
   Panel,
   SectionHeader,
 } from '../ui/Primitives';
+import { SQLCodeEditor } from '../ui/SQLCodeEditor';
 
 const PARAM_EXTRACT_RE = /(?<![:'"\\]):([a-zA-Z_][a-zA-Z0-9_]*)/g;
 
@@ -105,6 +108,7 @@ export const SqlView: React.FC = () => {
   const [resultFilter, setResultFilter] = useState('');
 
   const [history, setHistory] = useState<SqlHistoryRecord[]>([]);
+  const [sqlTab, setSqlTab] = useState<'editor' | 'results' | 'explain'>('editor');
 
   const parsedSource = useMemo<{ sourceType: 'external' | 'dataset'; sourceId: string }>(() => {
     if (sourceKey.startsWith('ext:')) {
@@ -400,18 +404,20 @@ export const SqlView: React.FC = () => {
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Consultas SQL"
+        title="SQL Studio"
+        icon={<TerminalSquare className="w-6 h-6" />}
+        accent="cyan"
         description="Editor SQL real com SQLAlchemy, PostgreSQL, Supabase e bases da sessão. Validação somente SELECT, parâmetros nomeados (:param), limite de linhas e explicação com IA."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" onClick={() => setActiveRoute('database')}>
-              <Database className="w-3.5 h-3.5" />
+              <Database className="w-3.5 h-3.5 text-brand-cyan" />
               <span>Conexões</span>
             </Button>
-            <Button size="sm" loading={running} onClick={handleExecute} disabled={!hasAnySource}>
-              <Play className="w-3.5 h-3.5" />
+            <GradientButton size="sm" loading={running} onClick={handleExecute} disabled={!hasAnySource}>
+              <Play className="w-3.5 h-3.5 fill-current" />
               <span>Executar SQL</span>
-            </Button>
+            </GradientButton>
           </div>
         }
       />
@@ -610,260 +616,372 @@ export const SqlView: React.FC = () => {
             </Panel>
           </div>
 
-          {/* Coluna direita: Gerador IA, Editor, Parâmetros, Resultado & Explicação */}
+          {/* Coluna direita: IDE SQL Studio (Editor / Resultados / Explicação da IA) */}
           <div className="xl:col-span-9 space-y-4 min-w-0">
-            {/* Gerar SQL com IA (somente tabelas autorizadas) */}
-            <Panel className="p-4">
-              <form onSubmit={handleGenerateWithAi} className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="Peça SQL com IA: ex. 'Liste os 10 produtos com maior faturamento usando parâmetro :ano'"
-                  className="flex-1 h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple"
-                />
-                <Button variant="secondary" size="sm" type="submit" loading={generatingSql} className="h-9">
-                  <Sparkles className="w-3.5 h-3.5 text-brand-purple" />
-                  <span>Gerar SQL com IA</span>
-                </Button>
-              </form>
-            </Panel>
+            {/* Abas underline IDE */}
+            <div className="flex items-center gap-6 border-b border-line overflow-x-auto">
+              {(
+                [
+                  { id: 'editor', label: 'Editor' },
+                  {
+                    id: 'results',
+                    label:
+                      result && result.status === 'success'
+                        ? `Resultados (${formatNumber(result.rowCount)})`
+                        : 'Resultados',
+                  },
+                  { id: 'explain', label: 'Explicação da IA' },
+                ] as const
+              ).map((tab) => {
+                const active = sqlTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSqlTab(tab.id)}
+                    className={`relative pb-2.5 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                      active ? 'text-brand-cyan font-semibold' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {tab.label}
+                    {active && (
+                      <span
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-brand-cyan via-brand-blue to-brand-purple"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
-            {/* Editor SQL */}
-            <Panel className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-surface-inset">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
-                  <span className="font-semibold text-ink">
-                    Editor SQL · {schemaInfo?.dialect === 'postgresql' ? 'PostgreSQL' : 'SQLAlchemy / SQLite'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-status-success">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    {activeConn && !activeConn.permissions.allowOnlySelect
-                      ? 'Personalizado'
-                      : 'Somente SELECT'}
-                  </span>
-                  <span className="tabular-nums">
-                    Timeout: {activeConn?.permissions.timeoutSec ?? 8}s
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[11px] text-ink-subtle flex items-center gap-1.5">
-                    Limite:
-                    <select
-                      value={maxRows}
-                      onChange={(e) => setMaxRows(Number(e.target.value))}
-                      className="h-7 px-1.5 rounded bg-surface-inset border border-line text-xs text-ink tabular-nums"
-                    >
-                      {[25, 50, 100, 200, 500].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <Button variant="ghost" size="sm" onClick={handleValidate} loading={validating}>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Validar</span>
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={handleExplain} loading={explaining}>
-                    <Sparkles className="w-3.5 h-3.5 text-brand-blue" />
-                    <span>Explicar</span>
-                  </Button>
+            {sqlTab === 'editor' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                {/* Editor SQL principal */}
+                <Panel className="lg:col-span-8 overflow-hidden flex flex-col">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-line bg-surface-inset">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-muted">
+                      <span className="font-semibold text-ink">
+                        {schemaInfo?.dialect === 'postgresql' ? 'PostgreSQL' : 'SQLAlchemy / SQLite'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-status-success">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        {activeConn && !activeConn.permissions.allowOnlySelect
+                          ? 'Personalizado'
+                          : 'Somente SELECT'}
+                      </span>
+                      <span className="tabular-nums">
+                        Timeout: {activeConn?.permissions.timeoutSec ?? 8}s
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-[11px] text-ink-subtle flex items-center gap-1.5">
+                        Limite:
+                        <select
+                          value={maxRows}
+                          onChange={(e) => setMaxRows(Number(e.target.value))}
+                          className="h-7 px-1.5 rounded bg-surface-inset border border-line text-xs text-ink tabular-nums"
+                        >
+                          {[25, 50, 100, 200, 500].map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <Button variant="ghost" size="sm" onClick={handleValidate} loading={validating}>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Validar</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex-1">
+                    <SQLCodeEditor
+                      value={query}
+                      onChange={(val) => {
+                        setQuery(val);
+                        setValidation(null);
+                      }}
+                      onExecute={() => void handleExecute()}
+                      tables={schemaInfo?.tables.map((t) => t.name) ?? []}
+                      columns={schemaInfo?.tables.flatMap((t) => t.columns.map((c) => c.name)) ?? []}
+                      placeholder="SELECT coluna1, COUNT(*) AS total FROM tabela WHERE status = :status GROUP BY coluna1 LIMIT 25;"
+                    />
+                  </div>
+
+                  <div className="px-4 py-3 border-t border-line bg-surface-elevated/40 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <GradientButton size="sm" loading={running} onClick={handleExecute} disabled={!hasAnySource}>
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Executar SQL</span>
+                      </GradientButton>
+                      <Button variant="secondary" size="sm" onClick={() => setQuery('')}>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Limpar</span>
+                      </Button>
+                    </div>
+                    <span className="text-[11px] text-ink-subtle hidden sm:inline">
+                      Ctrl/Cmd + Enter para executar
+                    </span>
+                  </div>
+
+                  {/* Parâmetros nomeados detectados automaticamente */}
+                  {detectedParams.length > 0 && (
+                    <div className="px-4 py-3 border-t border-line bg-surface-inset space-y-2">
+                      <p className="text-[11px] font-medium text-brand-blue">
+                        Parâmetros nomeados detectados (bind seguro anti-SQL Injection)
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {detectedParams.map((p) => (
+                          <div key={p}>
+                            <label className="block text-[11px] font-mono text-ink-muted mb-1">
+                              :{p}
+                            </label>
+                            <input
+                              value={paramValues[p] ?? ''}
+                              onChange={(e) =>
+                                setParamValues((prev) => ({ ...prev, [p]: e.target.value }))
+                              }
+                              placeholder={`Valor para :${p}`}
+                              className="w-full h-8 px-2.5 rounded-md bg-surface-inset border border-line text-xs font-mono text-ink focus:outline-none focus:border-brand-blue"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Panel>
+
+                {/* Card violeta luminoso: Assistente da IA */}
+                <div className="lg:col-span-4 ide-glow-assistant rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-brand-purple/20 border border-brand-purple/45 flex items-center justify-center text-brand-purple shrink-0">
+                        <Sparkles className="w-4.5 h-4.5" />
+                      </div>
+                      <h3 className="text-sm font-bold text-ink">Assistente da IA</h3>
+                    </div>
+
+                    <p className="text-xs text-ink-muted leading-relaxed">
+                      {aiExplanation?.summary ||
+                        'Descreva o que deseja consultar em português. A IA gera SQL seguro apenas com tabelas autorizadas ou explica a consulta atual.'}
+                    </p>
+
+                    <form onSubmit={handleGenerateWithAi} className="space-y-2.5 pt-1">
+                      <textarea
+                        rows={3}
+                        value={aiPrompt}
+                        onChange={(e) => setAiPrompt(e.target.value)}
+                        placeholder="Ex.: Liste os 10 produtos com maior faturamento usando :ano"
+                        className="w-full p-2.5 rounded-xl bg-surface-inset/90 border border-brand-purple/30 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple resize-none"
+                      />
+                      <GradientButton
+                        type="submit"
+                        size="sm"
+                        loading={generatingSql}
+                        className="w-full"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Gerar SQL com IA</span>
+                      </GradientButton>
+                    </form>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setQuery('')}
-                    className="inline-flex items-center gap-1 text-xs text-ink-subtle hover:text-ink cursor-pointer"
+                    onClick={async () => {
+                      await handleExplain();
+                      setSqlTab('explain');
+                    }}
+                    disabled={explaining || !query.trim()}
+                    className="w-full py-2 px-3 rounded-xl bg-fill-subtle hover:bg-fill-hover border border-line text-xs font-medium text-ink transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Limpar
+                    {explaining ? 'Analisando consulta...' : 'Explicar consulta atual'}
                   </button>
                 </div>
               </div>
-
-              <textarea
-                rows={8}
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setValidation(null);
-                }}
-                spellCheck={false}
-                placeholder="SELECT coluna1, COUNT(*) AS total FROM tabela WHERE status = :status GROUP BY coluna1 LIMIT 25;"
-                className="w-full p-4 bg-surface-inset font-mono text-[13px] leading-relaxed text-ink focus:outline-none resize-y"
-              />
-
-              {/* Parâmetros nomeados detectados automaticamente */}
-              {detectedParams.length > 0 && (
-                <div className="px-4 py-3 border-t border-line bg-surface-inset space-y-2">
-                  <p className="text-[11px] font-medium text-brand-blue">
-                    Parâmetros nomeados detectados (executados com bind seguro anti-SQL Injection)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {detectedParams.map((p) => (
-                      <div key={p}>
-                        <label className="block text-[11px] font-mono text-ink-muted mb-1">
-                          :{p}
-                        </label>
-                        <input
-                          value={paramValues[p] ?? ''}
-                          onChange={(e) =>
-                            setParamValues((prev) => ({ ...prev, [p]: e.target.value }))
-                          }
-                          placeholder={`Valor para :${p}`}
-                          className="w-full h-8 px-2.5 rounded-md bg-surface-inset border border-line text-xs font-mono text-ink focus:outline-none focus:border-brand-blue"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </Panel>
+            )}
 
             {error && (
               <ErrorBanner message={error} onDismiss={() => setError(null)} onRetry={handleExecute} />
             )}
 
             {validation && warnings.length === 0 && validation.warnings.length > 0 && (
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-status-warning">
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-status-warning">
                 <AlertTriangle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" />
                 <span>{validation.warnings.join(' ')}</span>
               </div>
             )}
 
             {warnings.length > 0 && (
-              <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-status-warning">
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-status-warning">
                 <AlertTriangle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" />
                 <span>{warnings.join(' ')}</span>
               </div>
             )}
 
-            {/* Resultado real da consulta */}
-            {result && result.status === 'success' && (
-              <Panel className="overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-line">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
-                    <span className="text-ink font-semibold">
-                      {formatNumber(result.rowCount)} registro{result.rowCount === 1 ? '' : 's'}
-                    </span>
-                    <span>{result.executionMs} ms</span>
-                    <span className="uppercase">{result.dialect}</span>
-                    {result.truncated && (
-                      <span className="text-status-warning">
-                        Resultado limitado ao máximo permitido
-                      </span>
+            {/* Resultados (visível na aba Editor após executar e em tela cheia na aba Resultados) */}
+            {(sqlTab === 'results' || (sqlTab === 'editor' && result && result.status === 'success')) &&
+              (result && result.status === 'success' ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                  <Panel className="lg:col-span-9 overflow-hidden">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-line bg-surface-elevated/40">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
+                        <span className="font-semibold text-ink">Resultados</span>
+                        <span>
+                          {formatNumber(result.rowCount)} registro{result.rowCount === 1 ? '' : 's'}
+                        </span>
+                        <span className="uppercase text-brand-cyan font-medium">{result.dialect}</span>
+                        {result.truncated && (
+                          <span className="text-status-warning">Limitado ao máximo</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={resultFilter}
+                          onChange={(e) => setResultFilter(e.target.value)}
+                          placeholder="Filtrar resultado..."
+                          className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-cyan w-40"
+                        />
+                        <Button variant="ghost" size="sm" onClick={handleExportCsv}>
+                          <Download className="w-3.5 h-3.5" />
+                          <span>CSV</span>
+                        </Button>
+                      </div>
+                    </div>
+                    {result.columns.length === 0 ? (
+                      <p className="p-4 text-xs text-ink-muted">
+                        Consulta executada sem colunas retornadas.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto max-h-[380px]">
+                        <table className="w-full text-xs text-left">
+                          <thead className="sticky top-0 bg-surface-inset">
+                            <tr className="border-b border-line text-ink-muted">
+                              {result.columns.map((col) => (
+                                <th key={col} className="px-4 py-2.5 font-mono font-medium whitespace-nowrap">
+                                  {col}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line">
+                            {filteredRows.map((row, idx) => (
+                              <tr key={idx} className="hover:bg-fill-subtle transition-colors">
+                                {row.map((val, cIdx) => (
+                                  <td
+                                    key={cIdx}
+                                    className="px-4 py-2 text-ink font-mono tabular-nums whitespace-nowrap"
+                                  >
+                                    {val === null ? (
+                                      <span className="text-ink-subtle">NULL</span>
+                                    ) : (
+                                      String(val)
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
-                    {result.paramsUsed && result.paramsUsed.length > 0 && (
-                      <span className="text-brand-blue">
-                        Parâmetros: {result.paramsUsed.map((p) => `:${p}`).join(', ')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      value={resultFilter}
-                      onChange={(e) => setResultFilter(e.target.value)}
-                      placeholder="Filtrar resultado..."
-                      className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue w-44"
-                    />
-                    <Button variant="ghost" size="sm" onClick={handleExportCsv}>
-                      <Download className="w-3.5 h-3.5" />
-                      <span>CSV</span>
-                    </Button>
+                  </Panel>
+
+                  {/* Card verde luminoso de sucesso fiel ao mockup */}
+                  <div className="lg:col-span-3 success-glow-card rounded-2xl p-5 flex flex-col items-center justify-center text-center gap-2.5">
+                    <div className="w-11 h-11 rounded-full bg-emerald-500/20 border border-status-success/50 flex items-center justify-center text-status-success shadow-[0_0_20px_-4px_rgba(32,214,160,0.45)]">
+                      <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <p className="text-sm font-bold text-ink leading-snug">
+                      Consulta executada com sucesso!
+                    </p>
+                    <p className="text-xs font-mono text-status-success tabular-nums">
+                      Tempo: {(result.executionMs / 1000).toFixed(2)}s
+                    </p>
+                    <p className="text-[11px] text-ink-muted tabular-nums">
+                      {formatNumber(result.rowCount)} linha{result.rowCount === 1 ? '' : 's'} retornada{result.rowCount === 1 ? '' : 's'}
+                    </p>
                   </div>
                 </div>
-                {result.columns.length === 0 ? (
-                  <p className="p-4 text-xs text-ink-muted">
-                    Consulta executada sem colunas retornadas.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto max-h-[420px]">
-                    <table className="w-full text-xs text-left">
-                      <thead className="sticky top-0 bg-surface-inset">
-                        <tr className="border-b border-line text-ink-muted">
-                          {result.columns.map((col) => (
-                            <th key={col} className="px-4 py-2.5 font-mono font-medium whitespace-nowrap">
-                              {col}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {filteredRows.map((row, idx) => (
-                          <tr key={idx} className="hover:bg-fill-subtle transition-colors">
-                            {row.map((val, cIdx) => (
-                              <td
-                                key={cIdx}
-                                className="px-4 py-2 text-ink font-mono tabular-nums whitespace-nowrap"
-                              >
-                                {val === null ? (
-                                  <span className="text-ink-subtle">NULL</span>
-                                ) : (
-                                  String(val)
-                                )}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </Panel>
-            )}
+              ) : (
+                sqlTab === 'results' && (
+                  <Panel className="p-8 text-center text-xs text-ink-muted">
+                    Nenhuma consulta executada ainda. Execute uma consulta no editor para visualizar os resultados aqui.
+                  </Panel>
+                )
+              ))}
 
             {/* Explicação da IA */}
-            {aiExplanation && (
-              <Panel className="p-5 space-y-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-brand-blue" />
-                    Explicação da IA
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setAiExplanation(null)}
-                    className="text-xs text-ink-subtle hover:text-ink cursor-pointer"
-                  >
-                    Ocultar
-                  </button>
-                </div>
-                <p className="text-sm text-ink leading-relaxed">{aiExplanation.summary}</p>
-                {aiExplanation.steps.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold text-ink mb-1.5">Passo a passo</p>
-                    <ul className="space-y-1 text-xs text-ink-muted">
-                      {aiExplanation.steps.map((s, i) => (
-                        <li key={i} className="flex items-start gap-2">
-                          <span className="text-brand-blue tabular-nums">{i + 1}.</span>
-                          <span>{s}</span>
-                        </li>
-                      ))}
-                    </ul>
+            {(sqlTab === 'explain' || (sqlTab === 'editor' && aiExplanation)) &&
+              (aiExplanation ? (
+                <div className="ide-glow-assistant rounded-2xl p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-brand-purple" />
+                      Explicação da IA
+                    </h3>
+                    {sqlTab === 'editor' && (
+                      <button
+                        type="button"
+                        onClick={() => setAiExplanation(null)}
+                        className="text-xs text-ink-subtle hover:text-ink cursor-pointer"
+                      >
+                        Ocultar
+                      </button>
+                    )}
                   </div>
-                )}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                  {aiExplanation.performanceTips.length > 0 && (
-                    <div className="p-3 rounded-lg bg-surface-inset border border-line">
-                      <p className="text-xs font-medium text-ink mb-1">Performance</p>
+                  <p className="text-sm text-ink leading-relaxed">{aiExplanation.summary}</p>
+                  {aiExplanation.steps.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold text-ink mb-1.5">Passo a passo</p>
                       <ul className="space-y-1 text-xs text-ink-muted">
-                        {aiExplanation.performanceTips.map((t, i) => (
-                          <li key={i}>• {t}</li>
+                        {aiExplanation.steps.map((s, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <span className="text-brand-cyan tabular-nums font-semibold">{i + 1}.</span>
+                            <span>{s}</span>
+                          </li>
                         ))}
                       </ul>
                     </div>
                   )}
-                  {aiExplanation.securityNotes.length > 0 && (
-                    <div className="p-3 rounded-lg bg-surface-inset border border-line">
-                      <p className="text-xs font-medium text-status-success mb-1">Segurança</p>
-                      <ul className="space-y-1 text-xs text-ink-muted">
-                        {aiExplanation.securityNotes.map((t, i) => (
-                          <li key={i}>• {t}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                    {aiExplanation.performanceTips.length > 0 && (
+                      <div className="p-3 rounded-xl bg-surface-inset/90 border border-line">
+                        <p className="text-xs font-medium text-ink mb-1">Performance</p>
+                        <ul className="space-y-1 text-xs text-ink-muted">
+                          {aiExplanation.performanceTips.map((t, i) => (
+                            <li key={i}>• {t}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {aiExplanation.securityNotes.length > 0 && (
+                      <div className="p-3 rounded-xl bg-surface-inset/90 border border-line">
+                        <p className="text-xs font-medium text-status-success mb-1">Segurança</p>
+                        <ul className="space-y-1 text-xs text-ink-muted">
+                          {aiExplanation.securityNotes.map((t, i) => (
+                            <li key={i}>• {t}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </Panel>
-            )}
+              ) : (
+                sqlTab === 'explain' && (
+                  <Panel className="p-8 text-center space-y-3">
+                    <p className="text-xs text-ink-muted">
+                      Peça para a IA explicar a consulta atual em português.
+                    </p>
+                    <GradientButton size="sm" onClick={() => void handleExplain()} loading={explaining} disabled={!query.trim()}>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Explicar SQL com IA</span>
+                    </GradientButton>
+                  </Panel>
+                )
+              ))}
           </div>
         </div>
       )}

@@ -375,6 +375,7 @@ export interface WorkspaceSettings {
   userAvatarUrl?: string;
   organization: string;
   avatarUrl?: string;
+  heroImageUrl?: string;
   locale: 'pt-BR' | 'en-US';
   theme?: ThemeMode;
   autoSaveHistory: boolean;

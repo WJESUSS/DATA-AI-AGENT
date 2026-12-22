@@ -6,6 +6,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -17,7 +19,9 @@ import { ChartPoint } from '../../types/platform';
 import { usePlatform } from '../../context/PlatformContext';
 import { formatCompactNumber, formatNumber } from '../../utils/formatters';
 
-const SERIES_COLORS = ['#3478F6', '#8855FF', '#00D9FF', '#20D6A0', '#7651D6', '#5590FF'];
+export const DARK_SERIES_COLORS = ['#4686FF', '#8B65F5', '#22D3EE', '#20D6A0', '#A78BFA', '#60A5FA'];
+export const LIGHT_SERIES_COLORS = ['#2F6FED', '#6D4CC9', '#0082A0', '#059669', '#7C3AED', '#3B82F6'];
+const SERIES_COLORS = DARK_SERIES_COLORS;
 
 interface TooltipPayloadItem {
   name?: string;
@@ -185,30 +189,94 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
   );
 };
 
+export const AnalyticsLineChart: React.FC<ChartProps> = ({
+  data,
+  primaryLabel,
+  secondaryLabel,
+  height = 260,
+}) => {
+  const { theme } = usePlatform();
+  const isDark = theme === 'dark';
+  const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
+  const axisColor = isDark ? '#94A3B8' : '#64748B';
+  const dotStroke = isDark ? '#080D19' : '#FFFFFF';
+  const colors = isDark ? DARK_SERIES_COLORS : LIGHT_SERIES_COLORS;
+
+  return (
+    <div style={{ width: '100%', height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+          <XAxis
+            dataKey="label"
+            stroke={axisColor}
+            fontSize={11}
+            tickLine={false}
+            axisLine={false}
+          />
+          <YAxis
+            stroke={axisColor}
+            fontSize={11}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v) => formatCompactNumber(Number(v))}
+          />
+          <Tooltip content={<ThemeChartTooltip />} />
+          <Line
+            type="monotone"
+            dataKey="primary"
+            name={primaryLabel}
+            stroke={colors[0]}
+            strokeWidth={2.4}
+            dot={{ r: 3, fill: colors[0], stroke: dotStroke, strokeWidth: 1.5 }}
+            activeDot={{ r: 5, fill: colors[0], stroke: dotStroke, strokeWidth: 2 }}
+          />
+          {secondaryLabel && (
+            <Line
+              type="monotone"
+              dataKey="secondary"
+              name={secondaryLabel}
+              stroke={colors[2]}
+              strokeWidth={2.2}
+              dot={{ r: 3, fill: colors[2], stroke: dotStroke, strokeWidth: 1.5 }}
+              activeDot={{ r: 5, fill: colors[2], stroke: dotStroke, strokeWidth: 2 }}
+            />
+          )}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};
+
 export const AnalyticsPieChart: React.FC<{
   data: ChartPoint[];
   height?: number;
-}> = ({ data, height = 240 }) => (
-  <div style={{ width: '100%', height }}>
-    <ResponsiveContainer width="100%" height="100%">
-      <PieChart>
-        <Pie
-          data={data}
-          dataKey="primary"
-          nameKey="label"
-          cx="50%"
-          cy="50%"
-          innerRadius={56}
-          outerRadius={86}
-          paddingAngle={3}
-          stroke="none"
-        >
-          {data.map((_, index) => (
-            <Cell key={index} fill={SERIES_COLORS[index % SERIES_COLORS.length]} />
-          ))}
-        </Pie>
-        <Tooltip content={<ThemeChartTooltip />} />
-      </PieChart>
-    </ResponsiveContainer>
-  </div>
-);
+}> = ({ data, height = 240 }) => {
+  const { theme } = usePlatform();
+  const colors = theme === 'dark' ? DARK_SERIES_COLORS : LIGHT_SERIES_COLORS;
+
+  return (
+    <div style={{ width: '100%', height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie
+            data={data}
+            dataKey="primary"
+            nameKey="label"
+            cx="50%"
+            cy="50%"
+            innerRadius={56}
+            outerRadius={86}
+            paddingAngle={3}
+            stroke="none"
+          >
+            {data.map((_, index) => (
+              <Cell key={index} fill={colors[index % colors.length] ?? SERIES_COLORS[index % SERIES_COLORS.length]} />
+            ))}
+          </Pie>
+          <Tooltip content={<ThemeChartTooltip />} />
+        </PieChart>
+      </ResponsiveContainer>
+    </div>
+  );
+};

@@ -78,7 +78,7 @@ export const Header: React.FC = () => {
   const isDark = theme === 'dark';
 
   return (
-    <header className="h-16 sticky top-0 z-30 bg-header backdrop-blur-xl border-b border-line px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4 shrink-0">
+    <header className="h-16 sticky top-0 z-30 bg-header backdrop-blur-2xl border-b border-line px-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4 shrink-0">
       {/* Esquerda: menu mobile + contexto */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -130,7 +130,7 @@ export const Header: React.FC = () => {
           }}
           placeholder="Pesquisar páginas, comandos ou perguntas..."
           aria-label="Pesquisar navegação"
-          className="w-full h-9 pl-9 pr-16 rounded-xl bg-card border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-cyan/50 focus:ring-2 focus:ring-brand-cyan/15 transition-all"
+          className="w-full h-9 pl-9 pr-16 rounded-xl bg-fill-subtle hover:bg-card/75 focus:bg-card/90 border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue/45 focus:ring-2 focus:ring-brand-blue/15 backdrop-blur-md transition-all"
         />
         <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-ink-subtle border border-line rounded-md px-1.5 py-0.5 bg-surface-inset">
           Ctrl K
@@ -191,7 +191,7 @@ export const Header: React.FC = () => {
           onClick={toggleTheme}
           aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
           title={isDark ? 'Mudar para Modo Claro' : 'Mudar para Modo Escuro'}
-          className="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-card border border-line hover:border-line-strong text-ink-muted hover:text-ink shadow-xs transition-all duration-200 cursor-pointer shrink-0"
+          className="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-fill-subtle hover:bg-card/80 border border-line hover:border-line-strong text-ink-muted hover:text-ink backdrop-blur-md transition-all duration-200 cursor-pointer shrink-0"
         >
           <span className="relative w-4 h-4 flex items-center justify-center overflow-hidden">
             <AnimatePresence mode="wait" initial={false}>

@@ -9,6 +9,29 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ToastItem } from '../../types/platform';
+import {
+  DatabaseStatus,
+  FuturisticAccent,
+  FuturisticCard,
+  GlassCard,
+  GradientButton,
+  MetricCard,
+  NeonButton,
+  NotificationPanel,
+  ThemeSwitcher,
+} from './FuturisticUI';
+
+export {
+  DatabaseStatus,
+  FuturisticCard,
+  GlassCard,
+  GradientButton,
+  MetricCard,
+  NeonButton,
+  NotificationPanel,
+  ThemeSwitcher,
+};
+export type { FuturisticAccent };
 
 /* ---------- Button ---------- */
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -76,21 +99,41 @@ export const Panel: React.FC<{
 );
 
 /* ---------- SectionHeader ---------- */
+const HEADER_ICON_TONE: Record<FuturisticAccent, string> = {
+  cyan: 'text-brand-cyan bg-brand-cyan-soft border-brand-cyan/30',
+  blue: 'text-brand-blue bg-brand-blue-soft border-brand-blue/30',
+  violet: 'text-brand-purple bg-brand-purple-soft border-brand-purple/30',
+  success: 'text-status-success bg-emerald-500/12 border-emerald-500/30',
+  amber: 'text-status-warning bg-amber-500/12 border-amber-500/30',
+  neutral: 'text-ink-muted bg-fill-subtle border-line',
+};
+
 export const SectionHeader: React.FC<{
   title: string;
   description?: string;
   action?: React.ReactNode;
-}> = ({ title, description, action }) => (
+  icon?: React.ReactNode;
+  accent?: FuturisticAccent;
+}> = ({ title, description, action, icon, accent = 'blue' }) => (
   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-line">
-    <div className="min-w-0">
-      <h1 className="text-2xl sm:text-[28px] font-bold text-ink tracking-tight text-balance">
-        {title}
-      </h1>
-      {description && (
-        <p className="mt-1.5 text-sm text-ink-muted max-w-2xl leading-relaxed">
-          {description}
-        </p>
+    <div className="flex items-start gap-3.5 min-w-0">
+      {icon && (
+        <span
+          className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 backdrop-blur-md ${HEADER_ICON_TONE[accent]}`}
+        >
+          {icon}
+        </span>
       )}
+      <div className="min-w-0">
+        <h1 className="text-2xl sm:text-[28px] font-bold text-ink tracking-tight text-balance">
+          {title}
+        </h1>
+        {description && (
+          <p className="mt-1.5 text-sm text-ink-muted max-w-2xl leading-relaxed">
+            {description}
+          </p>
+        )}
+      </div>
     </div>
     {action && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{action}</div>}
   </div>

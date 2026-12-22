@@ -43,6 +43,7 @@ import {
 } from '../../utils/formatters';
 import {
   Button,
+  DatabaseStatus,
   EmptyState,
   ErrorBanner,
   Modal,
@@ -430,6 +431,8 @@ export const DatabaseView: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Banco de dados"
+        icon={<Database className="w-6 h-6" />}
+        accent="cyan"
         description="Conecte bancos PostgreSQL e Supabase via SQLAlchemy com credenciais criptografadas no servidor, inspecione tabelas e relacionamentos e defina permissões por conexão."
         action={
           <>
@@ -496,8 +499,17 @@ export const DatabaseView: React.FC = () => {
                       <p className="mt-1 text-xs text-ink-muted font-mono truncate">
                         {conn.host}:{conn.port} / {conn.database} ({conn.schema})
                       </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-subtle tabular-nums">
-                        <span className={`font-medium ${st.className}`}>{st.label}</span>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-ink-subtle tabular-nums">
+                        <DatabaseStatus
+                          status={
+                            conn.status === 'connected'
+                              ? 'connected'
+                              : conn.status === 'error'
+                              ? 'error'
+                              : 'offline'
+                          }
+                          label={st.label}
+                        />
                         <span>SSL: {conn.sslMode}</span>
                         <span>Perfil: {ROLE_LABELS[conn.permissions.role]}</span>
                         <span>

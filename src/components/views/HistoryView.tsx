@@ -135,6 +135,8 @@ export const HistoryView: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Histórico"
+        icon={<History className="w-6 h-6" />}
+        accent="blue"
         description="Registro cronológico unificado de análises multiagente, importações, consultas SQL, execuções Python, relatórios e conversas."
         action={
           <Button variant="secondary" size="sm" onClick={() => void loadBackendHistory()} loading={loading}>

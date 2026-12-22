@@ -128,7 +128,9 @@ export const AnalysisWorkspaceView: React.FC = () => {
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Área de trabalho"
+        title="Nova análise"
+        icon={<Sparkles className="w-6 h-6" />}
+        accent="violet"
         description="Envie uma base de dados, faça perguntas em linguagem natural e acompanhe indicadores, gráficos e histórico no mesmo ambiente."
       />
 

@@ -212,6 +212,8 @@ export const AICenterView: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Central de Inteligência Artificial"
+        icon={<BrainCircuit className="w-6 h-6" />}
+        accent="violet"
         description="Status real de cada provedor, consumo, custos e comparação lado a lado entre Gemini, Claude, DeepSeek e ChatGPT."
         action={
           <Button size="sm" variant="secondary" onClick={() => void load()} loading={loading}>

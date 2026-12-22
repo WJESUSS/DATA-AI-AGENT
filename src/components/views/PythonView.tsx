@@ -30,14 +30,11 @@ import {
   Button,
   CodeBlock,
   ErrorBanner,
+  GradientButton,
   Panel,
   SectionHeader,
 } from '../ui/Primitives';
-import {
-  AnalyticsAreaChart,
-  AnalyticsBarChart,
-  AnalyticsPieChart,
-} from '../charts/AnalyticsCharts';
+import { DataChart } from '../charts/DataChart';
 
 interface TemplateDef {
   id: string;
@@ -396,18 +393,20 @@ if len(df) > 0:
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Laboratório Python"
+        title="Python Lab"
+        icon={<Code2 className="w-6 h-6" />}
+        accent="cyan"
         description="Ambiente real e isolado com Pandas, NumPy, SciPy e statistics. Executa análises sobre suas bases importadas com limites de tempo, memória, escrita em disco e rede bloqueada."
         action={
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" onClick={handleValidate} loading={validating}>
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5 text-status-success" />
               <span>Validar</span>
             </Button>
-            <Button size="sm" loading={running} onClick={handleExecute}>
-              <Play className="w-3.5 h-3.5" />
+            <GradientButton size="sm" loading={running} onClick={handleExecute}>
+              <Play className="w-3.5 h-3.5 fill-current" />
               <span>Executar</span>
-            </Button>
+            </GradientButton>
           </div>
         }
       />
@@ -424,8 +423,8 @@ if len(df) > 0:
         </Panel>
       )}
 
-      {/* Barra de IA + seleção de base e modelos prontos */}
-      <Panel className="p-4 space-y-3">
+      {/* Barra de IA (painel violeta) + seleção de base e modelos prontos */}
+      <div className="ide-glow-assistant rounded-2xl p-4 space-y-3">
         <form onSubmit={handleGenerateWithAi} className="flex flex-col lg:flex-row gap-2.5">
           <select
             value={selectedDsId}
@@ -435,7 +434,7 @@ if len(df) > 0:
             }}
             disabled={backendDatasets.length === 0}
             aria-label="Base carregada em df"
-            className="h-9 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue lg:w-[220px] shrink-0 disabled:opacity-50"
+            className="h-9 px-2.5 rounded-xl bg-surface-inset/90 border border-line text-xs text-ink focus:outline-none focus:border-brand-cyan lg:w-[220px] shrink-0 disabled:opacity-50"
           >
             {backendDatasets.length === 0 ? (
               <option value="">Sem base (df vazio)</option>
@@ -451,12 +450,12 @@ if len(df) > 0:
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             placeholder="Peça código Python com IA: ex. 'Calcule variância, moda e anomalias Z-score da coluna valor'"
-            className="flex-1 h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple"
+            className="flex-1 h-9 px-3 rounded-xl bg-surface-inset/90 border border-brand-purple/35 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple"
           />
-          <Button variant="secondary" size="sm" type="submit" loading={generating} className="h-9">
-            <Sparkles className="w-3.5 h-3.5 text-brand-purple" />
+          <GradientButton size="sm" type="submit" loading={generating} className="h-9">
+            <Sparkles className="w-3.5 h-3.5" />
             <span>Gerar código com IA</span>
-          </Button>
+          </GradientButton>
         </form>
 
         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-line">
@@ -466,13 +465,13 @@ if len(df) > 0:
               key={tpl.id}
               type="button"
               onClick={() => handleApplyTemplate(tpl)}
-              className="px-2.5 py-1 rounded-md bg-surface-inset border border-line hover:border-brand-blue/40 text-[11px] text-ink-muted hover:text-ink transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-surface-inset/90 border border-line hover:border-brand-cyan/45 text-[11px] text-ink-muted hover:text-ink transition-colors cursor-pointer"
             >
               {tpl.label}
             </button>
           ))}
         </div>
-      </Panel>
+      </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Coluna esquerda: Histórico salvo no servidor */}
@@ -601,7 +600,7 @@ if len(df) > 0:
               value={code}
               onChange={(e) => setCode(e.target.value)}
               spellCheck={false}
-              className="w-full p-4 bg-surface-inset font-mono text-[12.5px] leading-relaxed text-ink focus:outline-none resize-y"
+              className="w-full p-4 bg-code-bg font-mono text-[12.5px] leading-relaxed text-code-ink focus:outline-none resize-y"
               placeholder="# Use df, pd, np, stats (scipy.stats), statistics, result_table(), result_chart(), result_metric()"
             />
           </Panel>
@@ -635,21 +634,21 @@ if len(df) > 0:
 
           {/* Resultado real da execução */}
           {activeRun && (
-            <Panel className="p-5 space-y-4">
+            <Panel className={`p-5 space-y-4 ${activeRun.status === 'completed' ? 'success-glow-card' : ''}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
                   {activeRun.status === 'completed' ? (
-                    <span className="inline-flex items-center gap-1.5 text-status-success font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-status-success font-semibold">
                       <CheckCircle2 className="w-4 h-4" />
-                      Execução concluída
+                      Execução concluída com sucesso!
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 text-status-danger font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-status-danger font-semibold">
                       <AlertTriangle className="w-4 h-4" />
                       {activeRun.status === 'blocked' ? 'Bloqueado pelo sandbox' : 'Erro na execução'}
                     </span>
                   )}
-                  <span className="text-ink-muted">{activeRun.executionMs} ms</span>
+                  <span className="font-mono text-ink-muted">{(activeRun.executionMs / 1000).toFixed(2)}s</span>
                   {activeRun.datasetName && (
                     <span className="text-ink-subtle">Base: {activeRun.datasetName}</span>
                   )}
@@ -711,21 +710,13 @@ if len(df) > 0:
                   className="p-4 rounded-lg bg-surface-inset border border-line"
                 >
                   <p className="text-xs font-semibold text-ink mb-3">{chart.title}</p>
-                  {chart.chartType === 'area' ? (
-                    <AnalyticsAreaChart
-                      data={chart.data}
-                      primaryLabel={chart.primaryLabel}
-                      height={240}
-                    />
-                  ) : chart.chartType === 'pie' ? (
-                    <AnalyticsPieChart data={chart.data} height={240} />
-                  ) : (
-                    <AnalyticsBarChart
-                      data={chart.data}
-                      primaryLabel={chart.primaryLabel}
-                      height={240}
-                    />
-                  )}
+                  <DataChart
+                    type={chart.chartType === 'area' ? 'area' : chart.chartType === 'pie' ? 'pie' : 'bar'}
+                    data={chart.data}
+                    primaryLabel={chart.primaryLabel}
+                    height={240}
+                    showLegend={chart.chartType === 'pie'}
+                  />
                 </div>
               ))}
 
