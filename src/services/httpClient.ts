@@ -32,6 +32,8 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return method.toUpperCase();
 }
 
+import { getIdTokenHeader } from './firebase';
+
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
 let installed = false;
@@ -40,10 +42,13 @@ let sessionBootstrap: Promise<void> | null = null;
 function ensureSession(force = false): Promise<void> {
   if (!force && currentToken()) return Promise.resolve();
   if (!sessionBootstrap) {
-    sessionBootstrap = nativeFetch('/api/session', {
-      credentials: 'include',
-      cache: 'no-store',
-    })
+    sessionBootstrap = getIdTokenHeader().then((authHeader) =>
+      nativeFetch('/api/session', {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: authHeader,
+      })
+    )
       .then(async (res) => {
         if (!res.ok) return;
         const data = (await res.json().catch(() => null)) as { csrfToken?: string } | null;
@@ -76,25 +81,38 @@ export function installCsrfFetchInterceptor(): void {
   installed = true;
   const originalFetch = globalThis.fetch.bind(globalThis);
 
-  const withCsrfHeader = (input: RequestInfo | URL, init?: RequestInit): RequestInit | undefined => {
+  const withRequestHeaders = (
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    authHeader: Record<string, string>
+  ): RequestInit | undefined => {
     const token = currentToken();
-    if (!token) return init;
+    const hasAuth = Object.keys(authHeader).length > 0;
+    if (!token && !hasAuth) return init;
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined)
     );
-    headers.set('X-CSRF-Token', token);
+    for (const [name, value] of Object.entries(authHeader)) headers.set(name, value);
+    if (token) headers.set('X-CSRF-Token', token);
     return { ...init, headers };
   };
 
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const apiRequest = isApiRequest(input);
+    if (!isApiRequest(input)) return originalFetch(input, init);
     const mutating = !SAFE_METHODS.has(requestMethod(input, init));
 
-    if (apiRequest && mutating) await ensureSession();
+    if (mutating) await ensureSession();
 
-    let response = await originalFetch(input, apiRequest ? withCsrfHeader(input, init) : init);
+    let authHeader = await getIdTokenHeader();
+    let response = await originalFetch(input, withRequestHeaders(input, init, authHeader));
 
-    if (apiRequest && mutating && response.status === 403) {
+    // Token expirado/inválido: renova uma vez e repete a requisição.
+    if (response.status === 401 && authHeader.Authorization) {
+      authHeader = await getIdTokenHeader(true);
+      response = await originalFetch(input, withRequestHeaders(input, init, authHeader));
+    }
+
+    if (mutating && response.status === 403) {
       const payload = (await response
         .clone()
         .json()
@@ -102,7 +120,7 @@ export function installCsrfFetchInterceptor(): void {
       if (payload?.error && /csrf/i.test(payload.error)) {
         memoryToken = null;
         await ensureSession(true);
-        response = await originalFetch(input, withCsrfHeader(input, init));
+        response = await originalFetch(input, withRequestHeaders(input, init, authHeader));
       }
     }
 

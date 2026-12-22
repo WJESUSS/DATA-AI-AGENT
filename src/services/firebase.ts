@@ -31,6 +31,21 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+/**
+ * Header Authorization com o ID Token da conta logada (vazio quando anônimo).
+ * O backend usa o token para isolar os dados por uid.
+ */
+export async function getIdTokenHeader(forceRefresh = false): Promise<Record<string, string>> {
+  const current = auth.currentUser;
+  if (!current) return {};
+  try {
+    const token = await current.getIdToken(forceRefresh);
+    return { Authorization: `Bearer ${token}` };
+  } catch {
+    return {};
+  }
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',

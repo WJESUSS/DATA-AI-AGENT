@@ -40,7 +40,12 @@ import { createAiRouter } from './server/ai/api/aiRoutes.ts';
 import { getAIService } from './server/ai/service/aiService.ts';
 import { AIProviderId, isAIProviderId } from './server/ai/schemas/providerConfig.ts';
 import { formatFriendlySqlError } from './src/utils/sqlErrorFormatter.ts';
-import { requireAuthenticatedAdmin } from './server/authGuard.ts';
+import {
+  isValidAdminApiToken,
+  requireAuthenticatedAdmin,
+  verifyFirebaseIdToken,
+  type VerifiedAuthUser,
+} from './server/authGuard.ts';
 import { getSanitizedPythonEnv } from './server/pythonEnv.ts';
 import { createSlidingRateLimiter } from './server/rateLimiter.ts';
 import { createPersistenceFromEnv } from './server/persistence/index.ts';
@@ -162,9 +167,47 @@ function setSessionCookie(res: Response, sid: string): void {
 
 interface SessionRequest extends Request {
   sessionId?: string;
+  authUser?: VerifiedAuthUser;
 }
 
-function getOrCreateSession(req: SessionRequest, res: Response, next: NextFunction): void {
+/** Sessão do backend vinculada à conta Firebase (uid), sem depender do cookie. */
+function authSessionId(uid: string): string {
+  const digest = crypto.createHash('sha256').update(`uid:${uid}`).digest('hex').slice(0, 32);
+  return `uid_${digest}`;
+}
+
+async function getOrCreateSession(
+  req: SessionRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const header = req.headers.authorization;
+  const bearer =
+    typeof header === 'string' ? header.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() : undefined;
+  if (bearer && !isValidAdminApiToken(bearer)) {
+    try {
+      const user = await verifyFirebaseIdToken(bearer);
+      if (!user) {
+        res.status(401).json({
+          ok: false,
+          error: 'Sessão de autenticação inválida ou expirada. Faça login novamente com sua conta Google.',
+        });
+        return;
+      }
+      // Conta autenticada: os dados ficam isolados por uid, ignorando o cookie anônimo.
+      req.authUser = user;
+      req.sessionId = authSessionId(user.uid);
+      next();
+      return;
+    } catch {
+      res.status(503).json({
+        ok: false,
+        error: 'Não foi possível validar sua autenticação neste momento. Tente novamente em instantes.',
+      });
+      return;
+    }
+  }
+
   const existing = verifySessionToken(req.cookies?.[SESSION_COOKIE]);
   if (existing) {
     req.sessionId = existing;
@@ -180,13 +223,19 @@ function getOrCreateSession(req: SessionRequest, res: Response, next: NextFuncti
   next();
 }
 
-function requireCsrfCheck(req: Request, res: Response, next: NextFunction): void {
+function requireCsrfCheck(req: SessionRequest, res: Response, next: NextFunction): void {
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
     next();
     return;
   }
-  const sid = (req as SessionRequest).sessionId;
+  // Requisições autenticadas por ID Token no header Authorization não são
+  // vulneráveis a CSRF: o navegador não anexa esse header automaticamente.
+  if (req.authUser) {
+    next();
+    return;
+  }
+  const sid = req.sessionId;
   const expected = sid ? csrfTokenFor(sid) : '';
   const provided = req.headers['x-csrf-token'];
   if (expected && typeof provided === 'string' && timingSafeEqualStrings(provided, expected)) {

@@ -15,6 +15,7 @@ import {
   type CloudWorkspaceItem,
   type CloudWorkspaceItemInput,
 } from '../services/firebase';
+import { syncStorageNamespace } from '../services/storage';
 import { usePlatform } from './PlatformContext';
 
 interface AuthContextValue {
@@ -117,19 +118,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let profile = await fetchUserProfile(firebaseUser.uid);
         if (!profile) {
           const currentSettings = settingsRef.current;
+          const localEmail = currentSettings.userEmail?.trim().toLowerCase() || '';
+          const accountEmail = firebaseUser.email?.trim().toLowerCase() || '';
+          // Só reaproveita o estado local se ele pertence à conta logada. Sem isso,
+          // uma conta nova herda nome/e-mail/cargo/preferências do usuário anterior.
+          const localBelongsToUser = Boolean(localEmail) && localEmail === accountEmail;
+          const localRole = currentSettings.userRole?.trim() || '';
           profile = await upsertUserProfile(
             firebaseUser,
             {
-              displayName: firebaseUser.displayName || currentSettings.userName,
+              displayName: localBelongsToUser
+                ? currentSettings.userName
+                : firebaseUser.displayName || 'Analista de Dados',
               email: firebaseUser.email || currentSettings.userEmail,
-              role:
-                currentSettings.userRole?.trim().toLowerCase() === 'engenheiro de dados'
+              role: localBelongsToUser
+                ? localRole.toLowerCase() === 'engenheiro de dados'
                   ? 'Analista de Dados'
-                  : currentSettings.userRole || 'Analista de Dados',
-              organization: currentSettings.organization || 'Data AI Lab',
+                  : localRole || 'Analista de Dados'
+                : 'Analista de Dados',
+              organization: localBelongsToUser ? currentSettings.organization : '',
               theme: themeRef.current,
-              defaultChartType: currentSettings.defaultChartType,
-              autoSaveHistory: currentSettings.autoSaveHistory,
+              defaultChartType: localBelongsToUser ? currentSettings.defaultChartType : 'area',
+              autoSaveHistory: localBelongsToUser ? currentSettings.autoSaveHistory : true,
             },
             null
           );
@@ -174,6 +184,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      // Isola o workspace local por conta: ao trocar de usuário, o storage muda
+      // de namespace e a página recarrega reidratando os dados daquela conta.
+      if (syncStorageNamespace(firebaseUser?.uid ?? null)) {
+        window.location.reload();
+        return;
+      }
       setUser(firebaseUser);
       setAuthReady(true);
       if (firebaseUser) {
