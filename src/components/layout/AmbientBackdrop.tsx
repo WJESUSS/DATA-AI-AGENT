@@ -121,14 +121,14 @@ export const AmbientBackdrop: React.FC = () => {
         className="absolute -top-[18%] -left-[12%] w-[52vw] h-[52vw] max-w-[760px] max-h-[760px] rounded-full blur-[115px] animate-ambient-float"
         style={{
           opacity: isDark ? 0.17 : 0.11,
-          background: 'radial-gradient(circle, #4169FF 0%, rgba(65,105,255,0) 70%)',
+          background: 'radial-gradient(circle, #3478F6 0%, rgba(52,120,246,0) 70%)',
         }}
       />
       <div
         className="absolute top-[16%] -right-[14%] w-[46vw] h-[46vw] max-w-[700px] max-h-[700px] rounded-full blur-[125px] animate-ambient-float"
         style={{
           opacity: isDark ? 0.17 : 0.1,
-          background: 'radial-gradient(circle, #9B5CFF 0%, rgba(155,92,255,0) 70%)',
+          background: 'radial-gradient(circle, #8855FF 0%, rgba(136,85,255,0) 70%)',
           animationDelay: '-4s',
         }}
       />
@@ -136,7 +136,7 @@ export const AmbientBackdrop: React.FC = () => {
         className="absolute -bottom-[22%] left-[25%] w-[48vw] h-[48vw] max-w-[720px] max-h-[720px] rounded-full blur-[120px]"
         style={{
           opacity: isDark ? 0.11 : 0.08,
-          background: 'radial-gradient(circle, #4169FF 0%, rgba(65,105,255,0) 70%)',
+          background: 'radial-gradient(circle, #00D9FF 0%, rgba(0,217,255,0) 70%)',
         }}
       />
       <div className="ambient-grid absolute inset-0 opacity-85" />

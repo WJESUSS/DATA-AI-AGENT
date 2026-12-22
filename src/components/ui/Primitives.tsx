@@ -32,7 +32,7 @@ export const Button: React.FC<ButtonProps> = ({
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
     primary: 'neon-btn font-semibold',
     secondary:
-      'bg-card text-ink border border-line hover:bg-surface-hover hover:border-line-strong hover:shadow-[0_6px_18px_-10px_rgba(65,105,255,0.45)] backdrop-blur-md',
+      'bg-card text-ink border border-line hover:bg-surface-hover hover:border-line-strong hover:shadow-[0_6px_18px_-10px_rgba(52,120,246,0.45)] backdrop-blur-md',
     ghost:
       'bg-transparent text-ink-muted hover:text-ink hover:bg-fill-subtle',
     danger:
@@ -102,21 +102,33 @@ export const StatCard: React.FC<{
   value: string;
   meta?: string;
   delta?: string;
-  accent?: 'cyan' | 'violet' | 'blue' | 'neutral';
+  accent?: 'cyan' | 'violet' | 'blue' | 'neutral' | 'green' | 'amber';
   icon?: React.ReactNode;
 }> = ({ label, value, meta, delta, accent = 'neutral', icon }) => {
   const iconAccent =
-    accent === 'cyan' || accent === 'blue'
+    accent === 'cyan'
+      ? 'text-brand-cyan'
+      : accent === 'blue'
       ? 'text-brand-blue'
       : accent === 'violet'
       ? 'text-brand-purple'
+      : accent === 'green'
+      ? 'text-status-success'
+      : accent === 'amber'
+      ? 'text-status-warning'
       : 'text-ink-muted';
 
   const topLine =
-    accent === 'cyan' || accent === 'blue'
+    accent === 'cyan'
+      ? 'from-brand-cyan/70 via-brand-cyan/25 to-transparent'
+      : accent === 'blue'
       ? 'from-brand-blue/65 via-brand-blue/20 to-transparent'
       : accent === 'violet'
       ? 'from-brand-purple/65 via-brand-purple/20 to-transparent'
+      : accent === 'green'
+      ? 'from-status-success/65 via-status-success/20 to-transparent'
+      : accent === 'amber'
+      ? 'from-status-warning/65 via-status-warning/20 to-transparent'
       : 'from-line to-transparent';
 
   return (

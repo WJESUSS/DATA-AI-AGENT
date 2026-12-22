@@ -358,7 +358,7 @@ export const AICenterView: React.FC = () => {
               type="checkbox"
               checked={sharingConsent}
               onChange={(e) => setSharingConsent(e.target.checked)}
-              className="w-3.5 h-3.5 accent-[#4169FF] cursor-pointer"
+              className="w-3.5 h-3.5 accent-[#3478F6] cursor-pointer"
             />
             Autorizo enviar esta pergunta ao provedor externo
           </label>
@@ -499,7 +499,7 @@ export const AICenterView: React.FC = () => {
               type="checkbox"
               checked={sharingConsent}
               onChange={(e) => setSharingConsent(e.target.checked)}
-              className="w-3.5 h-3.5 accent-[#4169FF] cursor-pointer"
+              className="w-3.5 h-3.5 accent-[#3478F6] cursor-pointer"
             />
             Autorizo enviar esta pergunta aos provedores externos selecionados
           </label>

@@ -277,8 +277,8 @@ export const ImportDataView: React.FC = () => {
                     width: `${progress}%`,
                     background:
                       stage === 'done'
-                        ? '#4169FF'
-                        : 'linear-gradient(90deg, #4169FF 0%, #9B5CFF 100%)',
+                        ? '#3478F6'
+                        : 'linear-gradient(90deg, #3478F6 0%, #8855FF 100%)',
                   }}
                 />
               </div>

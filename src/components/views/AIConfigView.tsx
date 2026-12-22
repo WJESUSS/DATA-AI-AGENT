@@ -216,7 +216,7 @@ export const AIConfigView: React.FC = () => {
                           type="checkbox"
                           checked={draft.enabled}
                           onChange={(e) => updateDraft(id, { enabled: e.target.checked })}
-                          className="w-3.5 h-3.5 accent-[#4169FF] cursor-pointer"
+                          className="w-3.5 h-3.5 accent-[#3478F6] cursor-pointer"
                         />
                         Ativo
                       </label>
@@ -374,7 +374,7 @@ export const AIConfigView: React.FC = () => {
                   type="checkbox"
                   checked={config.allowFallback}
                   onChange={(e) => setConfig({ ...config, allowFallback: e.target.checked })}
-                  className="w-4 h-4 accent-[#4169FF] cursor-pointer"
+                  className="w-4 h-4 accent-[#3478F6] cursor-pointer"
                 />
               </label>
               <p className="text-[11px] text-ink-subtle leading-relaxed flex items-start gap-1.5">

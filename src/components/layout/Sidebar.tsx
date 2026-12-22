@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BrainCircuit,
+  ChevronRight,
   Code2,
   Database,
   FileBarChart2,
@@ -50,18 +51,18 @@ export const NAV_ITEMS: NavItemConfig[] = [
 
 export const BrandLogo: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   <div className="flex items-center gap-2.5 min-w-0">
-    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-blue/20 to-brand-purple/25 border border-brand-blue/40 flex items-center justify-center shrink-0 shadow-[0_6px_18px_-8px_rgba(65,105,255,0.55)]">
+    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-blue/20 to-brand-purple/25 border border-brand-blue/40 flex items-center justify-center shrink-0 shadow-[0_6px_18px_-8px_rgba(52,120,246,0.55)]">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
           d="M4 17L9 7L14 13L20 5"
-          stroke="#4169FF"
+          stroke="#3478F6"
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        <circle cx="9" cy="7" r="2" fill="#9B5CFF" />
-        <circle cx="14" cy="13" r="2" fill="#4169FF" />
-        <circle cx="20" cy="5" r="2" fill="#9B5CFF" />
+        <circle cx="9" cy="7" r="2" fill="#8855FF" />
+        <circle cx="14" cy="13" r="2" fill="#00D9FF" />
+        <circle cx="20" cy="5" r="2" fill="#8855FF" />
         <path
           d="M4 20H20"
           stroke="currentColor"
@@ -73,7 +74,10 @@ export const BrandLogo: React.FC<{ compact?: boolean }> = ({ compact = false }) 
     </div>
     {!compact && (
       <span className="font-display font-bold text-[15px] tracking-tight text-ink whitespace-nowrap shrink-0">
-        DATA AI <span className="text-brand-blue">AGENT</span>
+        DATA AI{' '}
+        <span className="bg-gradient-to-r from-brand-cyan to-brand-blue bg-clip-text text-transparent">
+          AGENT
+        </span>
       </span>
     )}
   </div>
@@ -119,7 +123,7 @@ const NavList: React.FC<{
                         collapsed ? 'justify-center px-2' : 'px-2.5'
                       } ${
                         isActive
-                          ? 'bg-gradient-to-r from-brand-blue/[0.15] via-brand-purple/[0.08] to-transparent text-ink font-medium border border-brand-blue/35 shadow-[0_6px_20px_-12px_rgba(65,105,255,0.65)]'
+                          ? 'bg-gradient-to-r from-brand-blue/[0.15] via-brand-purple/[0.08] to-transparent text-ink font-medium border border-brand-blue/35 shadow-[0_6px_20px_-12px_rgba(52,120,246,0.65)]'
                           : 'text-ink-muted hover:text-ink hover:bg-fill-subtle border border-transparent hover:border-line'
                       }`}
                     >
@@ -149,6 +153,8 @@ export const Sidebar: React.FC = () => {
     setSidebarCollapsed,
     mobileMenuOpen,
     setMobileMenuOpen,
+    settings,
+    setActiveRoute,
   } = usePlatform();
 
   return (
@@ -190,12 +196,37 @@ export const Sidebar: React.FC = () => {
               <PanelLeftOpen className="w-4 h-4" />
             </button>
           ) : (
-            <div className="px-2.5 py-2 rounded-lg bg-surface-elevated border border-line">
-              <p className="text-xs font-medium text-ink">Plataforma integrada</p>
-              <p className="mt-0.5 text-[11px] text-ink-subtle">
-                Multi-IA, SQL, Python e BI ativos
-              </p>
-            </div>
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveRoute('settings')}
+                className="w-full mb-2 flex items-center gap-2.5 px-2 py-2 rounded-xl bg-surface-elevated border border-line hover:border-brand-cyan/35 transition-colors text-left cursor-pointer group"
+              >
+                <span className="relative shrink-0">
+                  <img
+                    src={settings.userAvatarUrl || settings.avatarUrl}
+                    alt={settings.userName}
+                    className="w-8 h-8 rounded-full object-cover border border-brand-blue/40"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-status-success border-2 border-card" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-medium text-ink truncate">
+                    {settings.userName}
+                  </span>
+                  <span className="block text-[11px] text-ink-subtle truncate">
+                    {settings.userRole}
+                  </span>
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-ink-subtle group-hover:text-brand-cyan transition-colors shrink-0" />
+              </button>
+              <div className="px-2.5 py-2 rounded-lg bg-surface-elevated border border-line">
+                <p className="text-xs font-medium text-ink">Plataforma integrada</p>
+                <p className="mt-0.5 text-[11px] text-ink-subtle">
+                  Multi-IA, SQL, Python e BI ativos
+                </p>
+              </div>
+            </>
           )}
         </div>
       </aside>

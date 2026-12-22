@@ -935,7 +935,7 @@ export const DatabaseView: React.FC = () => {
                   type="checkbox"
                   checked={connOnlySelect}
                   onChange={(e) => setConnOnlySelect(e.target.checked)}
-                  className="accent-[#4169FF]"
+                  className="accent-[#3478F6]"
                 />
                 <span>Permitir somente SELECT (recomendado)</span>
               </label>
@@ -944,7 +944,7 @@ export const DatabaseView: React.FC = () => {
                   type="checkbox"
                   checked={connAllowAi}
                   onChange={(e) => setConnAllowAi(e.target.checked)}
-                  className="accent-[#4169FF]"
+                  className="accent-[#3478F6]"
                 />
                 <span>Autorizar geração de SQL com IA</span>
               </label>
@@ -1039,7 +1039,7 @@ export const DatabaseView: React.FC = () => {
                             checked={isChecked}
                             onChange={() => handleToggleAuthorizedTable(tbl.name)}
                             aria-label={`Autorizar tabela ${tbl.name}`}
-                            className="accent-[#4169FF] shrink-0 cursor-pointer"
+                            className="accent-[#3478F6] shrink-0 cursor-pointer"
                           />
                           <button
                             type="button"
@@ -1200,7 +1200,7 @@ export const DatabaseView: React.FC = () => {
                 type="checkbox"
                 checked={permOnlySelect}
                 onChange={(e) => setPermOnlySelect(e.target.checked)}
-                className="accent-[#4169FF]"
+                className="accent-[#3478F6]"
               />
               <span>Permitir somente SELECT (bloqueia alterações e exclusões)</span>
             </label>
@@ -1209,7 +1209,7 @@ export const DatabaseView: React.FC = () => {
                 type="checkbox"
                 checked={permAllowAi}
                 onChange={(e) => setPermAllowAi(e.target.checked)}
-                className="accent-[#4169FF]"
+                className="accent-[#3478F6]"
               />
               <span>Autorizar geração de SQL com IA (apenas tabelas liberadas)</span>
             </label>

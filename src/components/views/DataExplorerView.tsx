@@ -780,7 +780,7 @@ export const DataExplorerView: React.FC = () => {
                       setRemoveDuplicates(e.target.checked);
                       setPreviewResult(null);
                     }}
-                    className="mt-0.5 w-4 h-4 accent-[#4169FF]"
+                    className="mt-0.5 w-4 h-4 accent-[#3478F6]"
                   />
                   <div>
                     <p className="text-xs font-medium text-ink">Remover linhas duplicadas</p>
@@ -798,7 +798,7 @@ export const DataExplorerView: React.FC = () => {
                       setTrimStrings(e.target.checked);
                       setPreviewResult(null);
                     }}
-                    className="mt-0.5 w-4 h-4 accent-[#4169FF]"
+                    className="mt-0.5 w-4 h-4 accent-[#3478F6]"
                   />
                   <div>
                     <p className="text-xs font-medium text-ink">Remover espaços extras</p>

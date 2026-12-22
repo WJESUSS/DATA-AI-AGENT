@@ -8,60 +8,64 @@
   color-scheme: light;
 
   /* LIGHT MODE */
-  --bg-canvas: #F3F5FC;
+  --bg-canvas: #F4F7FC;
   --bg-card: #FFFFFF;
-  --bg-surface: #ECEFF9;
-  --bg-surface-elevated: #F8F9FE;
-  --bg-surface-hover: #E5E9F6;
-  --bg-surface-inset: #EFF2FA;
-  --bg-header: rgba(243, 245, 252, 0.84);
-  --bg-sidebar: rgba(255, 255, 255, 0.88);
-  --bg-overlay: rgba(23, 28, 50, 0.42);
-  --bg-fill-subtle: rgba(23, 28, 50, 0.045);
-  --bg-fill-hover: rgba(23, 28, 50, 0.085);
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #F8FAFE;
+  --bg-surface-hover: #EEF2FA;
+  --bg-surface-inset: #EEF2FA;
+  --bg-header: rgba(244, 247, 252, 0.84);
+  --bg-sidebar: rgba(255, 255, 255, 0.90);
+  --bg-overlay: rgba(23, 32, 51, 0.42);
+  --bg-fill-subtle: rgba(23, 32, 51, 0.045);
+  --bg-fill-hover: rgba(23, 32, 51, 0.085);
 
   /* Identidade de marca (compartilhada e consistente) */
-  --brand-blue: #4169FF;
-  --brand-blue-hover: #2F57F5;
-  --brand-purple: #9B5CFF;
-  --brand-purple-hover: #8942FF;
-  --brand-blue-soft: rgba(65, 105, 255, 0.11);
-  --brand-purple-soft: rgba(155, 92, 255, 0.12);
-  --brand-blue-glow: rgba(65, 105, 255, 0.24);
-  --brand-purple-glow: rgba(155, 92, 255, 0.22);
+  --brand-blue: #3478F6;
+  --brand-blue-hover: #2464E0;
+  --brand-purple: #7651D6;
+  --brand-purple-hover: #6541C4;
+  --brand-cyan: #008FAF;
+  --brand-cyan-hover: #007A96;
+  --brand-blue-soft: rgba(52, 120, 246, 0.11);
+  --brand-purple-soft: rgba(118, 81, 214, 0.12);
+  --brand-cyan-soft: rgba(0, 143, 175, 0.10);
+  --brand-blue-glow: rgba(52, 120, 246, 0.24);
+  --brand-purple-glow: rgba(118, 81, 214, 0.22);
+  --brand-cyan-glow: rgba(0, 143, 175, 0.22);
 
   /* Tipografia */
-  --text-primary: #171C32;
-  --text-secondary: #69738D;
-  --text-subtle: #69738D;
+  --text-primary: #172033;
+  --text-secondary: #64748B;
+  --text-subtle: #64748B;
 
   /* Bordas e sombras suaves */
-  --border-subtle: rgba(23, 28, 50, 0.10);
-  --border-strong: rgba(65, 105, 255, 0.36);
-  --panel-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(250, 251, 255, 0.92) 100%);
-  --panel-border: rgba(23, 28, 50, 0.09);
+  --border-subtle: rgba(23, 32, 51, 0.10);
+  --border-strong: rgba(52, 120, 246, 0.36);
+  --panel-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.97) 0%, rgba(248, 250, 254, 0.94) 100%);
+  --panel-border: rgba(23, 32, 51, 0.09);
   --panel-shadow:
     0 1px 0 0 rgba(255, 255, 255, 0.95) inset,
-    0 10px 30px -18px rgba(23, 28, 50, 0.16),
-    0 2px 6px -2px rgba(23, 28, 50, 0.06);
+    0 10px 30px -18px rgba(23, 32, 51, 0.16),
+    0 2px 6px -2px rgba(23, 32, 51, 0.06);
   --panel-shadow-hover:
-    0 1px 0 0 rgba(65, 105, 255, 0.12) inset,
-    0 18px 36px -20px rgba(65, 105, 255, 0.24),
-    0 0 0 1px rgba(65, 105, 255, 0.14);
+    0 1px 0 0 rgba(52, 120, 246, 0.14) inset,
+    0 18px 36px -20px rgba(52, 120, 246, 0.26),
+    0 0 0 1px rgba(0, 143, 175, 0.16);
 
   /* Gráficos */
-  --chart-grid: rgba(23, 28, 50, 0.08);
-  --chart-axis: #69738D;
-  --chart-cursor: rgba(65, 105, 255, 0.08);
+  --chart-grid: rgba(23, 32, 51, 0.08);
+  --chart-axis: #64748B;
+  --chart-cursor: rgba(52, 120, 246, 0.08);
   --chart-tooltip-bg: rgba(255, 255, 255, 0.97);
   --chart-dot-stroke: #FFFFFF;
 
   /* Grid & Scrollbar */
-  --ambient-grid-line-a: rgba(65, 105, 255, 0.065);
-  --ambient-grid-line-b: rgba(155, 92, 255, 0.055);
+  --ambient-grid-line-a: rgba(0, 143, 175, 0.065);
+  --ambient-grid-line-b: rgba(118, 81, 214, 0.055);
   --ambient-halo-opacity: 0.11;
-  --scroll-thumb: rgba(23, 28, 50, 0.18);
-  --scroll-thumb-hover: rgba(65, 105, 255, 0.55);
+  --scroll-thumb: rgba(23, 32, 51, 0.18);
+  --scroll-thumb-hover: rgba(52, 120, 246, 0.55);
 
   /* Estados semânticos acessíveis */
   --status-success: #047857;
@@ -69,73 +73,77 @@
   --status-warning: #B45309;
   --code-bg: #F4F6FD;
   --code-header-bg: #E9EEF9;
-  --code-ink: #171C32;
+  --code-ink: #172033;
 }
 
 .dark {
   color-scheme: dark;
 
   /* DARK MODE */
-  --bg-canvas: #090B16;
-  --bg-card: #151B2D;
-  --bg-surface: #0F1424;
-  --bg-surface-elevated: #1A2238;
-  --bg-surface-hover: #212B46;
-  --bg-surface-inset: #0C101E;
-  --bg-header: rgba(9, 11, 22, 0.80);
-  --bg-sidebar: rgba(15, 20, 36, 0.86);
-  --bg-overlay: rgba(5, 7, 15, 0.78);
-  --bg-fill-subtle: rgba(245, 247, 255, 0.055);
-  --bg-fill-hover: rgba(245, 247, 255, 0.10);
+  --bg-canvas: #080D19;
+  --bg-card: #141F35;
+  --bg-surface: #10182B;
+  --bg-surface-elevated: #1A2740;
+  --bg-surface-hover: #21304E;
+  --bg-surface-inset: #0B1220;
+  --bg-header: rgba(8, 13, 25, 0.82);
+  --bg-sidebar: rgba(16, 24, 43, 0.88);
+  --bg-overlay: rgba(4, 8, 16, 0.78);
+  --bg-fill-subtle: rgba(244, 247, 255, 0.055);
+  --bg-fill-hover: rgba(244, 247, 255, 0.10);
 
   /* Identidade de marca */
-  --brand-blue: #4169FF;
-  --brand-blue-hover: #5C80FF;
-  --brand-purple: #9B5CFF;
-  --brand-purple-hover: #B17EFF;
-  --brand-blue-soft: rgba(65, 105, 255, 0.18);
-  --brand-purple-soft: rgba(155, 92, 255, 0.18);
-  --brand-blue-glow: rgba(65, 105, 255, 0.42);
-  --brand-purple-glow: rgba(155, 92, 255, 0.36);
+  --brand-blue: #3478F6;
+  --brand-blue-hover: #5590FF;
+  --brand-purple: #8855FF;
+  --brand-purple-hover: #A077FF;
+  --brand-cyan: #00D9FF;
+  --brand-cyan-hover: #3BE3FF;
+  --brand-blue-soft: rgba(52, 120, 246, 0.18);
+  --brand-purple-soft: rgba(136, 85, 255, 0.18);
+  --brand-cyan-soft: rgba(0, 217, 255, 0.14);
+  --brand-blue-glow: rgba(52, 120, 246, 0.42);
+  --brand-purple-glow: rgba(136, 85, 255, 0.36);
+  --brand-cyan-glow: rgba(0, 217, 255, 0.34);
 
   /* Tipografia */
-  --text-primary: #F5F7FF;
-  --text-secondary: #AAB3D0;
-  --text-subtle: #8892B3;
+  --text-primary: #F4F7FF;
+  --text-secondary: #94A3B8;
+  --text-subtle: #7C8AA5;
 
   /* Bordas discretas e vidro */
-  --border-subtle: rgba(170, 179, 208, 0.13);
-  --border-strong: rgba(65, 105, 255, 0.44);
-  --panel-bg: linear-gradient(155deg, rgba(21, 27, 45, 0.86) 0%, rgba(15, 20, 35, 0.90) 100%);
-  --panel-border: rgba(170, 179, 208, 0.13);
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(0, 217, 255, 0.42);
+  --panel-bg: linear-gradient(155deg, rgba(20, 31, 53, 0.92) 0%, rgba(13, 20, 36, 0.95) 100%);
+  --panel-border: rgba(148, 163, 184, 0.14);
   --panel-shadow:
-    0 1px 0 0 rgba(245, 247, 255, 0.05) inset,
-    0 18px 42px -24px rgba(0, 0, 0, 0.82);
+    0 1px 0 0 rgba(244, 247, 255, 0.04) inset,
+    0 18px 42px -24px rgba(0, 0, 0, 0.85);
   --panel-shadow-hover:
-    0 1px 0 0 rgba(65, 105, 255, 0.18) inset,
-    0 18px 40px -22px rgba(65, 105, 255, 0.32),
-    0 0 0 1px rgba(65, 105, 255, 0.14);
+    0 1px 0 0 rgba(0, 217, 255, 0.14) inset,
+    0 18px 40px -22px rgba(52, 120, 246, 0.38),
+    0 0 0 1px rgba(0, 217, 255, 0.16);
 
   /* Gráficos */
-  --chart-grid: rgba(170, 179, 208, 0.09);
-  --chart-axis: #8E98B8;
-  --chart-cursor: rgba(65, 105, 255, 0.10);
-  --chart-tooltip-bg: rgba(21, 27, 45, 0.96);
-  --chart-dot-stroke: #090B16;
+  --chart-grid: rgba(148, 163, 184, 0.10);
+  --chart-axis: #94A3B8;
+  --chart-cursor: rgba(52, 120, 246, 0.10);
+  --chart-tooltip-bg: rgba(20, 31, 53, 0.97);
+  --chart-dot-stroke: #080D19;
 
   /* Grid & Scrollbar */
-  --ambient-grid-line-a: rgba(65, 105, 255, 0.06);
-  --ambient-grid-line-b: rgba(155, 92, 255, 0.05);
+  --ambient-grid-line-a: rgba(0, 217, 255, 0.05);
+  --ambient-grid-line-b: rgba(136, 85, 255, 0.05);
   --ambient-halo-opacity: 0.18;
-  --scroll-thumb: rgba(170, 179, 208, 0.24);
-  --scroll-thumb-hover: rgba(65, 105, 255, 0.58);
+  --scroll-thumb: rgba(148, 163, 184, 0.24);
+  --scroll-thumb-hover: rgba(0, 217, 255, 0.55);
 
   /* Estados semânticos acessíveis */
-  --status-success: #34D399;
+  --status-success: #20D6A0;
   --status-danger: #FB7185;
   --status-warning: #FBBF24;
-  --code-bg: #0C101E;
-  --code-header-bg: #151B2D;
+  --code-bg: #0B1220;
+  --code-header-bg: #141F35;
   --code-ink: #E7ECFA;
 }
 
@@ -160,8 +168,11 @@
   --color-brand-blue-hover: var(--brand-blue-hover);
   --color-brand-purple: var(--brand-purple);
   --color-brand-purple-hover: var(--brand-purple-hover);
+  --color-brand-cyan: var(--brand-cyan);
+  --color-brand-cyan-hover: var(--brand-cyan-hover);
   --color-brand-blue-soft: var(--brand-blue-soft);
   --color-brand-purple-soft: var(--brand-purple-soft);
+  --color-brand-cyan-soft: var(--brand-cyan-soft);
 
   --color-ink: var(--text-primary);
   --color-ink-muted: var(--text-secondary);
@@ -274,10 +285,10 @@ html.theme-transitioning *::after {
 .ai-shimmer-bar {
   background: linear-gradient(
     90deg,
-    rgba(65, 105, 255, 0.14) 0%,
-    rgba(65, 105, 255, 0.92) 35%,
-    rgba(155, 92, 255, 0.95) 65%,
-    rgba(65, 105, 255, 0.16) 100%
+    rgba(0, 217, 255, 0.16) 0%,
+    rgba(52, 120, 246, 0.92) 35%,
+    rgba(136, 85, 255, 0.95) 65%,
+    rgba(0, 217, 255, 0.18) 100%
   );
   background-size: 200% 100%;
   animation: aiShimmer 1.8s linear infinite;

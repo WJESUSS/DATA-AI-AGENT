@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Camera, Cloud, Loader2, LogIn, Menu, Moon, Plus, Sun } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, Cloud, Loader2, LogIn, Menu, Moon, Plus, Search, Sun } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { usePlatform } from '../../context/PlatformContext';
 import { useAuth } from '../../context/AuthContext';
@@ -20,6 +20,27 @@ export const Header: React.FC = () => {
   } = usePlatform();
   const { user, authLoading, cloudSyncing, signInWithGoogle } = useAuth();
   const [avatarError, setAvatarError] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const items = NAV_ITEMS.map((item) => ({ id: item.id, label: item.label, icon: item.icon }));
+    return q ? items.filter((item) => item.label.toLowerCase().includes(q)) : items.slice(0, 7);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const avatarUrl =
     settings.userAvatarUrl ||
@@ -82,6 +103,74 @@ export const Header: React.FC = () => {
           </span>
           <span className="text-ink-muted truncate">{currentNav?.label ?? 'Visão geral'}</span>
         </div>
+      </div>
+
+      {/* Centro: pesquisa rápida de páginas (Ctrl+K) */}
+      <div className="relative hidden md:block flex-1 max-w-md">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-subtle pointer-events-none" />
+        <input
+          ref={searchInputRef}
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setSearchOpen(true);
+          }}
+          onFocus={() => setSearchOpen(true)}
+          onBlur={() => window.setTimeout(() => setSearchOpen(false), 120)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && searchResults[0]) {
+              setActiveRoute(searchResults[0].id);
+              setSearchOpen(false);
+              setSearchQuery('');
+              e.currentTarget.blur();
+            } else if (e.key === 'Escape') {
+              setSearchOpen(false);
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="Pesquisar páginas, comandos ou perguntas..."
+          aria-label="Pesquisar navegação"
+          className="w-full h-9 pl-9 pr-16 rounded-xl bg-card border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-cyan/50 focus:ring-2 focus:ring-brand-cyan/15 transition-all"
+        />
+        <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-medium text-ink-subtle border border-line rounded-md px-1.5 py-0.5 bg-surface-inset">
+          Ctrl K
+        </kbd>
+        <AnimatePresence>
+          {searchOpen && (
+            <motion.ul
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.14 }}
+              className="absolute z-50 mt-2 w-full max-h-72 overflow-y-auto rounded-xl border border-line bg-card shadow-2xl py-1.5"
+            >
+              {searchResults.length > 0 ? (
+                searchResults.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setActiveRoute(item.id);
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs text-ink-muted hover:bg-fill-subtle hover:text-ink transition-colors cursor-pointer"
+                      >
+                        <Icon className="w-4 h-4 text-brand-cyan shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    </li>
+                  );
+                })
+              ) : (
+                <li className="px-3 py-2 text-xs text-ink-subtle">Nenhuma página encontrada.</li>
+              )}
+            </motion.ul>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Direita: status + alternador de tema claro/escuro + ação principal + perfil */}

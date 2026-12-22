@@ -17,7 +17,7 @@ import { ChartPoint } from '../../types/platform';
 import { usePlatform } from '../../context/PlatformContext';
 import { formatCompactNumber, formatNumber } from '../../utils/formatters';
 
-const SERIES_COLORS = ['#4169FF', '#9B5CFF', '#5D80FF', '#B37FFF', '#2D55E8', '#7A3EF0'];
+const SERIES_COLORS = ['#3478F6', '#8855FF', '#00D9FF', '#20D6A0', '#7651D6', '#5590FF'];
 
 interface TooltipPayloadItem {
   name?: string;
@@ -40,7 +40,7 @@ const ThemeChartTooltip: React.FC<{
             <span className="flex items-center gap-1.5 text-ink-muted">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color || '#4169FF' }}
+                style={{ backgroundColor: entry.color || '#3478F6' }}
               />
               {entry.name}
             </span>
@@ -70,8 +70,8 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
   const { theme } = usePlatform();
   const isDark = theme === 'dark';
   const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
-  const axisColor = isDark ? '#8E98B8' : '#69738D';
-  const dotStroke = isDark ? '#090B16' : '#FFFFFF';
+  const axisColor = isDark ? '#94A3B8' : '#64748B';
+  const dotStroke = isDark ? '#080D19' : '#FFFFFF';
   const gradId = React.useId().replace(/:/g, '');
   const gradId2 = `${gradId}_2`;
 
@@ -81,12 +81,12 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
         <AreaChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#4169FF" stopOpacity={isDark ? 0.34 : 0.24} />
-              <stop offset="95%" stopColor="#4169FF" stopOpacity={0} />
+              <stop offset="5%" stopColor="#3478F6" stopOpacity={isDark ? 0.34 : 0.24} />
+              <stop offset="95%" stopColor="#3478F6" stopOpacity={0} />
             </linearGradient>
             <linearGradient id={gradId2} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#9B5CFF" stopOpacity={isDark ? 0.30 : 0.22} />
-              <stop offset="95%" stopColor="#9B5CFF" stopOpacity={0} />
+              <stop offset="5%" stopColor="#8855FF" stopOpacity={isDark ? 0.30 : 0.22} />
+              <stop offset="95%" stopColor="#8855FF" stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
@@ -109,20 +109,20 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
             type="monotone"
             dataKey="primary"
             name={primaryLabel}
-            stroke="#4169FF"
+            stroke="#3478F6"
             strokeWidth={2.2}
             fill={`url(#${gradId})`}
-            activeDot={{ r: 4, fill: '#4169FF', stroke: dotStroke, strokeWidth: 2 }}
+            activeDot={{ r: 4, fill: '#3478F6', stroke: dotStroke, strokeWidth: 2 }}
           />
           {secondaryLabel && (
             <Area
               type="monotone"
               dataKey="secondary"
               name={secondaryLabel}
-              stroke="#9B5CFF"
+              stroke="#8855FF"
               strokeWidth={2.2}
               fill={`url(#${gradId2})`}
-              activeDot={{ r: 4, fill: '#9B5CFF', stroke: dotStroke, strokeWidth: 2 }}
+              activeDot={{ r: 4, fill: '#8855FF', stroke: dotStroke, strokeWidth: 2 }}
             />
           )}
         </AreaChart>
@@ -140,8 +140,8 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
   const { theme } = usePlatform();
   const isDark = theme === 'dark';
   const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
-  const axisColor = isDark ? '#8E98B8' : '#69738D';
-  const cursorFill = isDark ? 'rgba(65,105,255,0.10)' : 'rgba(65,105,255,0.08)';
+  const axisColor = isDark ? '#94A3B8' : '#64748B';
+  const cursorFill = isDark ? 'rgba(52,120,246,0.10)' : 'rgba(52,120,246,0.08)';
 
   return (
     <div style={{ width: '100%', height }}>
@@ -166,7 +166,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
           <Bar
             dataKey="primary"
             name={primaryLabel}
-            fill="#4169FF"
+            fill="#3478F6"
             radius={[5, 5, 0, 0]}
             maxBarSize={42}
           />
@@ -174,7 +174,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
             <Bar
               dataKey="secondary"
               name={secondaryLabel}
-              fill="#9B5CFF"
+              fill="#8855FF"
               radius={[5, 5, 0, 0]}
               maxBarSize={42}
             />

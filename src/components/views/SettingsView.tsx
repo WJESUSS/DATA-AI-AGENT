@@ -197,17 +197,17 @@ export const SettingsView: React.FC = () => {
                 onClick={() => setTheme('dark')}
                 className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
                   theme === 'dark'
-                    ? 'border-brand-blue bg-brand-blue-soft shadow-[0_8px_20px_-14px_rgba(65,105,255,0.6)]'
+                    ? 'border-brand-blue bg-brand-blue-soft shadow-[0_8px_20px_-14px_rgba(52,120,246,0.6)]'
                     : 'border-line bg-surface-inset hover:border-line-strong'
                 }`}
               >
-                <div className="w-10 h-10 rounded-lg bg-[#090B16] border border-[#4169FF]/40 flex items-center justify-center shrink-0">
-                  <Moon className="w-4 h-4 text-[#9B5CFF]" />
+                <div className="w-10 h-10 rounded-lg bg-[#080D19] border border-[#3478F6]/40 flex items-center justify-center shrink-0">
+                  <Moon className="w-4 h-4 text-[#8855FF]" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink">Modo escuro</p>
                   <p className="text-[11px] text-ink-muted truncate">
-                    Fundo grafite #090B16 · cards #151B2D
+                    Fundo grafite #080D19 · cards #141F35
                   </p>
                 </div>
               </button>
@@ -217,17 +217,17 @@ export const SettingsView: React.FC = () => {
                 onClick={() => setTheme('light')}
                 className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
                   theme === 'light'
-                    ? 'border-brand-blue bg-brand-blue-soft shadow-[0_8px_20px_-14px_rgba(65,105,255,0.45)]'
+                    ? 'border-brand-blue bg-brand-blue-soft shadow-[0_8px_20px_-14px_rgba(52,120,246,0.45)]'
                     : 'border-line bg-surface-inset hover:border-line-strong'
                 }`}
               >
-                <div className="w-10 h-10 rounded-lg bg-[#F3F5FC] border border-[#4169FF]/35 flex items-center justify-center shrink-0">
-                  <Sun className="w-4 h-4 text-[#4169FF]" />
+                <div className="w-10 h-10 rounded-lg bg-[#F4F7FC] border border-[#3478F6]/35 flex items-center justify-center shrink-0">
+                  <Sun className="w-4 h-4 text-[#3478F6]" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ink">Modo claro</p>
                   <p className="text-[11px] text-ink-muted truncate">
-                    Fundo claro #F3F5FC · cards #FFFFFF
+                    Fundo claro #F4F7FC · cards #FFFFFF
                   </p>
                 </div>
               </button>
@@ -365,7 +365,7 @@ export const SettingsView: React.FC = () => {
                 type="checkbox"
                 checked={form.autoSaveHistory}
                 onChange={(e) => setForm({ ...form, autoSaveHistory: e.target.checked })}
-                className="w-4 h-4 accent-[#4169FF] cursor-pointer"
+                className="w-4 h-4 accent-[#3478F6] cursor-pointer"
               />
             </div>
 

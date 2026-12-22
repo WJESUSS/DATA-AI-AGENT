@@ -777,7 +777,7 @@ export const ReportsView: React.FC = () => {
               type="checkbox"
               checked={useAi}
               onChange={(e) => setUseAi(e.target.checked)}
-              className="mt-0.5 accent-[#4169FF]"
+              className="mt-0.5 accent-[#3478F6]"
             />
             <span className="text-xs text-ink-muted leading-relaxed">
               Redigir resumo, descobertas e conclusões fundamentadas com IA (Gemini).

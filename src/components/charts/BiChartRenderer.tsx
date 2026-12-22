@@ -24,7 +24,7 @@ import { BiChartPayload, BiChartType } from '../../types/platform';
 import { usePlatform } from '../../context/PlatformContext';
 import { formatCompactNumber, formatNumber } from '../../utils/formatters';
 
-export const BI_COLORS = ['#4169FF', '#9B5CFF', '#5D80FF', '#B37FFF', '#2D55E8', '#7A3EF0'];
+export const BI_COLORS = ['#3478F6', '#8855FF', '#00D9FF', '#20D6A0', '#7651D6', '#5590FF'];
 
 export const BI_CHART_TYPE_LABELS: Record<BiChartType, string> = {
   bar: 'Barras',
@@ -60,7 +60,7 @@ const BiTooltip: React.FC<{
             <span className="flex items-center gap-1.5 text-ink-muted">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color || '#4169FF' }}
+                style={{ backgroundColor: entry.color || '#3478F6' }}
               />
               {entry.name}
             </span>
@@ -180,18 +180,18 @@ function exportHeatmapPng(chart: BiChartPayload, isDark: boolean): void {
   if (!ctx) return;
   ctx.scale(2, 2);
 
-  ctx.fillStyle = isDark ? '#151B2D' : '#FFFFFF';
+  ctx.fillStyle = isDark ? '#141F35' : '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
 
-  ctx.fillStyle = isDark ? '#F5F7FF' : '#171C32';
+  ctx.fillStyle = isDark ? '#F4F7FF' : '#172033';
   ctx.font = '600 15px sans-serif';
   ctx.fillText(chart.title, 24, 34);
-  ctx.fillStyle = isDark ? '#AAB3D0' : '#69738D';
+  ctx.fillStyle = isDark ? '#94A3B8' : '#64748B';
   ctx.font = '12px sans-serif';
   ctx.fillText(hm.metricLabel, 24, 52);
 
   for (let ri = 0; ri < hm.rows.length; ri++) {
-    ctx.fillStyle = isDark ? '#F5F7FF' : '#171C32';
+    ctx.fillStyle = isDark ? '#F4F7FF' : '#172033';
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(hm.rows[ri].slice(0, 18), leftPad - 10, topPad + ri * cellH + cellH / 2 + 4);
@@ -199,7 +199,7 @@ function exportHeatmapPng(chart: BiChartPayload, isDark: boolean): void {
 
   for (let ci = 0; ci < hm.cols.length; ci++) {
     ctx.save();
-    ctx.fillStyle = isDark ? '#AAB3D0' : '#69738D';
+    ctx.fillStyle = isDark ? '#94A3B8' : '#64748B';
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(hm.cols[ci].slice(0, 12), leftPad + ci * cellW + cellW / 2, topPad + hm.rows.length * cellH + 22);
@@ -213,7 +213,7 @@ function exportHeatmapPng(chart: BiChartPayload, isDark: boolean): void {
     ctx.fillRect(x, y, cellW - 4, cellH - 4);
     ctx.fillStyle = heatmapTextIsLight(cell.value, hm.min, hm.max, isDark, hm.isCorrelation)
       ? '#FFFFFF'
-      : '#171C32';
+      : '#172033';
     ctx.font = '500 11px monospace';
     ctx.textAlign = 'center';
     const label = hm.isCorrelation ? cell.value.toFixed(2) : formatCompactNumber(cell.value);
@@ -269,9 +269,9 @@ function exportContainerPng(container: HTMLElement | null, chart: BiChartPayload
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.scale(2, 2);
-      ctx.fillStyle = isDark ? '#151B2D' : '#FFFFFF';
+      ctx.fillStyle = isDark ? '#141F35' : '#FFFFFF';
       ctx.fillRect(0, 0, w + pad * 2, h + titleH + pad);
-      ctx.fillStyle = isDark ? '#F5F7FF' : '#171C32';
+      ctx.fillStyle = isDark ? '#F4F7FF' : '#172033';
       ctx.font = '600 14px sans-serif';
       ctx.fillText(chart.title, pad, 28);
       ctx.drawImage(img, pad, titleH, w, h);
@@ -343,7 +343,7 @@ const HeatmapMatrix: React.FC<{ chart: BiChartPayload; isDark: boolean }> = ({ c
                     key={ci}
                     title={`${row} × ${col}: ${formatNumber(val)}`}
                     className={`rounded px-2 py-2.5 text-center font-mono tabular-nums transition-transform duration-150 hover:scale-[1.03] ${
-                      useLightText ? 'text-white' : 'text-[#171C32]'
+                      useLightText ? 'text-white' : 'text-[#172033]'
                     }`}
                     style={{
                       backgroundColor: heatmapCellColor(val, hm.min, hm.max, isDark, hm.isCorrelation),
@@ -364,9 +364,9 @@ const HeatmapMatrix: React.FC<{ chart: BiChartPayload; isDark: boolean }> = ({ c
           style={{
             background: hm.isCorrelation
               ? isDark
-                ? 'linear-gradient(90deg, rgba(155,92,255,0.88), rgba(245,247,255,0.12), rgba(65,105,255,0.9))'
-                : 'linear-gradient(90deg, rgba(155,92,255,0.88), rgba(23,28,50,0.08), rgba(65,105,255,0.9))'
-              : 'linear-gradient(90deg, rgba(155,92,255,0.18), rgba(155,92,255,0.6), rgba(65,105,255,0.9))',
+                ? 'linear-gradient(90deg, rgba(136,85,255,0.88), rgba(245,247,255,0.12), rgba(52,120,246,0.9))'
+                : 'linear-gradient(90deg, rgba(136,85,255,0.88), rgba(23,28,50,0.08), rgba(52,120,246,0.9))'
+              : 'linear-gradient(90deg, rgba(136,85,255,0.18), rgba(136,85,255,0.6), rgba(52,120,246,0.9))',
           }}
         />
         <span>Máx: {hm.isCorrelation ? '+1,00' : formatCompactNumber(hm.max)}</span>
@@ -397,10 +397,10 @@ export const BiChartCard: React.FC<BiChartCardProps> = ({
   const isDark = theme === 'dark';
 
   const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
-  const axisColor = isDark ? '#8E98B8' : '#69738D';
-  const cursorFill = isDark ? 'rgba(65,105,255,0.10)' : 'rgba(65,105,255,0.08)';
-  const dotStroke = isDark ? '#090B16' : '#FFFFFF';
-  const legendColor = isDark ? '#AAB3D0' : '#69738D';
+  const axisColor = isDark ? '#94A3B8' : '#64748B';
+  const cursorFill = isDark ? 'rgba(52,120,246,0.10)' : 'rgba(52,120,246,0.08)';
+  const dotStroke = isDark ? '#080D19' : '#FFFFFF';
+  const legendColor = isDark ? '#94A3B8' : '#64748B';
 
   const handlePng = () => {
     exportContainerPng(containerRef.current, chart, isDark);
@@ -522,7 +522,7 @@ export const BiChartCard: React.FC<BiChartCardProps> = ({
                 <Bar
                   dataKey="primary"
                   name={chart.primaryLabel}
-                  fill={chart.chartType === 'histogram' ? '#9B5CFF' : '#4169FF'}
+                  fill={chart.chartType === 'histogram' ? '#8855FF' : '#3478F6'}
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>
@@ -546,10 +546,10 @@ export const BiChartCard: React.FC<BiChartCardProps> = ({
                   type="monotone"
                   dataKey="primary"
                   name={chart.primaryLabel}
-                  stroke="#4169FF"
+                  stroke="#3478F6"
                   strokeWidth={2.2}
-                  dot={{ r: 3, fill: '#4169FF', stroke: dotStroke, strokeWidth: 1.5 }}
-                  activeDot={{ r: 5, fill: '#9B5CFF', stroke: dotStroke, strokeWidth: 2 }}
+                  dot={{ r: 3, fill: '#3478F6', stroke: dotStroke, strokeWidth: 1.5 }}
+                  activeDot={{ r: 5, fill: '#8855FF', stroke: dotStroke, strokeWidth: 2 }}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -560,8 +560,8 @@ export const BiChartCard: React.FC<BiChartCardProps> = ({
               <AreaChart data={chart.data} margin={{ top: 8, right: 12, left: -8, bottom: 8 }}>
                 <defs>
                   <linearGradient id="biAreaBlue" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#4169FF" stopOpacity={isDark ? 0.34 : 0.24} />
-                    <stop offset="95%" stopColor="#9B5CFF" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#3478F6" stopOpacity={isDark ? 0.34 : 0.24} />
+                    <stop offset="95%" stopColor="#8855FF" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
@@ -578,10 +578,10 @@ export const BiChartCard: React.FC<BiChartCardProps> = ({
                   type="monotone"
                   dataKey="primary"
                   name={chart.primaryLabel}
-                  stroke="#4169FF"
+                  stroke="#3478F6"
                   strokeWidth={2.2}
                   fill="url(#biAreaBlue)"
-                  activeDot={{ r: 4, fill: '#9B5CFF', stroke: dotStroke, strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: '#8855FF', stroke: dotStroke, strokeWidth: 2 }}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -671,7 +671,7 @@ export const BiChartCard: React.FC<BiChartCardProps> = ({
                     );
                   }}
                 />
-                <Scatter name={chart.yLabel || 'Pontos'} data={chart.scatterData} fill="#4169FF" fillOpacity={0.82} />
+                <Scatter name={chart.yLabel || 'Pontos'} data={chart.scatterData} fill="#3478F6" fillOpacity={0.82} />
               </ScatterChart>
             </ResponsiveContainer>
           </div>
