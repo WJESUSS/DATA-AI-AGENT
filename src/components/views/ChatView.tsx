@@ -555,11 +555,24 @@ export const ChatView: React.FC = () => {
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-line">
             {loadingList ? (
-              <p className="p-4 text-xs text-ink-subtle">Carregando conversas…</p>
+              <div role="status" className="p-3.5 space-y-3" aria-busy="true" aria-label="Carregando conversas">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="space-y-1.5">
+                    <div className="h-3 rounded bg-fill-hover animate-pulse" style={{ width: `${72 - i * 9}%` }} />
+                    <div className="h-2.5 w-1/2 rounded bg-fill-hover animate-pulse" />
+                  </div>
+                ))}
+              </div>
             ) : sessions.length === 0 ? (
-              <p className="p-4 text-xs text-ink-subtle leading-relaxed">
-                Suas conversas desta sessão aparecerão aqui e serão mantidas entre recarregamentos.
-              </p>
+              <div className="p-4 space-y-3">
+                <p className="text-xs text-ink-subtle leading-relaxed">
+                  Suas conversas desta sessão aparecerão aqui e serão mantidas entre recarregamentos.
+                </p>
+                <Button size="sm" variant="secondary" onClick={handleNewConversation}>
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  <span>Iniciar conversa</span>
+                </Button>
+              </div>
             ) : (
               sessions.map((session) => {
                 const isActive = session.id === activeId;
@@ -591,7 +604,7 @@ export const ChatView: React.FC = () => {
                       type="button"
                       onClick={() => handleDeleteConversation(session.id)}
                       aria-label={`Excluir conversa “${session.title}”`}
-                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 text-ink-subtle hover:text-status-danger transition-opacity cursor-pointer"
+                      className="opacity-100 md:opacity-0 md:group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 text-ink-subtle hover:text-status-danger transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

@@ -93,7 +93,7 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+        <AreaChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }} accessibilityLayer>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#3478F6" stopOpacity={isDark ? 0.34 : 0.24} />
@@ -157,7 +157,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+        <BarChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }} accessibilityLayer>
           <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
           <XAxis
             dataKey="label"
@@ -207,7 +207,7 @@ export const AnalyticsLineChart: React.FC<ChartProps> = ({
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }} accessibilityLayer>
           <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
           <XAxis
             dataKey="label"
@@ -260,7 +260,7 @@ export const AnalyticsPieChart: React.FC<{
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
+        <PieChart accessibilityLayer>
           <Pie
             data={data}
             dataKey="primary"

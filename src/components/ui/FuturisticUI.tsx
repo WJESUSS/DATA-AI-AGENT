@@ -267,18 +267,20 @@ export const ThemeSwitcher: React.FC<{
       aria-checked={isDark}
       aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
       title={isDark ? 'Mudar para Modo Claro' : 'Mudar para Modo Escuro'}
-      className={`group relative inline-flex items-center h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong transition-[color,background-color,border-color,box-shadow,transform] duration-200 cursor-pointer shrink-0 ${
-        compact ? 'w-[60px] p-1' : 'gap-2 px-2.5 sm:px-3'
+      className={`group relative inline-flex items-center rounded-xl bg-surface-inset border border-line hover:border-line-strong transition-[color,background-color,border-color,box-shadow,transform] duration-200 cursor-pointer shrink-0 ${
+        compact ? 'w-[60px] h-11 sm:h-9 p-1' : 'h-9 gap-2 px-2.5 sm:px-3'
       }`}
     >
       {compact ? (
         <span className="relative w-full h-full flex items-center justify-between px-1">
           <Sun
+            aria-hidden="true"
             className={`relative z-10 w-3.5 h-3.5 transition-colors ${
               !isDark ? 'text-amber-500' : 'text-ink-subtle'
             }`}
           />
           <Moon
+            aria-hidden="true"
             className={`relative z-10 w-3.5 h-3.5 transition-colors ${
               isDark ? 'text-[#00D9FF]' : 'text-ink-subtle'
             }`}
@@ -307,7 +309,7 @@ export const ThemeSwitcher: React.FC<{
                   transition={{ duration: 0.16 }}
                   className="text-brand-cyan"
                 >
-                  <Moon className="w-4 h-4" />
+                  <Moon className="w-4 h-4" aria-hidden="true" />
                 </motion.span>
               ) : (
                 <motion.span
@@ -318,7 +320,7 @@ export const ThemeSwitcher: React.FC<{
                   transition={{ duration: 0.16 }}
                   className="text-brand-blue"
                 >
-                  <Sun className="w-4 h-4" />
+                  <Sun className="w-4 h-4" aria-hidden="true" />
                 </motion.span>
               )}
             </AnimatePresence>
@@ -383,12 +385,17 @@ export const NotificationPanel: React.FC<{
       <button
         type="button"
         onClick={handleToggle}
-        aria-label="Notificações e atividades recentes"
-        className="relative w-9 h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong text-ink-muted hover:text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        aria-label={`Notificações e atividades recentes${unread > 0 ? ` (${unread} não lidas)` : ''}`}
+        aria-expanded={open}
+        aria-controls="notifications-panel"
+        className="relative w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong text-ink-muted hover:text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
       >
-        <Bell className="w-4 h-4" />
+        <Bell className="w-4 h-4" aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-md">
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-md"
+          >
             {unread > 9 ? '9+' : unread}
           </span>
         )}
@@ -397,6 +404,7 @@ export const NotificationPanel: React.FC<{
       <AnimatePresence>
         {open && (
           <motion.div
+            id="notifications-panel"
             initial={{ opacity: 0, y: 8, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.97 }}
@@ -416,9 +424,10 @@ export const NotificationPanel: React.FC<{
                     type="button"
                     onClick={() => setLastSeenCount(items.length)}
                     title="Marcar todas como lidas"
+                    aria-label="Marcar todas as notificações como lidas"
                     className="p-1.5 rounded-lg text-ink-subtle hover:text-brand-cyan hover:bg-fill-subtle cursor-pointer"
                   >
-                    <CheckCheck className="w-3.5 h-3.5" />
+                    <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
                 <button
@@ -427,12 +436,12 @@ export const NotificationPanel: React.FC<{
                   aria-label="Fechar notificações"
                   className="p-1.5 rounded-lg text-ink-subtle hover:text-ink hover:bg-fill-subtle cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            <div className="max-h-[320px] overflow-y-auto divide-y divide-line">
+            <div className="max-h-[320px] overflow-y-auto overscroll-contain divide-y divide-line">
               {items.length === 0 ? (
                 <p className="p-6 text-center text-xs text-ink-subtle leading-relaxed">
                   Nenhuma atividade registrada ainda nesta sessão. Suas análises, consultas SQL, scripts Python e relatórios aparecerão aqui.

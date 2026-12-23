@@ -62,12 +62,12 @@ export const Header: React.FC = () => {
           aria-label="Abrir menu de navegação"
           aria-expanded={mobileMenuOpen}
           aria-controls="mobile-nav-drawer"
-          className="lg:hidden p-2 -ml-2 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle cursor-pointer transition-colors"
+          className="lg:hidden inline-flex items-center justify-center w-11 h-11 -ml-2 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle cursor-pointer transition-colors"
         >
           <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
 
-        <div className="lg:hidden shrink-0">
+        <div className="hidden sm:block md:hidden shrink-0">
           <BrandLogo />
         </div>
 
@@ -195,7 +195,7 @@ export const Header: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveRoute('database')}
-          className="gradient-btn inline-flex items-center justify-center gap-2 h-9 px-3.5 sm:px-4 rounded-xl text-xs font-semibold text-white transition-[background,box-shadow] duration-200 cursor-pointer whitespace-nowrap shrink-0"
+          className="gradient-btn inline-flex items-center justify-center gap-2 h-11 px-3 sm:h-9 sm:px-4 rounded-xl text-xs font-semibold text-white transition-[background,box-shadow] duration-200 cursor-pointer whitespace-nowrap shrink-0"
         >
           <Database className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Conectar Banco</span>

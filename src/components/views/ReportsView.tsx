@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -39,6 +39,7 @@ export const ReportsView: React.FC = () => {
 
   const [reports, setReports] = useState<ExecutiveReportRecord[]>([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ExecutiveReportRecord | null>(null);
   const [activePage, setActivePage] = useState(0);
@@ -56,22 +57,22 @@ export const ReportsView: React.FC = () => {
   const [generating, setGenerating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
+  const loadReports = useCallback(() => {
+    setLoadingList(true);
+    setListError(null);
     listExecutiveReports()
-      .then((list) => {
-        if (mounted) setReports(list);
+      .then(setReports)
+      .catch((err) => {
+        setListError(
+          err instanceof Error ? err.message : 'Falha ao carregar o histórico de relatórios.'
+        );
       })
-      .catch(() => {
-        // silencioso
-      })
-      .finally(() => {
-        if (mounted) setLoadingList(false);
-      });
-    return () => {
-      mounted = false;
-    };
+      .finally(() => setLoadingList(false));
   }, []);
+
+  useEffect(() => {
+    loadReports();
+  }, [loadReports]);
 
   useEffect(() => {
     if (!datasetId && backendDatasets[0]?.id) {
@@ -263,11 +264,13 @@ export const ReportsView: React.FC = () => {
 
           {/* Paginação por seções */}
           <div className="px-6 pt-3 bg-card border-b border-line flex items-center justify-between gap-3 overflow-x-auto">
-            <div className="flex items-center gap-5">
+            <div role="tablist" aria-label="Seções do relatório" className="flex items-center gap-5">
               {REPORT_PAGES.map((p) => (
                 <button
                   key={p.id}
                   type="button"
+                  role="tab"
+                  aria-selected={activePage === p.id}
                   onClick={() => setActivePage(p.id)}
                   className={`relative pb-3 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                     activePage === p.id
@@ -591,6 +594,7 @@ export const ReportsView: React.FC = () => {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label="Buscar no histórico de relatórios"
                 placeholder="Buscar no histórico de relatórios…"
                 className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
               />
@@ -600,9 +604,11 @@ export const ReportsView: React.FC = () => {
             </p>
           </div>
 
+          {listError && <ErrorBanner message={listError} onRetry={loadReports} />}
+
           {loadingList ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
-              <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
+            <div role="status" className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-blue" aria-hidden="true" />
               <span>Carregando histórico…</span>
             </div>
           ) : filteredReports.length === 0 ? (
@@ -675,6 +681,7 @@ export const ReportsView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setPendingDeleteId(rep.id)}
+                            aria-label={`Remover do histórico o relatório “${rep.title}”`}
                             title="Remover do histórico"
                             className="h-8 w-8 rounded-lg border border-line text-ink-subtle hover:text-ink hover:border-line inline-flex items-center justify-center cursor-pointer"
                           >
@@ -721,8 +728,9 @@ export const ReportsView: React.FC = () => {
           {formError && <ErrorBanner message={formError} onDismiss={() => setFormError(null)} />}
 
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Título do relatório</label>
+            <label htmlFor="rep-title" className="block text-xs text-ink-muted mb-1">Título do relatório</label>
             <input
+              id="rep-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ex.: Fechamento Executivo de Vendas — Trimestre"
@@ -731,8 +739,9 @@ export const ReportsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs text-ink-muted mb-1">Base de dados real</label>
+            <label htmlFor="rep-dataset" className="block text-xs text-ink-muted mb-1">Base de dados real</label>
             <select
+              id="rep-dataset"
               value={datasetId}
               onChange={(e) => setDatasetId(e.target.value)}
               className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
@@ -747,16 +756,18 @@ export const ReportsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-ink-muted mb-1">Foco / Categoria</label>
+              <label htmlFor="rep-category" className="block text-xs text-ink-muted mb-1">Foco / Categoria</label>
               <input
+                id="rep-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
               />
             </div>
             <div>
-              <label className="block text-xs text-ink-muted mb-1">Responsável</label>
+              <label htmlFor="rep-author" className="block text-xs text-ink-muted mb-1">Responsável</label>
               <input
+                id="rep-author"
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
@@ -765,10 +776,11 @@ export const ReportsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs text-ink-muted mb-1">
+            <label htmlFor="rep-instructions" className="block text-xs text-ink-muted mb-1">
               Orientação adicional para a análise (opcional)
             </label>
             <textarea
+              id="rep-instructions"
               value={extraInstructions}
               onChange={(e) => setExtraInstructions(e.target.value)}
               rows={2}
@@ -782,7 +794,7 @@ export const ReportsView: React.FC = () => {
               type="checkbox"
               checked={useAi}
               onChange={(e) => setUseAi(e.target.checked)}
-              className="mt-0.5 accent-[#3478F6]"
+              className="mt-0.5 accent-brand-blue"
             />
             <span className="text-xs text-ink-muted leading-relaxed">
               Redigir resumo, descobertas e conclusões fundamentadas com IA (Gemini).

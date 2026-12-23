@@ -497,6 +497,7 @@ export const SqlView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setExpandedTable(open ? '' : tbl.name)}
+                            aria-expanded={open}
                             className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-xs hover:bg-fill-subtle cursor-pointer"
                           >
                             <span className="flex items-center gap-1.5 min-w-0">
@@ -605,7 +606,7 @@ export const SqlView: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteHistory(item.id)}
                         aria-label="Excluir consulta"
-                        className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger cursor-pointer"
+                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-ink-subtle hover:text-status-danger cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -619,7 +620,11 @@ export const SqlView: React.FC = () => {
           {/* Coluna direita: IDE SQL Studio (Editor / Resultados / Explicação da IA) */}
           <div className="xl:col-span-9 space-y-4 min-w-0">
             {/* Abas underline IDE */}
-            <div className="flex items-center gap-6 border-b border-line overflow-x-auto">
+            <div
+              role="tablist"
+              aria-label="Áreas do SQL Studio"
+              className="flex items-center gap-6 border-b border-line overflow-x-auto"
+            >
               {(
                 [
                   { id: 'editor', label: 'Editor' },
@@ -638,6 +643,8 @@ export const SqlView: React.FC = () => {
                   <button
                     key={tab.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => setSqlTab(tab.id)}
                     className={`relative pb-2.5 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors ${
                       active ? 'text-brand-cyan font-semibold' : 'text-ink-muted hover:text-ink'
@@ -735,10 +742,14 @@ export const SqlView: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                         {detectedParams.map((p) => (
                           <div key={p}>
-                            <label className="block text-[11px] font-mono text-ink-muted mb-1">
+                            <label
+                              htmlFor={`sql-param-${p}`}
+                              className="block text-[11px] font-mono text-ink-muted mb-1"
+                            >
                               :{p}
                             </label>
                             <input
+                              id={`sql-param-${p}`}
                               value={paramValues[p] ?? ''}
                               onChange={(e) =>
                                 setParamValues((prev) => ({ ...prev, [p]: e.target.value }))
@@ -771,6 +782,7 @@ export const SqlView: React.FC = () => {
                     <form onSubmit={handleGenerateWithAi} className="space-y-2.5 pt-1">
                       <textarea
                         rows={3}
+                        aria-label="Descreva a consulta SQL que a IA deve gerar"
                         value={aiPrompt}
                         onChange={(e) => setAiPrompt(e.target.value)}
                         placeholder="Ex.: Liste os 10 produtos com maior faturamento usando :ano"
@@ -841,6 +853,7 @@ export const SqlView: React.FC = () => {
                         <input
                           value={resultFilter}
                           onChange={(e) => setResultFilter(e.target.value)}
+                          aria-label="Filtrar linhas do resultado"
                           placeholder="Filtrar resultado…"
                           className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-cyan w-40"
                         />

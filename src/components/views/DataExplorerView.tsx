@@ -36,6 +36,7 @@ import {
   Modal,
   Panel,
   SectionHeader,
+  SkeletonLine,
   StatCard,
 } from '../ui/Primitives';
 
@@ -286,9 +287,22 @@ export const DataExplorerView: React.FC = () => {
           accent="cyan"
           description="Carregando bases processadas na sua sessão…"
         />
-        <Panel className="p-8 text-center text-sm text-ink-muted">
-          Consultando servidor Python/Pandas...
-        </Panel>
+        <div role="status" aria-busy="true" aria-label="Carregando bases processadas" className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Panel key={i} className="p-5 space-y-3">
+                <SkeletonLine className="h-3.5 w-28" />
+                <SkeletonLine className="h-7 w-20" />
+                <SkeletonLine className="h-3 w-36" />
+              </Panel>
+            ))}
+          </div>
+          <Panel className="p-5 space-y-3">
+            <SkeletonLine className="h-4 w-40" />
+            <SkeletonLine className="h-3 w-full" />
+            <SkeletonLine className="h-3 w-5/6" />
+          </Panel>
+        </div>
       </div>
     );
   }
@@ -449,7 +463,11 @@ export const DataExplorerView: React.FC = () => {
 
       {/* Navegação por abas */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-5 border-b border-line overflow-x-auto max-w-full">
+        <div
+          role="tablist"
+          aria-label="Seções do explorador de dados"
+          className="flex items-center gap-5 border-b border-line overflow-x-auto max-w-full"
+        >
           {(
             [
               { id: 'overview', label: 'Qualidade & Schema' },
@@ -462,6 +480,8 @@ export const DataExplorerView: React.FC = () => {
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
               className={`relative pb-2.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
                 tab === t.id
@@ -734,6 +754,7 @@ export const DataExplorerView: React.FC = () => {
               <input
                 value={previewSearch}
                 onChange={(e) => setPreviewSearch(e.target.value)}
+                aria-label="Buscar nesta amostra de registros"
                 placeholder="Buscar nesta amostra…"
                 className="w-full h-8 pl-8 pr-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
               />
@@ -799,7 +820,7 @@ export const DataExplorerView: React.FC = () => {
                       setRemoveDuplicates(e.target.checked);
                       setPreviewResult(null);
                     }}
-                    className="mt-0.5 w-4 h-4 accent-[#3478F6]"
+                    className="mt-0.5 w-4 h-4 accent-brand-blue"
                   />
                   <div>
                     <p className="text-xs font-medium text-ink">Remover linhas duplicadas</p>
@@ -817,7 +838,7 @@ export const DataExplorerView: React.FC = () => {
                       setTrimStrings(e.target.checked);
                       setPreviewResult(null);
                     }}
-                    className="mt-0.5 w-4 h-4 accent-[#3478F6]"
+                    className="mt-0.5 w-4 h-4 accent-brand-blue"
                   />
                   <div>
                     <p className="text-xs font-medium text-ink">Remover espaços extras</p>
@@ -832,6 +853,7 @@ export const DataExplorerView: React.FC = () => {
                 <div className="flex items-center gap-3 text-xs text-ink-muted">
                   <span>Ao encontrar duplicidade, manter:</span>
                   <select
+                    aria-label="Manter qual ocorrência ao remover linhas duplicadas"
                     value={duplicateKeep}
                     onChange={(e) => {
                       setDuplicateKeep(e.target.value as 'first' | 'last');
@@ -874,6 +896,7 @@ export const DataExplorerView: React.FC = () => {
                           <td className="px-3 py-2.5 space-y-1.5">
                             <select
                               disabled={col.nullCount === 0}
+                              aria-label={`Tratar valores ausentes na coluna ${col.name}`}
                               value={currentMissing}
                               onChange={(e) => {
                                 const action = e.target.value as MissingAction;
@@ -902,6 +925,7 @@ export const DataExplorerView: React.FC = () => {
                                   }));
                                   setPreviewResult(null);
                                 }}
+                                aria-label={`Valor substituto para a coluna ${col.name}`}
                                 placeholder="Valor substituto"
                                 className="w-full h-7 px-2 rounded-md bg-surface-inset border border-line text-xs text-ink"
                               />
@@ -909,6 +933,7 @@ export const DataExplorerView: React.FC = () => {
                           </td>
                           <td className="px-3.5 py-2.5">
                             <select
+                              aria-label={`Corrigir tipo da coluna ${col.name}`}
                               value={currentCast}
                               onChange={(e) => {
                                 setCastMap((prev) => ({
@@ -1096,7 +1121,7 @@ export const DataExplorerView: React.FC = () => {
             </div>
             <Button variant="secondary" size="sm" onClick={handleCopyGeminiJson}>
               <Copy className="w-3.5 h-3.5" />
-              <span>{copiedContext ? 'Copiado' : 'Copiar JSON'}</span>
+              <span aria-live="polite">{copiedContext ? 'Copiado' : 'Copiar JSON'}</span>
             </Button>
           </div>
 

@@ -500,7 +500,11 @@ export const DashboardsView: React.FC = () => {
 
       {/* Navegação por abas + Seletor de base */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-5 border-b border-line w-fit overflow-x-auto max-w-full">
+        <div
+          role="tablist"
+          aria-label="Seções do painel de análise"
+          className="flex items-center gap-5 border-b border-line w-fit overflow-x-auto max-w-full"
+        >
           {([
             { id: 'overview', label: 'Visão Geral' },
             { id: 'ai', label: 'Insights IA' },
@@ -508,7 +512,11 @@ export const DashboardsView: React.FC = () => {
           ] as { id: BiTab; label: string }[]).map((item) => (
             <button
               key={item.id}
+              id={`bi-tab-${item.id}`}
               type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              aria-controls={`bi-panel-${item.id}`}
               onClick={() => setTab(item.id)}
               className={`relative pb-2.5 text-sm font-medium whitespace-nowrap cursor-pointer transition-colors ${
                 tab === item.id
@@ -544,6 +552,8 @@ export const DashboardsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowColumnConfig((v) => !v)}
+            aria-expanded={showColumnConfig}
+            aria-controls="bi-column-config"
             className={`h-9 px-3 rounded-lg border text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
               showColumnConfig
                 ? 'bg-brand-blue/10 border-brand-blue/40 text-ink'
@@ -560,8 +570,9 @@ export const DashboardsView: React.FC = () => {
       <Panel className="p-4 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
-            <label className="block text-[11px] text-ink-subtle mb-1">Período inicial</label>
+            <label htmlFor="bi-period-from" className="block text-[11px] text-ink-subtle mb-1">Período inicial</label>
             <select
+              id="bi-period-from"
               value={periodFrom}
               onChange={(e) => setPeriodFrom(e.target.value)}
               disabled={!overview || overview.filterOptions.periods.length === 0}
@@ -577,8 +588,9 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-ink-subtle mb-1">Período final</label>
+            <label htmlFor="bi-period-to" className="block text-[11px] text-ink-subtle mb-1">Período final</label>
             <select
+              id="bi-period-to"
               value={periodTo}
               onChange={(e) => setPeriodTo(e.target.value)}
               disabled={!overview || overview.filterOptions.periods.length === 0}
@@ -594,10 +606,11 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-ink-subtle mb-1">
+            <label htmlFor="bi-category" className="block text-[11px] text-ink-subtle mb-1">
               Categoria {overview?.activeConfig.categoryCol ? `(${overview.activeConfig.categoryCol})` : ''}
             </label>
             <select
+              id="bi-category"
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
               disabled={!overview || overview.filterOptions.categories.length === 0}
@@ -613,10 +626,11 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-ink-subtle mb-1">
+            <label htmlFor="bi-region" className="block text-[11px] text-ink-subtle mb-1">
               Região {overview?.activeConfig.regionCol ? `(${overview.activeConfig.regionCol})` : ''}
             </label>
             <select
+              id="bi-region"
               value={selectedRegion}
               onChange={(e) => setSelectedRegion(e.target.value)}
               disabled={!overview || overview.filterOptions.regions.length === 0}
@@ -632,8 +646,9 @@ export const DashboardsView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] text-ink-subtle mb-1">Comparar resultados</label>
+            <label htmlFor="bi-compare" className="block text-[11px] text-ink-subtle mb-1">Comparar resultados</label>
             <select
+              id="bi-compare"
               value={config.compareMode || 'category'}
               onChange={(e) =>
                 setConfig((prev) => ({
@@ -651,10 +666,11 @@ export const DashboardsView: React.FC = () => {
         </div>
 
         {showColumnConfig && overview && (
-          <div className="pt-3 border-t border-line grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div id="bi-column-config" className="pt-3 border-t border-line grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label className="block text-[11px] text-ink-muted mb-1">Coluna de faturamento / métrica</label>
+              <label htmlFor="bi-metric-col" className="block text-[11px] text-ink-muted mb-1">Coluna de faturamento / métrica</label>
               <select
+                id="bi-metric-col"
                 value={config.metricCol ?? overview.activeConfig.metricCol ?? ''}
                 onChange={(e) => setConfig((prev) => ({ ...prev, metricCol: e.target.value || null }))}
                 className="w-full h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink"
@@ -664,8 +680,9 @@ export const DashboardsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-ink-muted mb-1">Coluna de data / período</label>
+              <label htmlFor="bi-date-col" className="block text-[11px] text-ink-muted mb-1">Coluna de data / período</label>
               <select
+                id="bi-date-col"
                 value={config.dateCol ?? overview.activeConfig.dateCol ?? ''}
                 onChange={(e) => {
                   setPeriodFrom('');
@@ -680,8 +697,9 @@ export const DashboardsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-ink-muted mb-1">Coluna de categoria</label>
+              <label htmlFor="bi-category-col" className="block text-[11px] text-ink-muted mb-1">Coluna de categoria</label>
               <select
+                id="bi-category-col"
                 value={config.categoryCol ?? overview.activeConfig.categoryCol ?? ''}
                 onChange={(e) => {
                   setSelectedCategory('');
@@ -694,8 +712,9 @@ export const DashboardsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] text-ink-muted mb-1">Coluna de região</label>
+              <label htmlFor="bi-region-col" className="block text-[11px] text-ink-muted mb-1">Coluna de região</label>
               <select
+                id="bi-region-col"
                 value={config.regionCol ?? overview.activeConfig.regionCol ?? ''}
                 onChange={(e) => {
                   setSelectedRegion('');
@@ -738,7 +757,12 @@ export const DashboardsView: React.FC = () => {
 
       {/* ================= ABA 1: VISÃO INTELIGENTE ================= */}
       {tab === 'overview' && (
-        <div className="space-y-6">
+        <div
+          id="bi-panel-overview"
+          role="tabpanel"
+          aria-labelledby="bi-tab-overview"
+          className="space-y-6"
+        >
           {/* KPIs dinâmicos reais */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
             <div className="futuristic-card kpi-glow-cyan rounded-2xl p-4">
@@ -1080,7 +1104,12 @@ export const DashboardsView: React.FC = () => {
 
       {/* ================= ABA 2: GRÁFICO COM IA ================= */}
       {tab === 'ai' && (
-        <div className="space-y-5">
+        <div
+          id="bi-panel-ai"
+          role="tabpanel"
+          aria-labelledby="bi-tab-ai"
+          className="space-y-5"
+        >
           <Panel className="p-5 space-y-4">
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-ink">Escolha automática do gráfico pela IA</h3>
@@ -1167,7 +1196,12 @@ export const DashboardsView: React.FC = () => {
 
       {/* ================= ABA 3: DASHBOARDS PERSONALIZADOS ================= */}
       {tab === 'custom' && (
-        <div className="space-y-5">
+        <div
+          id="bi-panel-custom"
+          role="tabpanel"
+          aria-labelledby="bi-tab-custom"
+          className="space-y-5"
+        >
           {savedDashboards.length === 0 ? (
             <Panel className="p-8 text-center space-y-3">
               <h3 className="text-sm font-semibold text-ink">Nenhum dashboard personalizado ainda</h3>
@@ -1333,7 +1367,11 @@ export const DashboardsView: React.FC = () => {
             <Button variant="ghost" size="sm" onClick={() => setNewDashModalOpen(false)}>
               Cancelar
             </Button>
-            <Button size="sm" onClick={handleCreateCustomDashboard}>
+            <Button
+              size="sm"
+              onClick={handleCreateCustomDashboard}
+              disabled={!newDashTitle.trim() || !selectedDatasetId}
+            >
               Criar painel
             </Button>
           </>
@@ -1372,7 +1410,7 @@ export const DashboardsView: React.FC = () => {
             <Button variant="ghost" size="sm" onClick={() => setAddWidgetModalOpen(false)}>
               Cancelar
             </Button>
-            <Button size="sm" onClick={handleAddManualWidget}>
+            <Button size="sm" onClick={handleAddManualWidget} disabled={!activeDashboard}>
               Adicionar
             </Button>
           </>

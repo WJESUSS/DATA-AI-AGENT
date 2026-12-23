@@ -45,6 +45,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
     addAnalysis,
     pushToast,
     setSystemStatus,
+    setActiveRoute,
   } = usePlatform();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -161,10 +162,15 @@ export const AnalysisWorkspaceView: React.FC = () => {
             onClick={() => !uploading && fileInputRef.current?.click()}
             role="button"
             tabIndex={0}
+            aria-disabled={uploading}
+            aria-label="Enviar arquivo CSV, XLSX ou XLS para análise"
             onKeyDown={(e) => {
-              if (!uploading && (e.key === 'Enter' || e.key === ' ')) fileInputRef.current?.click();
+              if (!uploading && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
             }}
-            className={`border border-dashed rounded-xl p-5 text-center transition-colors ${
+            className={`border border-dashed rounded-xl p-5 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan ${
               uploading
                 ? 'border-brand-purple/50 bg-brand-purple/[0.06] cursor-wait'
                 : isDragging
@@ -184,7 +190,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
                 e.target.value = '';
               }}
             />
-            <Upload className="w-5 h-5 text-brand-blue mx-auto mb-2.5" />
+            <Upload className="w-5 h-5 text-brand-blue mx-auto mb-2.5" aria-hidden="true" />
             <p className="text-sm font-medium text-ink">
               {uploading ? `Processando (${uploadProgress}%)…` : 'Arraste um arquivo ou clique'}
             </p>
@@ -194,7 +200,14 @@ export const AnalysisWorkspaceView: React.FC = () => {
                 : 'Processamento real com Python e Pandas'}
             </p>
             {uploading && (
-              <div className="mt-3 w-full h-1.5 rounded-full bg-fill-hover overflow-hidden">
+              <div
+                role="progressbar"
+                aria-label="Progresso do processamento do arquivo"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={uploadProgress}
+                className="mt-3 w-full h-1.5 rounded-full bg-fill-hover overflow-hidden"
+              >
                 <div
                   className="h-full rounded-full bg-brand-blue transition-[width] duration-200"
                   style={{ width: `${uploadProgress}%` }}
@@ -232,26 +245,42 @@ export const AnalysisWorkspaceView: React.FC = () => {
                   Escolha a base ativa e o formato de saída desejado
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="Selecionar base de dados"
-                  value={selectedDatasetId}
-                  onChange={(e) => setSelectedDatasetId(e.target.value)}
-                  className="h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue max-w-[210px]"
+              <div className="flex flex-wrap items-center gap-2">
+                {datasets.length > 0 ? (
+                  <select
+                    aria-label="Selecionar base de dados"
+                    value={selectedDatasetId}
+                    onChange={(e) => setSelectedDatasetId(e.target.value)}
+                    className="h-11 sm:h-9 w-full sm:w-auto max-w-[210px] px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
+                  >
+                    {datasets.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveRoute('import')}
+                    className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3 rounded-lg bg-surface-inset border border-line hover:border-brand-cyan/45 text-xs font-medium text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-brand-purple" aria-hidden="true" />
+                    <span>Nenhuma base — importar dados</span>
+                  </button>
+                )}
+                <div
+                  role="group"
+                  aria-label="Formato de saída"
+                  className="flex items-center p-0.5 rounded-lg bg-surface-inset border border-line"
                 >
-                  {datasets.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center p-0.5 rounded-lg bg-surface-inset border border-line">
                   {(['ia', 'sql', 'python'] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
+                      aria-pressed={mode === m}
                       onClick={() => setMode(m)}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer uppercase ${
+                      className={`inline-flex items-center justify-center min-h-[44px] sm:min-h-0 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer uppercase ${
                         mode === m
                           ? 'bg-card text-ink'
                           : 'text-ink-subtle hover:text-ink'
@@ -290,6 +319,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
                   }
                 }}
                 placeholder="Ex.: Identifique os meses com maior crescimento e gere a consulta SQL correspondente…"
+                aria-label="Descreva a análise ou pergunta que a IA deve responder"
                 className="w-full p-3.5 pr-32 rounded-xl bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-none leading-relaxed"
               />
               <div className="absolute right-3 bottom-3">
@@ -449,13 +479,25 @@ export const AnalysisWorkspaceView: React.FC = () => {
               {analyses.length} execuções salvas
             </p>
           </div>
-          <div className="divide-y divide-line max-h-[580px] overflow-y-auto">
-            {analyses.map((item) => {
+          {analyses.length === 0 ? (
+            <div className="px-4 py-8 text-center space-y-1.5">
+              <p className="text-sm font-medium text-ink">
+                Nenhuma análise executada ainda
+              </p>
+              <p className="text-xs text-ink-muted leading-relaxed max-w-xs mx-auto">
+                Importe uma base ou envie uma pergunta ao lado para ver os indicadores,
+                gráficos e o histórico aqui.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-line max-h-[580px] overflow-y-auto">
+              {analyses.map((item) => {
               const selected = item.id === currentAnalysis?.id;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => setActiveAnalysisId(item.id)}
                   className={`w-full px-4 py-3.5 text-left transition-colors cursor-pointer ${
                     selected
@@ -478,7 +520,8 @@ export const AnalysisWorkspaceView: React.FC = () => {
                 </button>
               );
             })}
-          </div>
+            </div>
+          )}
         </Panel>
       </div>
     </div>

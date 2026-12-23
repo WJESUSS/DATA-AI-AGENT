@@ -121,9 +121,11 @@ const SidebarNavItem: React.FC<{
   const Icon = item.icon;
   const isPrimary = variant === 'primary';
   const activeClass = isPrimary
-    ? 'bg-gradient-to-r from-[#087BFF]/45 via-[#087BFF]/22 to-[#00D9FF]/10 text-ink font-semibold border border-[#00D9FF]/55 shadow-[0_0_22px_-10px_rgba(0,217,255,0.65)]'
-    : 'bg-gradient-to-r from-[#087BFF]/35 to-[#8B35FF]/15 text-ink font-medium border border-[#00D9FF]/45';
-  const activeIconClass = isPrimary ? 'text-white dark:text-white' : 'text-brand-cyan';
+    ? 'bg-gradient-to-r from-[#DCEBFF] via-[#EAF2FF] to-[#F5F8FF] text-[#0B3B8C] font-semibold border border-[#087BFF]/40 shadow-[0_6px_18px_-12px_rgba(8,123,255,0.45)] dark:from-[#087BFF]/45 dark:via-[#087BFF]/22 dark:to-[#00D9FF]/10 dark:text-ink dark:border-[#00D9FF]/55 dark:shadow-[0_0_22px_-10px_rgba(0,217,255,0.65)]'
+    : 'bg-gradient-to-r from-[#E3EEFF] to-[#F1E9FF] text-[#0B3B8C] font-medium border border-[#087BFF]/35 dark:from-[#087BFF]/35 dark:to-[#8B35FF]/15 dark:text-ink dark:border-[#00D9FF]/45';
+  const activeIconClass = isPrimary
+    ? 'text-[#0057C2] dark:text-white'
+    : 'text-[#0057C2] dark:text-brand-cyan';
 
   return (
     <li>
@@ -134,7 +136,7 @@ const SidebarNavItem: React.FC<{
         aria-label={collapsed ? item.label : undefined}
         aria-current={isActive ? 'page' : undefined}
         className={`group relative w-full flex items-center gap-3 rounded-xl transition-[background-color,border-color,color,box-shadow] duration-200 cursor-pointer whitespace-nowrap ${
-          isPrimary ? 'text-[13.5px] min-h-[40px]' : 'text-[13px] min-h-[36px]'
+          isPrimary ? 'text-[13.5px] min-h-[44px] lg:min-h-[40px]' : 'text-[13px] min-h-[44px] lg:min-h-[36px]'
         } ${collapsed ? 'justify-center px-2' : 'px-3.5'} ${
           isActive
             ? activeClass
@@ -195,7 +197,7 @@ const NavList: React.FC<{
             onClick={() => setMoreOpen((v) => !v)}
             aria-expanded={moreOpen || hasActiveSecondary}
             aria-controls="sidebar-more-modules"
-            className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`w-full min-h-[44px] lg:min-h-0 flex items-center justify-between px-3 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
               hasActiveSecondary ? 'text-brand-cyan' : 'text-ink-subtle hover:text-ink-muted'
             }`}
           >
@@ -315,10 +317,10 @@ export const Sidebar: React.FC = () => {
                   aria-hidden="true"
                 />
                 <Crown className="relative w-5 h-5 mx-auto text-[#FFB020] drop-shadow-[0_0_8px_rgba(255,176,32,0.65)]" />
-                <p className="relative mt-1.5 text-xs font-bold text-ink dark:text-white">
+                <p className="relative mt-1.5 text-xs font-bold text-white">
                   Plano Pro
                 </p>
-                <p className="relative mt-0.5 text-[11px] text-ink-muted leading-snug">
+                <p className="relative mt-0.5 text-[11px] text-[#CBD8EE] leading-snug">
                   Multi-IA, SQL, Python e BI integrados
                 </p>
                 <button

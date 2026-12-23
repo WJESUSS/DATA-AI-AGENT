@@ -229,8 +229,9 @@ export const AIConfigView: React.FC = () => {
                     </div>
 
                     <div>
-                      <label className={labelClass}>Modelo</label>
+                      <label htmlFor={`ai-model-${id}`} className={labelClass}>Modelo</label>
                       <input
+                        id={`ai-model-${id}`}
                         value={draft.model}
                         onChange={(e) => updateDraft(id, { model: e.target.value })}
                         className={inputClass}
@@ -239,8 +240,9 @@ export const AIConfigView: React.FC = () => {
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <div>
-                        <label className={labelClass}>Prioridade</label>
+                        <label htmlFor={`ai-priority-${id}`} className={labelClass}>Prioridade</label>
                         <input
+                          id={`ai-priority-${id}`}
                           type="number"
                           min={0}
                           max={100}
@@ -250,8 +252,9 @@ export const AIConfigView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className={labelClass}>Limite/dia</label>
+                        <label htmlFor={`ai-limit-${id}`} className={labelClass}>Limite/dia</label>
                         <input
+                          id={`ai-limit-${id}`}
                           type="number"
                           min={0}
                           value={draft.maxRequestsPerDay}
@@ -262,8 +265,9 @@ export const AIConfigView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className={labelClass}>Orçamento/mês (US$)</label>
+                        <label htmlFor={`ai-budget-${id}`} className={labelClass}>Orçamento/mês (US$)</label>
                         <input
+                          id={`ai-budget-${id}`}
                           type="number"
                           min={0}
                           step="0.01"
@@ -275,8 +279,9 @@ export const AIConfigView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className={labelClass}>Custo entrada /1M</label>
+                        <label htmlFor={`ai-input-cost-${id}`} className={labelClass}>Custo entrada /1M</label>
                         <input
+                          id={`ai-input-cost-${id}`}
                           type="number"
                           min={0}
                           step="0.01"
@@ -288,8 +293,9 @@ export const AIConfigView: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className={labelClass}>Custo saída /1M</label>
+                        <label htmlFor={`ai-output-cost-${id}`} className={labelClass}>Custo saída /1M</label>
                         <input
+                          id={`ai-output-cost-${id}`}
                           type="number"
                           min={0}
                           step="0.01"
@@ -312,8 +318,9 @@ export const AIConfigView: React.FC = () => {
               <h2 className="text-base font-semibold text-ink">Seleção, fallback e privacidade</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className={labelClass}>Modo padrão</label>
+                  <label htmlFor="ai-mode" className={labelClass}>Modo padrão</label>
                   <select
+                    id="ai-mode"
                     value={config.mode === 'compare' ? 'auto' : config.mode}
                     onChange={(e) =>
                       setConfig({ ...config, mode: e.target.value as AISettings['mode'] })
@@ -325,8 +332,9 @@ export const AIConfigView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass}>Provedor padrão (modo manual)</label>
+                  <label htmlFor="ai-default-provider" className={labelClass}>Provedor padrão (modo manual)</label>
                   <select
+                    id="ai-default-provider"
                     value={config.defaultProvider}
                     onChange={(e) =>
                       setConfig({ ...config, defaultProvider: e.target.value as AIProviderId })
@@ -341,8 +349,9 @@ export const AIConfigView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass}>Política de privacidade</label>
+                  <label htmlFor="ai-sharing-policy" className={labelClass}>Política de privacidade</label>
                   <select
+                    id="ai-sharing-policy"
                     value={config.sharingPolicy}
                     onChange={(e) =>
                       setConfig({
@@ -358,8 +367,9 @@ export const AIConfigView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass}>Timeout por requisição (ms)</label>
+                  <label htmlFor="ai-timeout" className={labelClass}>Timeout por requisição (ms)</label>
                   <input
+                    id="ai-timeout"
                     type="number"
                     min={5000}
                     max={180000}
@@ -400,6 +410,7 @@ export const AIConfigView: React.FC = () => {
                   <div key={role} className="flex items-center justify-between gap-3">
                     <span className="text-xs text-ink">{AI_AGENT_LABELS[role]}</span>
                     <select
+                      aria-label={`Provedor do ${AI_AGENT_LABELS[role]}`}
                       value={config.agentAssignments[role] ?? 'auto'}
                       onChange={(e) =>
                         setConfig({
@@ -437,6 +448,7 @@ export const AIConfigView: React.FC = () => {
                   <div key={category} className="flex items-center justify-between gap-3">
                     <span className="text-xs text-ink">{AI_TASK_LABELS[category]}</span>
                     <select
+                      aria-label={`Preferência de roteamento para ${AI_TASK_LABELS[category]}`}
                       value={config.routingRules[category]?.[0] ?? 'none'}
                       onChange={(e) => {
                         const value = e.target.value;
@@ -478,8 +490,9 @@ export const AIConfigView: React.FC = () => {
                   ] as const
                 ).map(([key, label]) => (
                   <div key={key}>
-                    <label className={labelClass}>{label}</label>
+                    <label htmlFor={`ai-weight-${key}`} className={labelClass}>{label}</label>
                     <input
+                      id={`ai-weight-${key}`}
                       type="number"
                       min={0}
                       max={1}

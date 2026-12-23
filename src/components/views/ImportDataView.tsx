@@ -159,8 +159,10 @@ export const ImportDataView: React.FC = () => {
             onClick={() => !uploading && inputRef.current?.click()}
             role="button"
             tabIndex={0}
+            aria-disabled={uploading}
             onKeyDown={(e) => {
               if (!uploading && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
                 inputRef.current?.click();
               }
             }}
@@ -263,22 +265,29 @@ export const ImportDataView: React.FC = () => {
           {(uploading || stage === 'done') && (
             <div className="p-4 rounded-xl bg-surface-inset border border-line space-y-2.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-ink font-medium">
+                <span aria-live="polite" className="text-ink font-medium">
                   {stage === 'uploading' && 'Enviando arquivo para o servidor…'}
                   {stage === 'processing' && 'Interpretando colunas, tipos, nulos e estatísticas (Pandas)…'}
                   {stage === 'done' && 'Processamento concluído'}
                 </span>
                 <span className="font-mono text-brand-blue tabular-nums">{progress}%</span>
               </div>
-              <div className="w-full h-2 rounded-full bg-fill-hover overflow-hidden">
+              <div
+                role="progressbar"
+                aria-label="Progresso do processamento do arquivo"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                className="w-full h-2 rounded-full bg-fill-hover overflow-hidden"
+              >
                 <div
                   className="h-full rounded-full transition-[width] duration-300 ease-out"
                   style={{
                     width: `${progress}%`,
                     background:
                       stage === 'done'
-                        ? '#3478F6'
-                        : 'linear-gradient(90deg, #3478F6 0%, #8855FF 100%)',
+                        ? 'var(--brand-blue)'
+                        : 'linear-gradient(90deg, var(--brand-blue) 0%, var(--brand-purple) 100%)',
                   }}
                 />
               </div>
@@ -287,7 +296,10 @@ export const ImportDataView: React.FC = () => {
 
           {/* Resumo imediato após upload */}
           {uploadedResult && (
-            <div className="p-5 rounded-xl bg-surface-inset border border-brand-blue/30 space-y-4">
+            <div
+              role="status"
+              className="p-5 rounded-xl bg-surface-inset border border-brand-blue/30 space-y-4"
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-5 h-5 text-brand-blue shrink-0 mt-0.5" />

@@ -87,13 +87,12 @@ export const Button: React.FC<ButtonProps> = ({
 };
 
 /* ---------- Panel / Glass Card ---------- */
-export const Panel: React.FC<{
-  children: React.ReactNode;
-  className?: string;
-  interactive?: boolean;
-}> = ({ children, className = '', interactive = false }) => (
+export const Panel: React.FC<
+  React.HTMLAttributes<HTMLDivElement> & { interactive?: boolean }
+> = ({ children, className = '', interactive = false, ...rest }) => (
   <div
     className={`glass-panel rounded-xl ${interactive ? 'glass-panel-hover' : ''} ${className}`}
+    {...rest}
   >
     {children}
   </div>
@@ -120,6 +119,7 @@ export const SectionHeader: React.FC<{
     <div className="flex items-start gap-3.5 min-w-0">
       {icon && (
         <span
+          aria-hidden="true"
           className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 backdrop-blur-md ${HEADER_ICON_TONE[accent]}`}
         >
           {icon}

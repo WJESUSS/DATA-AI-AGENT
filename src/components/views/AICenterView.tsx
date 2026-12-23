@@ -262,7 +262,7 @@ export const AICenterView: React.FC = () => {
                       <p className="text-ink-subtle">Latência</p>
                       <p className="text-ink tabular-nums">
                         {provider.connection.latencyMs ?? provider.usage.lastLatencyMs ?? '—'}
-                        {provider.connection.latencyMs || provider.usage.lastLatencyMs ? ' ms' : ''}
+                        {(provider.connection.latencyMs ?? provider.usage.lastLatencyMs) != null ? ' ms' : ''}
                       </p>
                     </div>
                     <div>
@@ -327,8 +327,9 @@ export const AICenterView: React.FC = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-3">
           <div>
-            <label className="block text-[11px] text-ink-muted mb-1">Provedor</label>
+            <label htmlFor="ai-run-provider" className="block text-[11px] text-ink-muted mb-1">Provedor</label>
             <select
+              id="ai-run-provider"
               value={runProvider}
               onChange={(e) => setRunProvider(e.target.value as 'auto' | AIProviderId)}
               className="w-full h-9 px-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
@@ -343,8 +344,9 @@ export const AICenterView: React.FC = () => {
             </select>
           </div>
           <div>
-            <label className="block text-[11px] text-ink-muted mb-1">Pergunta</label>
+            <label htmlFor="ai-run-prompt" className="block text-[11px] text-ink-muted mb-1">Pergunta</label>
             <textarea
+              id="ai-run-prompt"
               value={runPrompt}
               onChange={(e) => setRunPrompt(e.target.value)}
               rows={2}
@@ -373,7 +375,7 @@ export const AICenterView: React.FC = () => {
         {runError && <ErrorBanner message={runError} />}
 
         {runResult && (
-          <div className="space-y-3 pt-2 border-t border-line">
+          <div aria-live="polite" className="space-y-3 pt-2 border-t border-line">
             {runResult.routing && (
               <p className="text-[11px] text-ink-muted leading-relaxed">
                 Roteador escolheu{' '}
@@ -468,6 +470,7 @@ export const AICenterView: React.FC = () => {
                 key={provider.id}
                 type="button"
                 onClick={() => toggleProvider(provider.id)}
+                aria-pressed={active}
                 disabled={!provider.configured && !active}
                 title={!provider.configured ? `${provider.apiKeyEnv} não configurada` : undefined}
                 className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border text-xs font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -490,6 +493,7 @@ export const AICenterView: React.FC = () => {
         <textarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
+          aria-label="Pergunta para comparar entre provedores"
           placeholder="Ex.: Analise o faturamento da empresa e identifique as principais tendências."
           rows={4}
           className="w-full px-3 py-2.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-y"
@@ -514,7 +518,7 @@ export const AICenterView: React.FC = () => {
         {comparisonError && <ErrorBanner message={comparisonError} />}
 
         {comparison && (
-          <div className="space-y-4 pt-2 border-t border-line">
+          <div aria-live="polite" className="space-y-4 pt-2 border-t border-line">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {comparison.entries.map((entry) => (
                 <div

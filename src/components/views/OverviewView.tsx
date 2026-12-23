@@ -128,29 +128,29 @@ const KPI_STYLE: Record<
   cyan: {
     color: '#00D9FF',
     border: 'border-[#00D9FF]/45 dark:border-[#00D9FF]/45',
-    iconBg: 'text-[#00D9FF]',
-    deltaText: 'text-[#00B8D9] dark:text-[#00E5A0]',
+    iconBg: 'text-[#007A93] dark:text-[#00D9FF]',
+    deltaText: 'text-[#00707F] dark:text-[#00E5A0]',
     bg: 'dark:bg-gradient-to-br dark:from-[#082442]/92 dark:via-[#0B1B36]/92 dark:to-[#07152D]/95 bg-white/95',
   },
   violet: {
     color: '#8B35FF',
     border: 'border-[#8B35FF]/45 dark:border-[#8B35FF]/50',
-    iconBg: 'text-[#8B35FF] dark:text-[#A968FF]',
-    deltaText: 'text-[#7C2FFF] dark:text-[#B483FF]',
+    iconBg: 'text-[#641BFF] dark:text-[#A968FF]',
+    deltaText: 'text-[#641BFF] dark:text-[#B483FF]',
     bg: 'dark:bg-gradient-to-br dark:from-[#1B1345]/92 dark:via-[#0E1B3A]/92 dark:to-[#0A142D]/95 bg-white/95',
   },
   green: {
     color: '#00E5A0',
     border: 'border-[#00E5A0]/45 dark:border-[#00E5A0]/45',
-    iconBg: 'text-[#00A876] dark:text-[#00E5A0]',
-    deltaText: 'text-[#00A876] dark:text-[#00E5A0]',
+    iconBg: 'text-[#00754F] dark:text-[#00E5A0]',
+    deltaText: 'text-[#00754F] dark:text-[#00E5A0]',
     bg: 'dark:bg-gradient-to-br dark:from-[#072C34]/92 dark:via-[#0B1C34]/92 dark:to-[#08152B]/95 bg-white/95',
   },
   amber: {
     color: '#FFB020',
     border: 'border-[#FFB020]/45 dark:border-[#FFB020]/45',
-    iconBg: 'text-[#D98A00] dark:text-[#FFB020]',
-    deltaText: 'text-[#D98A00] dark:text-[#FFB020]',
+    iconBg: 'text-[#8A5A00] dark:text-[#FFB020]',
+    deltaText: 'text-[#8A5A00] dark:text-[#FFB020]',
     bg: 'dark:bg-gradient-to-br dark:from-[#2C1F14]/90 dark:via-[#111C34]/92 dark:to-[#0B162D]/95 bg-white/95',
   },
 };
@@ -730,11 +730,16 @@ export const OverviewView: React.FC = () => {
                 <h2 className="font-display text-lg font-bold text-ink">Visão Geral</h2>
               </div>
 
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-inset border border-line self-start">
+              <div
+                role="group"
+                aria-label="Período da visão geral"
+                className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-inset border border-line self-start"
+              >
                 {PERIOD_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={period === opt.id}
                     onClick={() => setPeriod(opt.id)}
                     className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       period === opt.id
@@ -763,7 +768,11 @@ export const OverviewView: React.FC = () => {
                 {evolutionSeries.length > 0 ? (
                   <div className="h-[220px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={evolutionSeries} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+                      <AreaChart
+                        data={evolutionSeries}
+                        margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
+                        accessibilityLayer
+                      >
                         <defs>
                           <linearGradient id="overviewCyanArea" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor="#00D9FF" stopOpacity={0.38} />
@@ -772,18 +781,18 @@ export const OverviewView: React.FC = () => {
                         </defs>
                         <CartesianGrid
                           strokeDasharray="3 3"
-                          stroke={isDark ? 'rgba(168,183,208,0.12)' : 'rgba(11,24,48,0.08)'}
+                          stroke="var(--chart-grid)"
                           vertical={false}
                         />
                         <XAxis
                           dataKey="label"
-                          stroke={isDark ? '#A8B7D0' : '#64748B'}
+                          stroke="var(--chart-axis)"
                           fontSize={11}
                           tickLine={false}
                           axisLine={false}
                         />
                         <YAxis
-                          stroke={isDark ? '#A8B7D0' : '#64748B'}
+                          stroke="var(--chart-axis)"
                           fontSize={11}
                           tickLine={false}
                           axisLine={false}
@@ -791,10 +800,10 @@ export const OverviewView: React.FC = () => {
                         />
                         <Tooltip
                           contentStyle={{
-                            backgroundColor: isDark ? '#09172D' : '#FFFFFF',
-                            borderColor: 'rgba(0,217,255,0.45)',
+                            backgroundColor: 'var(--chart-tooltip-bg)',
+                            borderColor: 'var(--border-strong)',
                             borderRadius: '12px',
-                            color: isDark ? '#FFFFFF' : '#0B1830',
+                            color: 'var(--text-primary)',
                             fontSize: '12px',
                           }}
                         />
@@ -805,8 +814,8 @@ export const OverviewView: React.FC = () => {
                           stroke="#00D9FF"
                           strokeWidth={2.6}
                           fill="url(#overviewCyanArea)"
-                          dot={{ r: 3.5, fill: '#00D9FF', stroke: isDark ? '#061126' : '#FFFFFF', strokeWidth: 2 }}
-                          activeDot={{ r: 5.5, fill: '#FFFFFF', stroke: '#00D9FF', strokeWidth: 2.5 }}
+                          dot={{ r: 3.5, fill: '#00D9FF', stroke: 'var(--chart-dot-stroke)', strokeWidth: 2 }}
+                          activeDot={{ r: 5.5, fill: 'var(--chart-dot-stroke)', stroke: '#00D9FF', strokeWidth: 2.5 }}
                         />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -841,7 +850,7 @@ export const OverviewView: React.FC = () => {
                   <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
                     <div className="relative w-[160px] h-[160px] shrink-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
+                        <PieChart accessibilityLayer>
                           <Pie
                             data={categoryBreakdown}
                             dataKey="value"
@@ -859,16 +868,18 @@ export const OverviewView: React.FC = () => {
                           </Pie>
                           <Tooltip
                             contentStyle={{
-                              backgroundColor: isDark ? '#09172D' : '#FFFFFF',
+                              backgroundColor: 'var(--chart-tooltip-bg)',
                               borderColor: 'rgba(139,53,255,0.45)',
                               borderRadius: '10px',
+                              color: 'var(--text-primary)',
                               fontSize: '12px',
                             }}
                           />
                         </PieChart>
                       </ResponsiveContainer>
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-display text-lg font-extrabold text-ink tabular-nums">
-                        100%
+                      <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center font-display text-lg font-extrabold text-ink tabular-nums">
+                        {formatNumber(categoryBreakdown.reduce((acc, c) => acc + c.value, 0))}
+                        <span className="text-[10px] font-medium text-ink-subtle">total</span>
                       </span>
                     </div>
 
@@ -941,7 +952,7 @@ export const OverviewView: React.FC = () => {
                               <CheckCircle2 className="w-3.5 h-3.5" />
                             )}
                           </span>
-                          <p className="text-xs font-medium text-ink truncate">{act.title}</p>
+                          <p className="text-xs font-medium text-ink truncate" title={act.title}>{act.title}</p>
                         </div>
                         <span className="text-[11px] text-ink-subtle tabular-nums whitespace-nowrap shrink-0">
                           {formatRelativeTime(act.timestamp)}
@@ -1093,7 +1104,7 @@ export const OverviewView: React.FC = () => {
                             )}
                             <div className="h-[110px] w-full">
                               <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={pts}>
+                                <BarChart data={pts} accessibilityLayer>
                                   <XAxis dataKey="label" fontSize={10} stroke="#A8B7D0" tickLine={false} axisLine={false} />
                                   <Bar dataKey="primary" radius={[4, 4, 0, 0]}>
                                     {pts.map((_, i) => (

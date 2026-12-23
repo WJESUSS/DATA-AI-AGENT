@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
 import { AuthProvider } from './context/AuthContext';
@@ -76,6 +76,10 @@ const ViewFallback: React.FC = () => (
 
 const WorkspaceContent: React.FC = () => {
   const { activeRoute, toasts, dismissToast } = usePlatform();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeRoute]);
 
   const renderView = () => {
     switch (activeRoute) {

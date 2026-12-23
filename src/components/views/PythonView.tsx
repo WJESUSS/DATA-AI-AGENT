@@ -449,6 +449,7 @@ if len(df) > 0:
           <input
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
+            aria-label="Descreva a análise Python que a IA deve gerar"
             placeholder="Peça código Python com IA: ex. 'Calcule variância, moda e anomalias Z-score da coluna valor'"
             className="flex-1 h-9 px-3 rounded-xl bg-surface-inset/90 border border-brand-purple/35 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-purple"
           />
@@ -537,7 +538,7 @@ if len(df) > 0:
                       type="button"
                       onClick={() => handleDeleteHistory(item.id)}
                       aria-label="Excluir execução"
-                      className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger cursor-pointer"
+                      className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-ink-subtle hover:text-status-danger cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -579,6 +580,8 @@ if len(df) > 0:
                   <button
                     type="button"
                     onClick={() => setShowAiCodePanel((v) => !v)}
+                    aria-expanded={showAiCodePanel}
+                    aria-controls="python-ai-code-panel"
                     className="inline-flex items-center gap-1 text-brand-blue hover:text-ink cursor-pointer"
                   >
                     <Code2 className="w-3.5 h-3.5" />
@@ -599,6 +602,7 @@ if len(df) > 0:
               rows={12}
               value={code}
               onChange={(e) => setCode(e.target.value)}
+              aria-label="Código Python a executar"
               spellCheck={false}
               className="w-full p-4 bg-code-bg font-mono text-[12.5px] leading-relaxed text-code-ink focus:outline-none resize-y"
               placeholder="# Use df, pd, np, stats (scipy.stats), statistics, result_table(), result_chart(), result_metric()"
@@ -607,7 +611,7 @@ if len(df) > 0:
 
           {/* Visualizador dedicado do código gerado pela IA */}
           {showAiCodePanel && lastAiCode && (
-            <Panel className="p-4 space-y-3 border-brand-purple/30">
+            <Panel id="python-ai-code-panel" className="p-4 space-y-3 border-brand-purple/30">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-brand-purple" />
@@ -634,7 +638,10 @@ if len(df) > 0:
 
           {/* Resultado real da execução */}
           {activeRun && (
-            <Panel className={`p-5 space-y-4 ${activeRun.status === 'completed' ? 'success-glow-card' : ''}`}>
+            <Panel
+              aria-live="polite"
+              className={`p-5 space-y-4 ${activeRun.status === 'completed' ? 'success-glow-card' : ''}`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
                   {activeRun.status === 'completed' ? (
