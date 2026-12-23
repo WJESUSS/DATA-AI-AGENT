@@ -396,3 +396,28 @@ html.theme-transitioning *::after {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Indicador de foco para teclado em campos de formulário.
+ * Regra fora de camadas de propósito: prevalece sobre utilitários
+ * `focus:outline-none` mantendo o anel apenas em foco por teclado. */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--brand-cyan);
+  outline-offset: 2px;
+}
+
+/* Interações sem atraso de duplo toque e sem realce de toque do navegador */
+button,
+a,
+summary,
+[role='button'],
+label[for] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, h3, h4 {
+  text-wrap: balance;
+}

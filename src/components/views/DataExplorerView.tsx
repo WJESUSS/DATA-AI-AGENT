@@ -49,7 +49,7 @@ const MISSING_OPTIONS: { value: MissingAction; label: string }[] = [
   { value: 'mode', label: 'Preencher com moda (mais frequente)' },
   { value: 'zero', label: 'Preencher com 0' },
   { value: 'empty', label: "Preencher com 'Não informado'" },
-  { value: 'constant', label: 'Valor personalizado...' },
+  { value: 'constant', label: 'Valor personalizado…' },
 ];
 
 const CAST_OPTIONS: { value: CastTargetType; label: string }[] = [
@@ -284,7 +284,7 @@ export const DataExplorerView: React.FC = () => {
           title="Data Explorer"
           icon={<TableProperties className="w-6 h-6" />}
           accent="cyan"
-          description="Carregando bases processadas na sua sessão..."
+          description="Carregando bases processadas na sua sessão…"
         />
         <Panel className="p-8 text-center text-sm text-ink-muted">
           Consultando servidor Python/Pandas...
@@ -734,7 +734,7 @@ export const DataExplorerView: React.FC = () => {
               <input
                 value={previewSearch}
                 onChange={(e) => setPreviewSearch(e.target.value)}
-                placeholder="Buscar nesta amostra..."
+                placeholder="Buscar nesta amostra…"
                 className="w-full h-8 pl-8 pr-3 rounded-lg bg-surface-inset border border-line text-xs text-ink focus:outline-none focus:border-brand-blue"
               />
             </div>

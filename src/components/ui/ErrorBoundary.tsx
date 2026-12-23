@@ -157,7 +157,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <button
                 type="button"
                 onClick={kind === 'network' && isInline ? this.handleRetry : this.handleReload}
-                className="neon-btn inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-sm font-medium transition-all cursor-pointer"
+                className="neon-btn inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-sm font-medium transition cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>{primaryLabel}</span>

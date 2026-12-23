@@ -264,15 +264,15 @@ export const ImportDataView: React.FC = () => {
             <div className="p-4 rounded-xl bg-surface-inset border border-line space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-ink font-medium">
-                  {stage === 'uploading' && 'Enviando arquivo para o servidor...'}
-                  {stage === 'processing' && 'Interpretando colunas, tipos, nulos e estatísticas (Pandas)...'}
+                  {stage === 'uploading' && 'Enviando arquivo para o servidor…'}
+                  {stage === 'processing' && 'Interpretando colunas, tipos, nulos e estatísticas (Pandas)…'}
                   {stage === 'done' && 'Processamento concluído'}
                 </span>
                 <span className="font-mono text-brand-blue tabular-nums">{progress}%</span>
               </div>
               <div className="w-full h-2 rounded-full bg-fill-hover overflow-hidden">
                 <div
-                  className="h-full rounded-full transition-all duration-300 ease-out"
+                  className="h-full rounded-full transition-[width] duration-300 ease-out"
                   style={{
                     width: `${progress}%`,
                     background:

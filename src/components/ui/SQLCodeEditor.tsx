@@ -265,6 +265,13 @@ export const SQLCodeEditor: React.FC<SQLCodeEditorProps> = ({
           autoCapitalize="off"
           autoCorrect="off"
           aria-label="Editor SQL com destaque de sintaxe"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={suggestions.length > 0}
+          aria-controls={suggestions.length > 0 ? 'sql-autocomplete-list' : undefined}
+          aria-activedescendant={
+            suggestions.length > 0 ? `sql-autocomplete-option-${activeIdx}` : undefined
+          }
           className="absolute inset-0 w-full h-full p-4 bg-transparent text-transparent caret-brand-cyan selection:bg-brand-blue/30 font-mono text-[13px] leading-[22.5px] whitespace-pre-wrap break-words resize-none focus:outline-none overflow-auto"
           style={{ maxHeight: '420px' }}
         />
@@ -272,17 +279,22 @@ export const SQLCodeEditor: React.FC<SQLCodeEditorProps> = ({
         {/* Autocompletar */}
         {suggestions.length > 0 && (
           <div
+            id="sql-autocomplete-list"
             role="listbox"
+            aria-label="Sugestões SQL"
             className="absolute left-4 bottom-3 z-20 min-w-[210px] max-w-[300px] rounded-xl bg-card/98 backdrop-blur-xl border border-line-strong/45 shadow-2xl overflow-hidden py-1"
           >
             {suggestions.map((item, idx) => (
-              <button
+              <div
                 key={`${item.kind}-${item.label}`}
-                type="button"
+                id={`sql-autocomplete-option-${idx}`}
+                role="option"
+                aria-selected={idx === activeIdx}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   applySuggestion(item);
                 }}
+                onMouseEnter={() => setActiveIdx(idx)}
                 className={`w-full px-3 py-1.5 flex items-center justify-between gap-3 text-xs font-mono text-left cursor-pointer ${
                   idx === activeIdx
                     ? 'bg-brand-blue-soft text-ink'
@@ -299,7 +311,7 @@ export const SQLCodeEditor: React.FC<SQLCodeEditorProps> = ({
                     ? 'TAB'
                     : 'COL'}
                 </span>
-              </button>
+              </div>
             ))}
             <div className="px-3 pt-1 mt-0.5 border-t border-line text-[10px] text-ink-subtle font-sans">
               Tab ou Enter para completar · Esc para fechar

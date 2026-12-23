@@ -454,6 +454,7 @@ export const ChatView: React.FC = () => {
   };
 
   const handleDeleteConversation = async (id: string) => {
+    if (!window.confirm('Excluir esta conversa? Essa ação não pode ser desfeita.')) return;
     try {
       await deleteServerChatSession(id);
       setSessions((prev) => {
@@ -554,7 +555,7 @@ export const ChatView: React.FC = () => {
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-line">
             {loadingList ? (
-              <p className="p-4 text-xs text-ink-subtle">Carregando conversas...</p>
+              <p className="p-4 text-xs text-ink-subtle">Carregando conversas…</p>
             ) : sessions.length === 0 ? (
               <p className="p-4 text-xs text-ink-subtle leading-relaxed">
                 Suas conversas desta sessão aparecerão aqui e serão mantidas entre recarregamentos.
@@ -589,10 +590,10 @@ export const ChatView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDeleteConversation(session.id)}
-                      aria-label="Excluir conversa"
-                      className="opacity-0 group-hover:opacity-100 p-1 text-ink-subtle hover:text-status-danger transition-opacity cursor-pointer"
+                      aria-label={`Excluir conversa “${session.title}”`}
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 text-ink-subtle hover:text-status-danger transition-opacity cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 );
@@ -650,7 +651,12 @@ export const ChatView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+          <div
+            role="log"
+            aria-live="polite"
+            aria-label="Mensagens da conversa"
+            className="flex-1 overflow-y-auto px-5 py-5 space-y-5"
+          >
             {(!activeSession || activeSession.messages.length === 0) && (
               <div className="h-full flex flex-col items-center justify-center text-center max-w-2xl mx-auto py-6">
                 <div className="w-11 h-11 rounded-xl bg-brand-blue/[0.1] border border-brand-blue/25 flex items-center justify-center mb-4">
@@ -772,10 +778,10 @@ export const ChatView: React.FC = () => {
 
             {sending && (
               <div className="flex justify-start">
-                <div className="rounded-xl px-4 py-3.5 bg-card border border-brand-blue/25 text-xs text-ink w-full max-w-md space-y-2.5 backdrop-blur-md">
+                <div role="status" className="rounded-xl px-4 py-3.5 bg-card border border-brand-blue/25 text-xs text-ink w-full max-w-md space-y-2.5 backdrop-blur-md">
                   <div className="flex items-center gap-2.5">
-                    <span className="w-3.5 h-3.5 rounded-full border-2 border-brand-blue border-t-transparent animate-spin shrink-0" />
-                    <span>IA analisando e coordenando SQL, Python e Visualização...</span>
+                    <span className="w-3.5 h-3.5 rounded-full border-2 border-brand-blue border-t-transparent animate-spin shrink-0" aria-hidden="true" />
+                    <span>IA analisando e coordenando SQL, Python e Visualização…</span>
                   </div>
                   <div className="h-1 w-full rounded-full overflow-hidden bg-fill-hover">
                     <div className="h-full w-full ai-shimmer-bar" />
@@ -815,7 +821,7 @@ export const ChatView: React.FC = () => {
                 e.preventDefault();
                 handleSend();
               }}
-              className="flex items-end gap-2.5 p-1.5 rounded-xl bg-surface-inset border border-line focus-within:border-brand-blue/55 focus-within:shadow-[0_0_24px_-10px_rgba(52,120,246,0.55)] transition-all"
+              className="flex items-end gap-2.5 p-1.5 rounded-xl bg-surface-inset border border-line focus-within:border-brand-blue/55 focus-within:shadow-[0_0_24px_-10px_rgba(52,120,246,0.55)] transition-[border-color,box-shadow]"
             >
               <textarea
                 rows={1}
@@ -827,15 +833,18 @@ export const ChatView: React.FC = () => {
                     handleSend();
                   }
                 }}
+                aria-label="Perguntar para a IA"
+                name="chat-message"
+                autoComplete="off"
                 placeholder={
                   activeDataset
-                    ? `Pergunte sobre "${activeDataset.name}"...`
-                    : 'Faça uma pergunta (importe uma base para análises com números reais)...'
+                    ? `Pergunte sobre "${activeDataset.name}"…`
+                    : 'Faça uma pergunta (importe uma base para análises com números reais)…'
                 }
                 className="flex-1 min-h-[40px] max-h-32 px-3 py-2 bg-transparent text-sm text-ink placeholder:text-ink-subtle focus:outline-none resize-none"
               />
-              <Button type="submit" loading={sending} className="h-[40px] px-4">
-                <Send className="w-4 h-4" />
+              <Button type="submit" loading={sending} aria-label="Enviar mensagem" className="h-[40px] px-4">
+                <Send className="w-4 h-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Enviar</span>
               </Button>
             </form>

@@ -482,7 +482,7 @@ export const SqlView: React.FC = () => {
                   Tabelas autorizadas ({schemaInfo?.tables.length ?? 0})
                 </p>
                 {schemaLoading ? (
-                  <p className="text-xs text-ink-subtle">Carregando schema...</p>
+                  <p className="text-xs text-ink-subtle">Carregando schema…</p>
                 ) : !schemaInfo || schemaInfo.tables.length === 0 ? (
                   <p className="text-xs text-ink-subtle">Nenhuma tabela autorizada disponível.</p>
                 ) : (
@@ -797,7 +797,7 @@ export const SqlView: React.FC = () => {
                     disabled={explaining || !query.trim()}
                     className="w-full py-2 px-3 rounded-xl bg-fill-subtle hover:bg-fill-hover border border-line text-xs font-medium text-ink transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    {explaining ? 'Analisando consulta...' : 'Explicar consulta atual'}
+                    {explaining ? 'Analisando consulta…' : 'Explicar consulta atual'}
                   </button>
                 </div>
               </div>
@@ -841,7 +841,7 @@ export const SqlView: React.FC = () => {
                         <input
                           value={resultFilter}
                           onChange={(e) => setResultFilter(e.target.value)}
-                          placeholder="Filtrar resultado..."
+                          placeholder="Filtrar resultado…"
                           className="h-8 px-2.5 rounded-lg bg-surface-inset border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-cyan w-40"
                         />
                         <Button variant="ghost" size="sm" onClick={handleExportCsv}>

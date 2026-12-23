@@ -197,7 +197,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTheme('dark')}
-                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-3 ${
                   theme === 'dark'
                     ? 'border-brand-blue bg-brand-blue-soft shadow-[0_8px_20px_-14px_rgba(52,120,246,0.6)]'
                     : 'border-line bg-surface-inset hover:border-line-strong'
@@ -217,7 +217,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTheme('light')}
-                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-3 ${
                   theme === 'light'
                     ? 'border-brand-blue bg-brand-blue-soft shadow-[0_8px_20px_-14px_rgba(52,120,246,0.45)]'
                     : 'border-line bg-surface-inset hover:border-line-strong'

@@ -463,7 +463,7 @@ export const DatabaseView: React.FC = () => {
         </div>
 
         {connLoading ? (
-          <Panel className="p-6 text-xs text-ink-muted">Carregando conexões da sessão...</Panel>
+          <Panel className="p-6 text-xs text-ink-muted">Carregando conexões da sessão…</Panel>
         ) : pgConnections.length === 0 ? (
           <EmptyState
             icon={<Database className="w-5 h-5" />}
@@ -607,7 +607,7 @@ export const DatabaseView: React.FC = () => {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar base ou schema..."
+              placeholder="Buscar base ou schema…"
               className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
             />
           </div>

@@ -460,7 +460,7 @@ export const AnalysisProcessView: React.FC = () => {
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Envie uma pergunta para o Agente Orquestrador coordenar SQL, Python, Visualização e Analista..."
+            placeholder="Envie uma pergunta para o Agente Orquestrador coordenar SQL, Python, Visualização e Analista…"
             className="flex-1 h-10 px-3.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
           />
           <Button type="submit" loading={running} className="h-10">
@@ -983,7 +983,7 @@ export const AnalysisProcessView: React.FC = () => {
               rows={3}
               value={retryGuidance}
               onChange={(e) => setRetryGuidance(e.target.value)}
-              placeholder="Ex.: Revise os filtros de data, use agrupamento mensal e confirme os totais via SQL..."
+              placeholder="Ex.: Revise os filtros de data, use agrupamento mensal e confirme os totais via SQL…"
               className="w-full px-3 py-2.5 rounded-lg bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-none"
             />
           </div>

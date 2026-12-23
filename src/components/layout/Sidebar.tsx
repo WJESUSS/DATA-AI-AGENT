@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   BrainCircuit,
@@ -131,7 +131,9 @@ const SidebarNavItem: React.FC<{
         type="button"
         onClick={() => onSelect(item.id)}
         title={collapsed ? item.label : undefined}
-        className={`group relative w-full flex items-center gap-3 rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap ${
+        aria-label={collapsed ? item.label : undefined}
+        aria-current={isActive ? 'page' : undefined}
+        className={`group relative w-full flex items-center gap-3 rounded-xl transition-[background-color,border-color,color,box-shadow] duration-200 cursor-pointer whitespace-nowrap ${
           isPrimary ? 'text-[13.5px] min-h-[40px]' : 'text-[13px] min-h-[36px]'
         } ${collapsed ? 'justify-center px-2' : 'px-3.5'} ${
           isActive
@@ -140,6 +142,7 @@ const SidebarNavItem: React.FC<{
         }`}
       >
         <Icon
+          aria-hidden="true"
           className={`${
             isPrimary ? 'w-[17px] h-[17px]' : 'w-[16px] h-[16px]'
           } shrink-0 transition-colors ${
@@ -190,12 +193,15 @@ const NavList: React.FC<{
           <button
             type="button"
             onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen || hasActiveSecondary}
+            aria-controls="sidebar-more-modules"
             className={`w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
               hasActiveSecondary ? 'text-brand-cyan' : 'text-ink-subtle hover:text-ink-muted'
             }`}
           >
             <span>Mais módulos</span>
             <ChevronDown
+              aria-hidden="true"
               className={`w-3.5 h-3.5 transition-transform duration-200 ${
                 moreOpen || hasActiveSecondary ? 'rotate-180' : ''
               }`}
@@ -204,7 +210,7 @@ const NavList: React.FC<{
         )}
 
         {(collapsed || moreOpen || hasActiveSecondary) && (
-          <ul className="mt-1 space-y-0.5">
+          <ul id="sidebar-more-modules" className="mt-1 space-y-0.5">
             {secondaryItems.map((item) => (
               <SidebarNavItem
                 key={item.id}
@@ -231,6 +237,22 @@ export const Sidebar: React.FC = () => {
     settings,
     setActiveRoute,
   } = usePlatform();
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    drawerCloseRef.current?.focus();
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, [mobileMenuOpen, setMobileMenuOpen]);
 
   const initials = settings.userName
     .split(' ')
@@ -302,7 +324,7 @@ export const Sidebar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveRoute('ai_config')}
-                  className="relative mt-2.5 w-full h-8 rounded-xl bg-gradient-to-r from-[#00C4F5] via-[#087BFF] to-[#8B35FF] text-white text-[11.5px] font-semibold hover:brightness-110 transition-all shadow-[0_6px_18px_-6px_rgba(8,123,255,0.6)] cursor-pointer"
+                  className="relative mt-2.5 w-full h-8 rounded-xl bg-gradient-to-r from-[#00C4F5] via-[#087BFF] to-[#8B35FF] text-white text-[11.5px] font-semibold hover:brightness-110 transition-[filter] shadow-[0_6px_18px_-6px_rgba(8,123,255,0.6)] cursor-pointer"
                 >
                   Configurar IA
                 </button>
@@ -319,6 +341,8 @@ export const Sidebar: React.FC = () => {
                     <img
                       src={settings.userAvatarUrl || settings.avatarUrl}
                       alt={settings.userName}
+                      width={36}
+                      height={36}
                       referrerPolicy="no-referrer"
                       className="w-9 h-9 rounded-full object-cover border border-brand-cyan/50"
                     />
@@ -357,23 +381,30 @@ export const Sidebar: React.FC = () => {
               exit={{ opacity: 0 }}
               className="absolute inset-0 bg-overlay backdrop-blur-sm"
               onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
             />
             <motion.aside
+              ref={drawerRef}
+              id="mobile-nav-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu de navegação"
               initial={{ x: -280 }}
               animate={{ x: 0 }}
               exit={{ x: -280 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-[264px] max-w-[85vw] h-full bg-card backdrop-blur-xl border-r border-line flex flex-col shadow-2xl"
+              className="relative z-10 w-[264px] max-w-[85vw] h-full bg-card backdrop-blur-xl border-r border-line flex flex-col shadow-2xl overscroll-contain"
             >
               <div className="h-16 flex items-center justify-between px-4 border-b border-line">
                 <BrandLogo />
                 <button
+                  ref={drawerCloseRef}
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Fechar menu"
                   className="p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
               <NavList onNavigate={() => setMobileMenuOpen(false)} />

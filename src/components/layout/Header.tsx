@@ -5,11 +5,13 @@ import { usePlatform } from '../../context/PlatformContext';
 import { useAuth } from '../../context/AuthContext';
 import { NotificationPanel, ThemeSwitcher } from '../ui/Primitives';
 import { BrandLogo, NAV_ITEMS } from './Sidebar';
+import { NavRoute } from '../../types/platform';
 
 export const Header: React.FC = () => {
   const {
     setActiveRoute,
     setMobileMenuOpen,
+    mobileMenuOpen,
     activities,
     theme,
     toggleTheme,
@@ -17,6 +19,7 @@ export const Header: React.FC = () => {
   const { user, authLoading, signInWithGoogle } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const searchResults = useMemo(() => {
@@ -24,6 +27,18 @@ export const Header: React.FC = () => {
     const items = NAV_ITEMS.map((item) => ({ id: item.id, label: item.label, icon: item.icon }));
     return q ? items.filter((item) => item.label.toLowerCase().includes(q)) : items.slice(0, 8);
   }, [searchQuery]);
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setActiveSearchIndex(-1);
+    setSearchQuery('');
+  };
+
+  const selectSearchResult = (id: NavRoute) => {
+    setActiveRoute(id);
+    closeSearch();
+    searchInputRef.current?.blur();
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -45,9 +60,11 @@ export const Header: React.FC = () => {
           type="button"
           onClick={() => setMobileMenuOpen(true)}
           aria-label="Abrir menu de navegação"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="mobile-nav-drawer"
           className="lg:hidden p-2 -ml-2 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle cursor-pointer transition-colors"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
 
         <div className="lg:hidden shrink-0">
@@ -56,61 +73,87 @@ export const Header: React.FC = () => {
 
         {/* Barra de pesquisa global (Ctrl + K) */}
         <div className="relative hidden md:block flex-1 max-w-lg">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted pointer-events-none" />
+          <Search
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted pointer-events-none"
+            aria-hidden="true"
+          />
           <input
             ref={searchInputRef}
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
+              setActiveSearchIndex(-1);
               setSearchOpen(true);
             }}
             onFocus={() => setSearchOpen(true)}
             onBlur={() => window.setTimeout(() => setSearchOpen(false), 120)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && searchResults[0]) {
-                setActiveRoute(searchResults[0].id);
-                setSearchOpen(false);
-                setSearchQuery('');
-                e.currentTarget.blur();
+              if (e.key === 'Enter') {
+                const target = searchResults[activeSearchIndex] ?? searchResults[0];
+                if (target) {
+                  e.preventDefault();
+                  selectSearchResult(target.id);
+                }
+              } else if (e.key === 'ArrowDown' && searchOpen) {
+                e.preventDefault();
+                setActiveSearchIndex((i) => Math.min(i + 1, searchResults.length - 1));
+              } else if (e.key === 'ArrowUp' && searchOpen) {
+                e.preventDefault();
+                setActiveSearchIndex((i) => Math.max(i - 1, 0));
               } else if (e.key === 'Escape') {
                 setSearchOpen(false);
+                setActiveSearchIndex(-1);
                 e.currentTarget.blur();
               }
             }}
-            placeholder="Pesquisar dados, comandos ou perguntas..."
+            placeholder="Pesquisar dados, comandos ou perguntas…"
             aria-label="Pesquisar dados, comandos ou perguntas"
-            className="w-full h-10 pl-10 pr-20 rounded-xl bg-card/75 dark:bg-[#08152B]/80 border border-line hover:border-brand-cyan/35 focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/20 text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none backdrop-blur-md transition-all"
+            aria-expanded={searchOpen}
+            aria-controls="global-search-results"
+            aria-activedescendant={
+              activeSearchIndex >= 0 ? `search-option-${searchResults[activeSearchIndex]?.id}` : undefined
+            }
+            role="combobox"
+            aria-autocomplete="list"
+            className="w-full h-10 pl-10 pr-20 rounded-xl bg-card/75 dark:bg-[#08152B]/80 border border-line hover:border-brand-cyan/35 focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/20 text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none backdrop-blur-md transition-[border-color,background-color,box-shadow]"
           />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-ink-muted border border-line rounded-md px-1.5 py-0.5 bg-surface-inset/80 whitespace-nowrap">
-            Ctrl + K
+          <kbd
+            aria-hidden="true"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-[10.5px] font-medium text-ink-muted border border-line rounded-md px-1.5 py-0.5 bg-surface-inset/80 whitespace-nowrap"
+          >
+            {'Ctrl\u00A0+\u00A0K'}
           </kbd>
           <AnimatePresence>
             {searchOpen && (
               <motion.ul
+                id="global-search-results"
+                role="listbox"
+                aria-label="Resultados da pesquisa"
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.14 }}
-                className="absolute z-50 mt-2 w-full max-h-72 overflow-y-auto rounded-xl border border-line bg-card/98 backdrop-blur-xl shadow-2xl py-1.5"
+                className="absolute z-50 mt-2 w-full max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-line bg-card/98 backdrop-blur-xl shadow-2xl py-1.5"
               >
                 {searchResults.length > 0 ? (
-                  searchResults.map((item) => {
+                  searchResults.map((item, idx) => {
                     const Icon = item.icon;
+                    const isActive = idx === activeSearchIndex;
                     return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setActiveRoute(item.id);
-                            setSearchOpen(false);
-                            setSearchQuery('');
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-xs text-ink-muted hover:bg-fill-hover hover:text-ink transition-colors cursor-pointer"
-                        >
-                          <Icon className="w-4 h-4 text-brand-cyan shrink-0" />
-                          <span className="truncate">{item.label}</span>
-                        </button>
+                      <li
+                        key={item.id}
+                        id={`search-option-${item.id}`}
+                        role="option"
+                        aria-selected={isActive}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={() => setActiveSearchIndex(idx)}
+                        onClick={() => selectSearchResult(item.id)}
+                        className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-xs transition-colors cursor-pointer ${
+                          isActive ? 'bg-fill-hover text-ink' : 'text-ink-muted'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 text-brand-cyan shrink-0" aria-hidden="true" />
+                        <span className="truncate">{item.label}</span>
                       </li>
                     );
                   })
@@ -136,13 +179,14 @@ export const Header: React.FC = () => {
             type="button"
             onClick={() => void signInWithGoogle()}
             disabled={authLoading}
+            aria-busy={authLoading}
             title="Entrar com Google para sincronizar na nuvem"
-            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-card/80 border border-line hover:border-brand-cyan/45 text-ink-muted hover:text-ink transition-all duration-200 cursor-pointer shrink-0 disabled:opacity-60"
+            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-card/80 border border-line hover:border-brand-cyan/45 text-ink-muted hover:text-ink transition-colors duration-200 cursor-pointer shrink-0 disabled:opacity-60"
           >
             {authLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-cyan" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-cyan" aria-hidden="true" />
             ) : (
-              <LogIn className="w-3.5 h-3.5 text-brand-cyan" />
+              <LogIn className="w-3.5 h-3.5 text-brand-cyan" aria-hidden="true" />
             )}
             <span className="text-xs font-medium whitespace-nowrap">Entrar</span>
           </button>
@@ -151,9 +195,9 @@ export const Header: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveRoute('database')}
-          className="gradient-btn inline-flex items-center justify-center gap-2 h-9 px-3.5 sm:px-4 rounded-xl text-xs font-semibold text-white transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
+          className="gradient-btn inline-flex items-center justify-center gap-2 h-9 px-3.5 sm:px-4 rounded-xl text-xs font-semibold text-white transition-[background,box-shadow] duration-200 cursor-pointer whitespace-nowrap shrink-0"
         >
-          <Database className="w-3.5 h-3.5 shrink-0" />
+          <Database className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Conectar Banco</span>
         </button>
       </div>

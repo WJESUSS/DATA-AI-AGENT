@@ -169,10 +169,15 @@ export const AIProviderSelector: React.FC<AIProviderSelectorProps> = ({
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+      <div
+        role="group"
+        aria-label={label}
+        className="grid grid-cols-2 sm:grid-cols-5 gap-1.5"
+      >
         <button
           type="button"
           disabled={disabled}
+          aria-pressed={value === 'auto'}
           onClick={() => handleSelect('auto')}
           title="Roteamento inteligente com fallback entre os provedores configurados"
           className={`h-9 px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 ${
@@ -202,6 +207,7 @@ export const AIProviderSelector: React.FC<AIProviderSelectorProps> = ({
               key={pid}
               type="button"
               disabled={disabled || (!loading && !ok)}
+              aria-pressed={selected}
               onClick={() => handleSelect(pid)}
               title={tooltip}
               className={`h-9 px-2.5 rounded-lg text-xs font-medium border transition-colors flex items-center justify-center gap-1.5 ${

@@ -154,7 +154,7 @@ export const HistoryView: React.FC = () => {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filtrar eventos no histórico..."
+            placeholder="Filtrar eventos no histórico…"
             className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
           />
         </div>

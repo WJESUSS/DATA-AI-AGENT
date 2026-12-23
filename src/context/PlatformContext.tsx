@@ -358,6 +358,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     root.classList.toggle('dark', theme === 'dark');
     root.setAttribute('data-theme', theme);
     root.style.colorScheme = theme;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'dark' ? '#020817' : '#F3F6FD');
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {

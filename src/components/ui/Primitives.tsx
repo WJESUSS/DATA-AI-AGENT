@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -50,7 +50,7 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const base =
-    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/50 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.985]';
+    'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/50 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.985]';
 
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
     primary: 'neon-btn font-semibold',
@@ -71,6 +71,7 @@ export const Button: React.FC<ButtonProps> = ({
   return (
     <button
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
       {...props}
     >
@@ -219,14 +220,54 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   children,
 }) => {
+  const titleId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const getFocusable = () =>
+      Array.from(
+        panel?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        ) ?? []
+      );
+    getFocusable()[0]?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !panel?.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !panel?.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus?.();
+    };
+  }, [open]);
 
   const widthMap: Record<NonNullable<ModalProps['size']>, string> = {
     sm: 'max-w-sm',
@@ -242,7 +283,7 @@ export const Modal: React.FC<ModalProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="modal-title"
+          aria-labelledby={titleId}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -251,13 +292,16 @@ export const Modal: React.FC<ModalProps> = ({
             transition={{ duration: 0.16 }}
             className="absolute inset-0 bg-overlay backdrop-blur-md"
             onClick={onClose}
+            aria-hidden="true"
           />
           <motion.div
+            ref={panelRef}
+            tabIndex={-1}
             initial={{ opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 6 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative z-10 w-full ${widthMap[size]} bg-card border border-line rounded-2xl shadow-2xl flex flex-col max-h-[84vh] overflow-hidden`}
+            className={`relative z-10 w-full ${widthMap[size]} bg-card border border-line rounded-2xl shadow-2xl flex flex-col max-h-[84vh] overflow-hidden focus:outline-none`}
           >
             <div
               className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-blue/60 via-brand-purple/60 to-transparent"
@@ -265,7 +309,7 @@ export const Modal: React.FC<ModalProps> = ({
             />
             <div className="flex items-start justify-between gap-4 px-5 py-3.5 border-b border-line shrink-0">
               <div className="min-w-0">
-                <h2 id="modal-title" className="text-base font-semibold text-ink">
+                <h2 id={titleId} className="text-base font-semibold text-ink">
                   {title}
                 </h2>
                 {description && (
@@ -280,10 +324,10 @@ export const Modal: React.FC<ModalProps> = ({
                 aria-label="Fechar janela"
                 className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-fill-subtle transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
-            <div className="px-5 py-4 overflow-y-auto flex-1">{children}</div>
+            <div className="px-5 py-4 overflow-y-auto overscroll-contain flex-1">{children}</div>
             {footer && (
               <div className="flex items-center justify-end gap-2.5 px-5 py-3 border-t border-line bg-surface shrink-0">
                 {footer}
@@ -382,8 +426,8 @@ export const CodeBlock: React.FC<{
           onClick={handleCopy}
           className="inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-brand-blue transition-colors cursor-pointer"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-brand-blue" /> : <Copy className="w-3.5 h-3.5" />}
-          <span>{copied ? 'Copiado' : 'Copiar'}</span>
+          {copied ? <Check className="w-3.5 h-3.5 text-brand-blue" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+          <span aria-live="polite">{copied ? 'Copiado' : 'Copiar'}</span>
         </button>
       </div>
       <pre className="p-3.5 overflow-x-auto text-[12.5px] leading-relaxed font-mono text-code-ink">
@@ -411,6 +455,7 @@ export const ToastContainer: React.FC<{
       {toasts.map((toast) => (
         <motion.div
           key={toast.id}
+          role="status"
           initial={{ opacity: 0, y: 12, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -418,13 +463,13 @@ export const ToastContainer: React.FC<{
           className="pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl bg-card border border-line shadow-xl"
         >
           {toast.type === 'success' && (
-            <CheckCircle2 className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-brand-blue shrink-0 mt-0.5" aria-hidden="true" />
           )}
           {toast.type === 'error' && (
-            <AlertCircle className="w-4 h-4 text-status-danger shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-status-danger shrink-0 mt-0.5" aria-hidden="true" />
           )}
           {toast.type === 'info' && (
-            <Info className="w-4 h-4 text-brand-purple shrink-0 mt-0.5" />
+            <Info className="w-4 h-4 text-brand-purple shrink-0 mt-0.5" aria-hidden="true" />
           )}
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-ink">{toast.title}</p>

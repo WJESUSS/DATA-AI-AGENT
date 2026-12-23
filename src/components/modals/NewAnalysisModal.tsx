@@ -87,13 +87,13 @@ export const NewAnalysisModal: React.FC = () => {
           <Button variant="ghost" size="sm" onClick={handleClose} disabled={loading}>
             Cancelar
           </Button>
-          <Button size="sm" loading={loading} onClick={handleRun}>
+          <Button size="sm" type="submit" form="new-analysis-form" loading={loading}>
             Executar análise
           </Button>
         </>
       }
     >
-      <form onSubmit={handleRun} className="space-y-4">
+      <form id="new-analysis-form" onSubmit={handleRun} className="space-y-4">
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
 
         <div>
@@ -102,6 +102,7 @@ export const NewAnalysisModal: React.FC = () => {
           </label>
           <select
             id="modal-dataset"
+            name="dataset"
             value={selectedDatasetId}
             onChange={(e) => setSelectedDatasetId(e.target.value)}
             className="w-full h-10 px-3 rounded-lg bg-surface-inset border border-line text-sm text-ink focus:outline-none focus:border-brand-blue"
@@ -115,10 +116,10 @@ export const NewAnalysisModal: React.FC = () => {
         </div>
 
         <div>
-          <span className="block text-xs font-medium text-ink-muted mb-1.5">
+          <span id="analysis-mode-label" className="block text-xs font-medium text-ink-muted mb-1.5">
             Motor analítico
           </span>
-          <div className="grid grid-cols-3 gap-2">
+          <div role="group" aria-labelledby="analysis-mode-label" className="grid grid-cols-3 gap-2">
             {(
               [
                 { id: 'ia', label: 'Agente IA' },
@@ -129,6 +130,7 @@ export const NewAnalysisModal: React.FC = () => {
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={mode === opt.id}
                 onClick={() => setMode(opt.id)}
                 className={`h-9 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                   mode === opt.id
@@ -155,6 +157,7 @@ export const NewAnalysisModal: React.FC = () => {
           </label>
           <textarea
             id="modal-prompt"
+            name="prompt"
             rows={4}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}

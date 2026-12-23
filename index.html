@@ -9,6 +9,7 @@
     <meta property="og:description" content="Plataforma futurista de análise de dados com inteligência artificial, consultas SQL, laboratório Python, dashboards dinâmicos, relatórios executivos e chat analítico." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#020817" />
     <link rel="icon" type="image/png" sizes="32x32" href="/src/assets/images/data-agente-32.png" />
     <link rel="apple-touch-icon" href="/src/assets/images/data-agente-128.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -33,6 +34,10 @@
           root.classList.toggle('dark', theme === 'dark');
           root.setAttribute('data-theme', theme);
           root.style.colorScheme = theme;
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) {
+            themeMeta.setAttribute('content', theme === 'dark' ? '#020817' : '#F3F6FD');
+          }
         } catch (e) {
           document.documentElement.classList.add('dark');
           document.documentElement.setAttribute('data-theme', 'dark');

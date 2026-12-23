@@ -58,6 +58,8 @@ export const AIChatMessage: React.FC<AIChatMessageProps> = ({
             <img
               src={avatarUrl}
               alt={authorLabel || 'Usuário'}
+              width={32}
+              height={32}
               referrerPolicy="no-referrer"
               onError={() => setImgErr(true)}
               className="w-full h-full object-cover"
@@ -75,7 +77,9 @@ export const AIChatMessage: React.FC<AIChatMessageProps> = ({
       <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#00D9FF]/50 shrink-0 mt-0.5 shadow-[0_0_16px_-4px_rgba(0,217,255,0.6)]">
         <img
           src={robotAvatar}
-          alt="DATA AI AGENT"
+          alt=""
+          width={32}
+          height={32}
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover"
         />
@@ -101,16 +105,17 @@ export const AIChatMessage: React.FC<AIChatMessageProps> = ({
                 type="button"
                 onClick={handleCopy}
                 title="Copiar resposta"
+                aria-label={copied ? 'Resposta copiada' : 'Copiar resposta'}
                 className="inline-flex items-center gap-1 text-[11px] text-ink-subtle hover:text-brand-cyan transition-colors cursor-pointer"
               >
                 {copied ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-status-success" />
-                    <span className="hidden sm:inline text-status-success">Copiado</span>
+                    <Check className="w-3.5 h-3.5 text-status-success" aria-hidden="true" />
+                    <span className="hidden sm:inline text-status-success" aria-live="polite">Copiado</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3.5 h-3.5" />
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                     <span className="hidden sm:inline">Copiar</span>
                   </>
                 )}

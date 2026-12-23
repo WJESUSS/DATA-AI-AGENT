@@ -117,11 +117,21 @@ const WorkspaceContent: React.FC = () => {
 
   return (
     <div className="relative min-h-screen w-full bg-canvas text-ink flex overflow-x-clip">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-card focus:text-ink focus:border focus:border-brand-cyan/60 focus:shadow-xl focus:text-sm focus:font-medium"
+      >
+        Pular para o conteúdo
+      </a>
       <AmbientBackdrop />
       <Sidebar />
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
         <Header />
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto focus:outline-none"
+        >
           <AnimatePresence mode="wait">
             <motion.div
               key={activeRoute === 'multi_ai' ? 'ai_center' : activeRoute}

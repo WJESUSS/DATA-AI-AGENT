@@ -186,7 +186,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
             />
             <Upload className="w-5 h-5 text-brand-blue mx-auto mb-2.5" />
             <p className="text-sm font-medium text-ink">
-              {uploading ? `Processando (${uploadProgress}%)...` : 'Arraste um arquivo ou clique'}
+              {uploading ? `Processando (${uploadProgress}%)…` : 'Arraste um arquivo ou clique'}
             </p>
             <p className="text-xs text-ink-subtle mt-1">
               {uploading
@@ -196,7 +196,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
             {uploading && (
               <div className="mt-3 w-full h-1.5 rounded-full bg-fill-hover overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-brand-blue transition-all duration-200"
+                  className="h-full rounded-full bg-brand-blue transition-[width] duration-200"
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
@@ -289,7 +289,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
                     handleRun();
                   }
                 }}
-                placeholder="Ex.: Identifique os meses com maior crescimento e gere a consulta SQL correspondente..."
+                placeholder="Ex.: Identifique os meses com maior crescimento e gere a consulta SQL correspondente…"
                 className="w-full p-3.5 pr-32 rounded-xl bg-surface-inset border border-line text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue resize-none leading-relaxed"
               />
               <div className="absolute right-3 bottom-3">
@@ -324,7 +324,7 @@ export const AnalysisWorkspaceView: React.FC = () => {
             <Panel className="p-6 space-y-5">
               <div className="flex items-center gap-2 text-sm text-brand-blue">
                 <Sparkles className="w-4 h-4 animate-pulse" />
-                <span>Processando indicadores e visualizações...</span>
+                <span>Processando indicadores e visualizações…</span>
               </div>
               <SkeletonLine className="h-6 w-2/3" />
               <SkeletonLine className="h-4 w-full" />

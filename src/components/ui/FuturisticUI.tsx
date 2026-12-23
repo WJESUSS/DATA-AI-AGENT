@@ -97,7 +97,7 @@ export const NeonButton: React.FC<ActionBtnProps> = ({
 }) => (
   <button
     disabled={disabled || loading}
-    className={`neon-btn inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
+    className={`neon-btn inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
     {...props}
   >
     {loading && (
@@ -121,7 +121,7 @@ export const GradientButton: React.FC<ActionBtnProps> = ({
 }) => (
   <button
     disabled={disabled || loading}
-    className={`gradient-btn inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
+    className={`gradient-btn inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
     {...props}
   >
     {loading && (
@@ -267,7 +267,7 @@ export const ThemeSwitcher: React.FC<{
       aria-checked={isDark}
       aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
       title={isDark ? 'Mudar para Modo Claro' : 'Mudar para Modo Escuro'}
-      className={`group relative inline-flex items-center h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong transition-all duration-200 cursor-pointer shrink-0 ${
+      className={`group relative inline-flex items-center h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong transition-[color,background-color,border-color,box-shadow,transform] duration-200 cursor-pointer shrink-0 ${
         compact ? 'w-[60px] p-1' : 'gap-2 px-2.5 sm:px-3'
       }`}
     >
@@ -384,7 +384,7 @@ export const NotificationPanel: React.FC<{
         type="button"
         onClick={handleToggle}
         aria-label="Notificações e atividades recentes"
-        className="relative w-9 h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong text-ink-muted hover:text-ink flex items-center justify-center transition-all cursor-pointer shrink-0"
+        className="relative w-9 h-9 rounded-xl bg-surface-inset border border-line hover:border-line-strong text-ink-muted hover:text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
       >
         <Bell className="w-4 h-4" />
         {unread > 0 && (

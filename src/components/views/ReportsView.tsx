@@ -591,7 +591,7 @@ export const ReportsView: React.FC = () => {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar no histórico de relatórios..."
+                placeholder="Buscar no histórico de relatórios…"
                 className="w-full h-9 pl-9 pr-3 rounded-lg bg-card border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
               />
             </div>
@@ -603,7 +603,7 @@ export const ReportsView: React.FC = () => {
           {loadingList ? (
             <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
               <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
-              <span>Carregando histórico...</span>
+              <span>Carregando histórico…</span>
             </div>
           ) : filteredReports.length === 0 ? (
             <Panel className="p-8 text-center space-y-3">
@@ -712,7 +712,7 @@ export const ReportsView: React.FC = () => {
               ) : (
                 <Sparkles className="w-4 h-4" />
               )}
-              <span>{generating ? 'Gerando...' : 'Gerar relatório'}</span>
+              <span>{generating ? 'Gerando…' : 'Gerar relatório'}</span>
             </Button>
           </>
         }

@@ -178,7 +178,7 @@ export const SidebarNavigation: React.FC<{
                           onNavigate?.();
                         }}
                         title={collapsed ? item.label : undefined}
-                        className={`group relative w-full flex items-center gap-3 rounded-xl text-[13.5px] transition-all duration-200 cursor-pointer whitespace-nowrap min-h-[40px] ${
+                        className={`group relative w-full flex items-center gap-3 rounded-xl text-[13.5px] transition-[background-color,border-color,color,box-shadow] duration-200 cursor-pointer whitespace-nowrap min-h-[40px] ${
                           collapsed ? 'justify-center px-2' : 'px-3'
                         } ${
                           isActive
@@ -213,7 +213,7 @@ export const SidebarNavigation: React.FC<{
             onNavigate?.();
           }}
           title={collapsed ? `${settings.userName} · ${settings.userRole}` : 'Perfil e configurações'}
-          className={`w-full flex items-center gap-2.5 p-2 rounded-xl bg-surface-elevated/80 border border-line hover:border-line-strong transition-all cursor-pointer text-left ${
+          className={`w-full flex items-center gap-2.5 p-2 rounded-xl bg-surface-elevated/80 border border-line hover:border-line-strong transition-colors cursor-pointer text-left ${
             collapsed ? 'justify-center' : ''
           }`}
         >

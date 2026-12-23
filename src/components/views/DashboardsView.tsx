@@ -828,7 +828,7 @@ export const DashboardsView: React.FC = () => {
           {loading && !overview ? (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-muted">
               <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
-              <span>Processando indicadores e gráficos reais em Python...</span>
+              <span>Processando indicadores e gráficos reais em Python…</span>
             </div>
           ) : overview ? (
             <>
@@ -1262,7 +1262,7 @@ export const DashboardsView: React.FC = () => {
                   ) : widgetLoading ? (
                     <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-muted">
                       <Loader2 className="w-4 h-4 animate-spin text-brand-blue" />
-                      <span>Atualizando widgets com os dados reais...</span>
+                      <span>Atualizando widgets com os dados reais…</span>
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
