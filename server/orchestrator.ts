@@ -3,129 +3,40 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { generateJsonWithAI } from './ai/service/aiService.ts';
 import { AIProviderId, AITaskCategory, AITaskType } from './ai/schemas/providerConfig.ts';
-import { getSanitizedPythonEnv } from './pythonEnv.ts';
+import { getSanitizedPythonEnv, parsePythonStderr } from './pythonEnv.ts';
+import type {
+  AgentLogEntry,
+  AgentRoleId,
+  AgentStepRecord,
+  AnalysisTrace,
+  AnalystVerification,
+  ChartSpec,
+  ExecutionPlan,
+  MetricCard,
+  PythonAgentOutput,
+  SqlAgentOutput,
+  StepStatus,
+  TableSpec,
+} from '../src/types/platform.ts';
+
+export type {
+  AgentLogEntry,
+  AgentRoleId,
+  AgentStepRecord,
+  AnalysisTrace,
+  AnalystVerification,
+  ChartSpec,
+  ExecutionPlan,
+  MetricCard,
+  PythonAgentOutput,
+  SqlAgentOutput,
+  StepStatus,
+  TableSpec,
+};
 
 export const ORCHESTRATOR_MODEL = 'multi-ia';
 const MAX_SQL_ATTEMPTS = 2;
 const MAX_ORCHESTRATOR_RETRIES = 1;
-
-export type AgentRoleId =
-  | 'orchestrator'
-  | 'sql_agent'
-  | 'python_agent'
-  | 'viz_agent'
-  | 'analyst_agent';
-
-export type StepStatus = 'completed' | 'retried' | 'skipped' | 'failed';
-
-export interface AgentLogEntry {
-  id: string;
-  timestamp: string;
-  level: 'info' | 'success' | 'warn' | 'error';
-  agent: AgentRoleId;
-  message: string;
-}
-
-export interface AgentStepRecord {
-  id: string;
-  agent: AgentRoleId;
-  agentName: string;
-  title: string;
-  status: StepStatus;
-  durationMs: number;
-  toolsUsed: string[];
-  summary: string;
-  inputPreview?: unknown;
-  outputPreview?: unknown;
-  error?: string;
-}
-
-export interface ExecutionPlan {
-  intent: string;
-  rationale: string;
-  requiresSql: boolean;
-  sqlGoal?: string;
-  requiresPython: boolean;
-  pythonTool?: string;
-  pythonGoal?: string;
-  pythonArgs?: Record<string, unknown>;
-  requiresVisualization: boolean;
-  vizGoal?: string;
-  preferredChartType?: 'bar' | 'area' | 'pie';
-  missingDataWarning?: string;
-}
-
-export interface SqlAgentOutput {
-  sql: string;
-  columns: string[];
-  rows: (string | number | boolean | null)[][];
-  rowCount: number;
-  truncated?: boolean;
-  executionMs: number;
-  attempts: number;
-  error?: string;
-}
-
-export interface PythonAgentOutput {
-  tool: string;
-  arguments: Record<string, unknown>;
-  result: Record<string, unknown>;
-  durationMs: number;
-  error?: string;
-}
-
-export interface ChartSpec {
-  title: string;
-  chartType: 'bar' | 'area' | 'pie';
-  primaryLabel: string;
-  data: { label: string; primary: number }[];
-}
-
-export interface TableSpec {
-  title: string;
-  columns: string[];
-  rows: (string | number)[][];
-}
-
-export interface MetricCard {
-  label: string;
-  value: string;
-}
-
-export interface AnalystVerification {
-  approved: boolean;
-  needsRetry: boolean;
-  retryTarget?: 'sql' | 'python' | 'none';
-  retryReason?: string;
-  retryGuidance?: string;
-  issuesFound: string[];
-  finalAnswer: string;
-  metrics: MetricCard[];
-}
-
-export interface AnalysisTrace {
-  id: string;
-  question: string;
-  datasetId?: string;
-  datasetName?: string;
-  createdAt: string;
-  status: 'completed' | 'partial' | 'failed';
-  retryCount: number;
-  totalDurationMs: number;
-  provider?: string;
-  model: string;
-  plan?: ExecutionPlan;
-  steps: AgentStepRecord[];
-  logs: AgentLogEntry[];
-  sqlResult?: SqlAgentOutput;
-  pythonResult?: PythonAgentOutput;
-  chart?: ChartSpec;
-  table?: TableSpec;
-  metrics: MetricCard[];
-  analyst?: AnalystVerification;
-  finalAnswer: string;
-  error?: string;
-}
 
 const ALLOWED_PYTHON_TOOLS = new Set([
   'get_dataset_metadata',
@@ -192,16 +103,10 @@ function runPythonJson(
       { timeout: timeoutMs, maxBuffer: 15 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = 'Falha ao executar processo Python.';
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          resolve({ ok: false, error: message });
+          resolve({
+            ok: false,
+            error: parsePythonStderr(stderr, 'Falha ao executar processo Python.'),
+          });
           return;
         }
         try {
@@ -219,6 +124,42 @@ function runPythonJson(
     child.stdin?.write(JSON.stringify(stdinPayload));
     child.stdin?.end();
   });
+}
+
+const AGENT_NAMES: Record<AgentRoleId, string> = {
+  orchestrator: 'Agente Orquestrador',
+  sql_agent: 'Agente SQL',
+  python_agent: 'Agente Python',
+  viz_agent: 'Agente Visualização',
+  analyst_agent: 'Agente Analista',
+};
+
+function makeStepRecorder(steps: AgentStepRecord[]) {
+  return (step: Omit<AgentStepRecord, 'id' | 'agentName'>) => {
+    steps.push({
+      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+      agentName: AGENT_NAMES[step.agent],
+      ...step,
+    });
+  };
+}
+
+function parseJsonObject(raw?: string): Record<string, unknown> {
+  if (!raw || typeof raw !== 'string') return {};
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function resolveChartType(
+  preferred: ChartSpec['chartType'] | undefined,
+  fallback: ChartSpec['chartType'],
+  pointCount: number
+): ChartSpec['chartType'] {
+  const chartType = preferred || fallback;
+  return chartType === 'pie' && pointCount > 6 ? 'bar' : chartType;
 }
 
 function makeLogger(logs: AgentLogEntry[]) {
@@ -259,12 +200,9 @@ function buildChartFromRealOutputs(
         .filter((d) => typeof d.primary === 'number' && Number.isFinite(d.primary))
         .slice(0, 12);
       if (cleanData.length > 0) {
-        let chartType: ChartSpec['chartType'] =
-          plan.preferredChartType || pyChart.chartType || 'bar';
-        if (chartType === 'pie' && cleanData.length > 6) chartType = 'bar';
         return {
           title: pyChart.title || plan.vizGoal || 'Visualização dos dados',
-          chartType,
+          chartType: resolveChartType(plan.preferredChartType, pyChart.chartType || 'bar', cleanData.length),
           primaryLabel: pyChart.primaryLabel || 'Valor',
           data: cleanData,
         };
@@ -296,11 +234,9 @@ function buildChartFromRealOutputs(
         }))
         .filter((d) => Number.isFinite(d.primary));
       if (data.length > 0) {
-        let chartType: ChartSpec['chartType'] = plan.preferredChartType || 'bar';
-        if (chartType === 'pie' && data.length > 6) chartType = 'bar';
         return {
           title: plan.vizGoal || `${sqlResult.columns[numIdx]} por ${sqlResult.columns[labelIdx]}`,
-          chartType,
+          chartType: resolveChartType(plan.preferredChartType, 'bar', data.length),
           primaryLabel: sqlResult.columns[numIdx],
           data,
         };
@@ -352,6 +288,7 @@ export async function executeMultiAgentAnalysis(params: {
   const logs: AgentLogEntry[] = [];
   const steps: AgentStepRecord[] = [];
   const log = makeLogger(logs);
+  const recordStep = makeStepRecorder(steps);
 
   const hasDataset = Boolean(
     params.datasetMeta && params.currentCsvPath && fs.existsSync(params.currentCsvPath)
@@ -363,10 +300,8 @@ export async function executeMultiAgentAnalysis(params: {
     log('orchestrator', 'warn', 'Nenhuma base real carregada na sessão. Solicitando importação antes de executar agentes.');
     const noDataMsg =
       'Não há nenhuma base de dados real carregada nesta sessão. Importe um arquivo CSV, XLSX ou XLS na página **Importar dados** para que o Orquestrador possa acionar os agentes SQL, Python, Visualização e Analista sobre seus registros reais.';
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'orchestrator',
-      agentName: 'Agente Orquestrador',
       title: 'Verificação inicial da base',
       status: 'completed',
       durationMs: Math.round(performance.now() - overallStart),
@@ -464,24 +399,14 @@ export async function executeMultiAgentAnalysis(params: {
     log('orchestrator', 'info', `Provedor de IA do planejamento: ${planResult.provider} (${planResult.model}).`);
 
     const rawArgsStr = (plan as unknown as { pythonArgsJson?: string }).pythonArgsJson;
-    if (rawArgsStr && typeof rawArgsStr === 'string') {
-      try {
-        plan.pythonArgs = JSON.parse(rawArgsStr) as Record<string, unknown>;
-      } catch {
-        plan.pythonArgs = {};
-      }
-    } else {
-      plan.pythonArgs = {};
-    }
+    plan.pythonArgs = parseJsonObject(rawArgsStr);
 
     if (plan.requiresPython && (!plan.pythonTool || !ALLOWED_PYTHON_TOOLS.has(plan.pythonTool))) {
       plan.pythonTool = 'get_descriptive_statistics';
     }
 
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'orchestrator',
-      agentName: 'Agente Orquestrador',
       title: 'Interpretação e planejamento',
       status: 'completed',
       durationMs: Math.round(performance.now() - orchStart),
@@ -504,10 +429,8 @@ export async function executeMultiAgentAnalysis(params: {
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Falha no planejamento do Agente Orquestrador.';
     log('orchestrator', 'error', msg);
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'orchestrator',
-      agentName: 'Agente Orquestrador',
       title: 'Interpretação e planejamento',
       status: 'failed',
       durationMs: Math.round(performance.now() - orchStart),
@@ -580,10 +503,8 @@ export async function executeMultiAgentAnalysis(params: {
           attempts,
         };
         log('sql_agent', 'success', `SQL executado (${out.rowCount} linhas em ${out.executionMs} ms, tentativa ${attempts}).`);
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString('hex')}`,
+        recordStep({
           agent: 'sql_agent',
-          agentName: 'Agente SQL',
           title: extraHint ? 'Reexecução de consulta SQL' : 'Consulta SQL validada',
           status: attempts > 1 || extraHint ? 'retried' : 'completed',
           durationMs: Math.round(performance.now() - sqlStart),
@@ -608,10 +529,8 @@ export async function executeMultiAgentAnalysis(params: {
       attempts,
       error: lastError,
     };
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'sql_agent',
-      agentName: 'Agente SQL',
       title: 'Consulta SQL',
       status: 'failed',
       durationMs: Math.round(performance.now() - sqlStart),
@@ -647,10 +566,8 @@ export async function executeMultiAgentAnalysis(params: {
       } else {
         log('python_agent', 'success', `Ferramenta "${safeTool}" concluída em ${elapsed} ms.`);
       }
-      steps.push({
-        id: `st_${crypto.randomBytes(4).toString('hex')}`,
+      recordStep({
         agent: 'python_agent',
-        agentName: 'Agente Python',
         title: isRetry ? `Reexecução Pandas (${safeTool})` : `Análise Pandas (${safeTool})`,
         status: toolErr ? 'failed' : isRetry ? 'retried' : 'completed',
         durationMs: elapsed,
@@ -668,10 +585,8 @@ export async function executeMultiAgentAnalysis(params: {
 
     const errMsg = pyRes.error || 'Erro ao executar ferramenta Python.';
     log('python_agent', 'error', errMsg);
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'python_agent',
-      agentName: 'Agente Python',
       title: `Análise Pandas (${safeTool})`,
       status: 'failed',
       durationMs: elapsed,
@@ -694,10 +609,8 @@ export async function executeMultiAgentAnalysis(params: {
   if (plan.requiresSql) {
     sqlResult = await runSqlAgent(plan.sqlGoal || params.question, params.extraGuidance);
   } else {
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'sql_agent',
-      agentName: 'Agente SQL',
       title: 'Consulta SQL',
       status: 'skipped',
       durationMs: 0,
@@ -712,10 +625,8 @@ export async function executeMultiAgentAnalysis(params: {
       plan.pythonArgs || {}
     );
   } else {
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'python_agent',
-      agentName: 'Agente Python',
       title: 'Análise estatística Python',
       status: 'skipped',
       durationMs: 0,
@@ -732,10 +643,8 @@ export async function executeMultiAgentAnalysis(params: {
       table = buildTableFromOutputs(sqlResult, pythonResult);
       if (chart) {
         log('viz_agent', 'success', `Gráfico "${chart.chartType}" gerado com ${chart.data.length} ponto(s) reais.`);
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString('hex')}`,
+        recordStep({
           agent: 'viz_agent',
-          agentName: 'Agente Visualização',
           title: round > 0 ? 'Atualização do gráfico' : 'Geração de visualização',
           status: round > 0 ? 'retried' : 'completed',
           durationMs: Math.round(performance.now() - vizStart),
@@ -745,10 +654,8 @@ export async function executeMultiAgentAnalysis(params: {
         });
       } else {
         log('viz_agent', 'warn', 'Não houve série numérica tabular suficiente para gerar gráfico.');
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString('hex')}`,
+        recordStep({
           agent: 'viz_agent',
-          agentName: 'Agente Visualização',
           title: 'Geração de visualização',
           status: 'skipped',
           durationMs: Math.round(performance.now() - vizStart),
@@ -759,10 +666,8 @@ export async function executeMultiAgentAnalysis(params: {
     } else {
       table = buildTableFromOutputs(sqlResult, pythonResult);
       if (round === 0) {
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString('hex')}`,
+        recordStep({
           agent: 'viz_agent',
-          agentName: 'Agente Visualização',
           title: 'Geração de visualização',
           status: 'skipped',
           durationMs: 0,
@@ -829,10 +734,8 @@ export async function executeMultiAgentAnalysis(params: {
       analyst.needsRetry &&
       (analyst.retryTarget === 'sql' || analyst.retryTarget === 'python');
 
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString('hex')}`,
+    recordStep({
       agent: 'analyst_agent',
-      agentName: 'Agente Analista',
       title: willRetry ? 'Revisão crítica (reexecução solicitada)' : 'Auditoria e síntese final',
       status: willRetry ? 'retried' : analyst.approved ? 'completed' : 'failed',
       durationMs: Math.round(performance.now() - analystStart),
@@ -896,11 +799,7 @@ export async function executeMultiAgentAnalysis(params: {
           if (ALLOWED_PYTHON_TOOLS.has(replan.tool)) {
             nextTool = replan.tool;
           }
-          try {
-            nextArgs = JSON.parse(replan.argsJson || '{}') as Record<string, unknown>;
-          } catch {
-            nextArgs = {};
-          }
+          nextArgs = parseJsonObject(replan.argsJson);
         } catch (replanErr) {
           log('orchestrator', 'warn', `Não foi possível replanejar Python; repetindo ferramenta atual: ${replanErr instanceof Error ? replanErr.message : 'erro'}`);
         }

@@ -272,20 +272,28 @@ export const ThemeSwitcher: React.FC<{
       }`}
     >
       {compact ? (
-        <>
+        <span className="relative w-full h-full flex items-center justify-between px-1">
+          <Sun
+            className={`relative z-10 w-3.5 h-3.5 transition-colors ${
+              !isDark ? 'text-amber-500' : 'text-ink-subtle'
+            }`}
+          />
+          <Moon
+            className={`relative z-10 w-3.5 h-3.5 transition-colors ${
+              isDark ? 'text-[#00D9FF]' : 'text-ink-subtle'
+            }`}
+          />
           <motion.span
             layout
             transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-            className={`absolute top-1 w-7 h-7 rounded-lg flex items-center justify-center shadow-sm ${
+            className={`absolute top-0 bottom-0 w-7 rounded-lg shadow-sm ${
               isDark
-                ? 'left-[28px] bg-gradient-to-br from-brand-cyan/25 to-brand-blue/30 text-brand-cyan border border-brand-cyan/35'
-                : 'left-1 bg-card text-brand-blue border border-line'
+                ? 'right-0 bg-[#087BFF]/30 border border-[#00D9FF]/50 shadow-[0_0_12px_-3px_rgba(0,217,255,0.6)]'
+                : 'left-0 bg-card border border-brand-blue/30'
             }`}
-          >
-            {isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-          </motion.span>
+          />
           <span className="sr-only">{isDark ? 'Modo escuro' : 'Modo claro'}</span>
-        </>
+        </span>
       ) : (
         <>
           <span className="relative w-4 h-4 flex items-center justify-center overflow-hidden">

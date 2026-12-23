@@ -6,7 +6,7 @@ import { requireAuthenticatedAdmin } from '../../authGuard.ts';
 
 type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void> | void;
 
-function wrap(handler: Handler) {
+export function wrap(handler: Handler) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(handler(req, res, next)).catch(next);
   };

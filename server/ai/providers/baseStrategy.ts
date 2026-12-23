@@ -115,6 +115,47 @@ export abstract class BaseAIProviderStrategy implements AIProviderStrategy {
     return round6(inputCost + outputCost);
   }
 
+  protected formatPromptWithHistory(request: NormalizedAIRequest, prompt: string): string {
+    const history = request.messages
+      .map(
+        (m) =>
+          `${m.role === 'user' ? 'Usuário' : m.role === 'assistant' ? 'Assistente' : 'Sistema'}: ${m.content}`
+      )
+      .join('\n');
+    return [history, prompt].filter(Boolean).join('\n\n');
+  }
+
+  protected buildConnectedStatus(start: number, message: string): ProviderConnectionStatus {
+    return {
+      provider: this.id,
+      status: 'connected',
+      checkedAt: new Date().toISOString(),
+      latencyMs: Math.round(performance.now() - start),
+      model: this.runtime.model,
+      message,
+    };
+  }
+
+  protected buildFailedConnectionStatus(
+    err: ReturnType<typeof normalizeUnknownError>,
+    start: number
+  ): ProviderConnectionStatus {
+    const status =
+      err.kind === 'auth'
+        ? 'auth_error'
+        : err.kind === 'rate_limit'
+        ? 'limit_reached'
+        : 'unavailable';
+    return {
+      provider: this.id,
+      status,
+      checkedAt: new Date().toISOString(),
+      latencyMs: Math.round(performance.now() - start),
+      model: this.runtime.model,
+      message: err.message,
+    };
+  }
+
   private buildSystemInstruction(request: NormalizedAIRequest): string {
     const parts = [
       request.systemInstruction,

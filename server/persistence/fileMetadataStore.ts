@@ -7,6 +7,7 @@ import {
   MetadataStore,
   assertSafeSegment,
 } from './types.ts';
+import { checkDirectoryHealth } from './fsHealth.ts';
 
 /**
  * Metadados em arquivos JSON (desenvolvimento local e fallback).
@@ -100,17 +101,7 @@ export class FileMetadataStore implements MetadataStore {
   }
 
   async healthCheck(): Promise<HealthStatus> {
-    try {
-      await fs.mkdir(this.rootDir, { recursive: true });
-      await fs.access(this.rootDir);
-      return { ok: true, backend: this.backend, detail: this.rootDir };
-    } catch (err) {
-      return {
-        ok: false,
-        backend: this.backend,
-        detail: err instanceof Error ? err.message : 'Diretório inacessível.',
-      };
-    }
+    return checkDirectoryHealth(this.rootDir, this.backend);
   }
 
   async close(): Promise<void> {

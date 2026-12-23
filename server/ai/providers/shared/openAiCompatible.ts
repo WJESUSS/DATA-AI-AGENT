@@ -1,13 +1,18 @@
 import { NormalizedAIRequest } from '../../schemas/aiRequest.ts';
 import { AITokenUsage, AIToolCall } from '../../schemas/aiResponse.ts';
 import {
-  AIProviderId,
   AIProviderRuntimeConfig,
   ProviderConnectionStatus,
 } from '../../schemas/providerConfig.ts';
-import { AIProviderError, mapHttpError, normalizeUnknownError } from '../../shared/errors.ts';
 import { HttpTransport } from '../../shared/http.ts';
 import { BaseAIProviderStrategy, ProviderCompletion } from '../baseStrategy.ts';
+import {
+  assertJsonHttpResponse,
+  assertNonEmptyText,
+  joinProviderUrl,
+  normalizeTokenUsage,
+  runConnectionProbe,
+} from './providerHelpers.ts';
 
 interface OpenAIChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -42,11 +47,11 @@ export abstract class OpenAICompatibleStrategy extends BaseAIProviderStrategy {
   }
 
   private chatUrl(): string {
-    return `${this.runtime.baseUrl.replace(/\/$/, '')}/chat/completions`;
+    return joinProviderUrl(this.runtime.baseUrl, '/chat/completions');
   }
 
   private modelsUrl(): string {
-    return `${this.runtime.baseUrl.replace(/\/$/, '')}/models`;
+    return joinProviderUrl(this.runtime.baseUrl, '/models');
   }
 
   private authHeaders(): Record<string, string> {
@@ -81,36 +86,20 @@ export abstract class OpenAICompatibleStrategy extends BaseAIProviderStrategy {
       },
     });
 
-    if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-
-    if (res.json === null) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: 'invalid_response',
-        message: `HTTP ${res.status}: ${(res.text || 'resposta vazia').slice(0, 300)}`,
-      });
-    }
-
-    const parsed = res.json as OpenAIChatResponse;
+    const parsed = assertJsonHttpResponse<OpenAIChatResponse>(this.id, res);
     const choice = parsed.choices?.[0]?.message;
-    const text = (choice?.content ?? '').trim();
-    if (!text) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: 'invalid_response',
-        message: `O provedor ${this.id} retornou uma resposta vazia.`,
-      });
-    }
+    const text = assertNonEmptyText(
+      this.id,
+      choice?.content ?? '',
+      `O provedor ${this.id} retornou uma resposta vazia.`
+    );
 
     const usage: AITokenUsage | null = parsed.usage
-      ? {
-          input_tokens: Number(parsed.usage.prompt_tokens ?? 0),
-          output_tokens: Number(parsed.usage.completion_tokens ?? 0),
-          total_tokens: Number(
-            parsed.usage.total_tokens ??
-              Number(parsed.usage.prompt_tokens ?? 0) + Number(parsed.usage.completion_tokens ?? 0)
-          ),
-        }
+      ? normalizeTokenUsage(
+          parsed.usage.prompt_tokens,
+          parsed.usage.completion_tokens,
+          parsed.usage.total_tokens
+        )
       : null;
 
     const toolCalls: AIToolCall[] = (choice?.tool_calls ?? []).map((call) => ({
@@ -133,46 +122,15 @@ export abstract class OpenAICompatibleStrategy extends BaseAIProviderStrategy {
   }
 
   async checkConnection(): Promise<ProviderConnectionStatus> {
-    const start = performance.now();
-    try {
-      const res = await this.transport({
-        method: 'GET',
-        url: this.modelsUrl(),
-        headers: this.authHeaders(),
-        timeoutMs: Math.min(this.runtime.timeoutMs, 15_000),
-      });
-      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-      return {
-        provider: this.id,
-        status: 'connected',
-        checkedAt: new Date().toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: 'Conexão validada diretamente com a API do provedor.',
-      };
-    } catch (err) {
-      const normalized = normalizeUnknownError(this.id, err);
-      return this.connectionStatusFromError(normalized, start);
-    }
-  }
-
-  protected connectionStatusFromError(
-    err: ReturnType<typeof normalizeUnknownError>,
-    start: number
-  ): ProviderConnectionStatus {
-    const status =
-      err.kind === 'auth'
-        ? 'auth_error'
-        : err.kind === 'rate_limit'
-        ? 'limit_reached'
-        : 'unavailable';
-    return {
-      provider: this.id as AIProviderId,
-      status,
-      checkedAt: new Date().toISOString(),
-      latencyMs: Math.round(performance.now() - start),
-      model: this.runtime.model,
-      message: err.message,
-    };
+    return runConnectionProbe({
+      provider: this.id,
+      transport: this.transport,
+      url: this.modelsUrl(),
+      headers: this.authHeaders(),
+      timeoutMs: this.runtime.timeoutMs,
+      successMessage: 'Conexão validada diretamente com a API do provedor.',
+      onSuccess: (start, message) => this.buildConnectedStatus(start, message),
+      onError: (err, start) => this.buildFailedConnectionStatus(err, start),
+    });
   }
 }

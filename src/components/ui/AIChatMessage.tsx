@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import { BrandLogoMark } from '../layout/SidebarNavigation';
+import robotAvatar from '../../assets/images/ai_robot_avatar_1798025440147.jpg';
 
 interface AIChatMessageProps {
   role: 'user' | 'assistant';
@@ -72,8 +72,13 @@ export const AIChatMessage: React.FC<AIChatMessageProps> = ({
 
   return (
     <div className="flex justify-start items-start gap-3">
-      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-brand-cyan/18 to-brand-blue/22 border border-brand-cyan/35 flex items-center justify-center shrink-0 mt-0.5 shadow-[0_6px_16px_-8px_var(--brand-cyan-glow)]">
-        <BrandLogoMark size={18} />
+      <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#00D9FF]/50 shrink-0 mt-0.5 shadow-[0_0_16px_-4px_rgba(0,217,255,0.6)]">
+        <img
+          src={robotAvatar}
+          alt="DATA AI AGENT"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+        />
       </div>
       <div className="flex-1 min-w-0 max-w-[94%] rounded-2xl rounded-tl-sm px-4 py-3.5 text-sm leading-relaxed bg-card border border-line text-ink shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px]">

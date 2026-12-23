@@ -23,6 +23,7 @@ import { Download, FileSpreadsheet, Image as ImageIcon } from 'lucide-react';
 import { BiChartPayload, BiChartType } from '../../types/platform';
 import { usePlatform } from '../../context/PlatformContext';
 import { formatCompactNumber, formatNumber } from '../../utils/formatters';
+import { ThemeChartTooltip as BiTooltip } from './AnalyticsCharts';
 
 export const BI_COLORS = ['#3478F6', '#8855FF', '#00D9FF', '#20D6A0', '#7651D6', '#5590FF'];
 
@@ -35,43 +36,6 @@ export const BI_CHART_TYPE_LABELS: Record<BiChartType, string> = {
   area: 'Área',
   heatmap: 'Mapa de calor',
   comparison: 'Comparativo',
-};
-
-interface TooltipEntry {
-  name?: string;
-  value?: number | string;
-  color?: string;
-}
-
-const BiTooltip: React.FC<{
-  active?: boolean;
-  label?: string;
-  payload?: TooltipEntry[];
-}> = ({ active, label, payload }) => {
-  if (!active || !payload || payload.length === 0) return null;
-  return (
-    <div className="rounded-lg bg-card/95 border border-line px-3 py-2 text-xs shadow-xl backdrop-blur">
-      {label !== undefined && label !== '' && (
-        <p className="font-medium text-ink mb-1.5 max-w-[200px] truncate">{String(label)}</p>
-      )}
-      <div className="space-y-1">
-        {payload.map((entry, idx) => (
-          <div key={idx} className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-1.5 text-ink-muted">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color || '#3478F6' }}
-              />
-              {entry.name}
-            </span>
-            <span className="font-mono text-ink tabular-nums">
-              {typeof entry.value === 'number' ? formatNumber(entry.value) : entry.value}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 };
 
 function sanitizeFileName(name: string): string {

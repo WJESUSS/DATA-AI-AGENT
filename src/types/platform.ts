@@ -1,3 +1,14 @@
+import type { AIAgentRole } from './ai';
+
+export type TabularCellValue = string | number | boolean | null;
+export type DataRow = Record<string, TabularCellValue>;
+export type SimpleChartType = 'bar' | 'area' | 'pie';
+
+export interface ChartSeriesLabels {
+  primary: string;
+  secondary?: string;
+}
+
 export type NavRoute =
   | 'overview'
   | 'analysis'
@@ -77,7 +88,7 @@ export interface GeminiDatasetContext {
     sampleValues: string[];
   }[];
   numericStats: NumericColumnStats[];
-  sampleRows: Record<string, string | number | boolean | null>[];
+  sampleRows: DataRow[];
 }
 
 export interface BackendDatasetProfile {
@@ -102,8 +113,8 @@ export interface BackendDatasetProfile {
   columns: DatasetColumn[];
   numericStats: NumericColumnStats[];
   categoricalStats: CategoricalColumnStats[];
-  rows: Record<string, string | number | boolean | null>[];
-  duplicatePreviewRows: Record<string, string | number | boolean | null>[];
+  rows: DataRow[];
+  duplicatePreviewRows: DataRow[];
   geminiContext: GeminiDatasetContext;
 }
 
@@ -183,7 +194,7 @@ export interface TransformPreviewResult {
   changes: TransformChangeItem[];
   warnings: string[];
   columnDiff: TransformColumnDiff[];
-  previewRows: Record<string, string | number | boolean | null>[];
+  previewRows: DataRow[];
   dataset?: BackendDatasetRecord;
 }
 
@@ -201,7 +212,7 @@ export interface DatasetRecord {
   status: 'ready' | 'syncing' | 'error';
   schemaName: string;
   columns: DatasetColumn[];
-  rows: Record<string, string | number | boolean | null>[];
+  rows: DataRow[];
   isUploaded?: boolean;
   isBackendStored?: boolean;
   qualityScore?: number;
@@ -232,8 +243,8 @@ export interface AnalysisRun {
   findings: string[];
   indicators: AnalysisIndicator[];
   chartTitle: string;
-  chartType: 'area' | 'bar' | 'pie';
-  chartSeriesLabels: { primary: string; secondary?: string };
+  chartType: SimpleChartType;
+  chartSeriesLabels: ChartSeriesLabels;
   chartData: ChartPoint[];
   codeSnippet?: { language: 'sql' | 'python'; code: string };
   createdAt: string;
@@ -249,9 +260,9 @@ export interface ChatAttachment {
   title?: string;
   language?: 'sql' | 'python';
   code?: string;
-  chartType?: 'bar' | 'area' | 'pie';
+  chartType?: SimpleChartType;
   chartData?: ChartPoint[];
-  seriesLabels?: { primary: string; secondary?: string };
+  seriesLabels?: ChartSeriesLabels;
   columns?: string[];
   rows?: (string | number)[][];
   metrics?: AnalysisIndicator[];
@@ -289,18 +300,21 @@ export interface ChatSession {
   messages: ChatMessage[];
 }
 
-export interface SqlExecutionRecord {
+export interface SqlExecutionBase {
   id: string;
   title: string;
-  datasetId: string;
   query: string;
   columns: string[];
-  rows: (string | number | boolean | null)[][];
+  rows: TabularCellValue[][];
   rowCount: number;
   executionMs: number;
   executedAt: string;
   status: 'success' | 'error';
   errorMessage?: string;
+}
+
+export interface SqlExecutionRecord extends SqlExecutionBase {
+  datasetId: string;
 }
 
 export interface PythonCell {
@@ -326,10 +340,10 @@ export interface DashboardItem {
   datasetName: string;
   widgetsCount: number;
   updatedAt: string;
-  primaryChartType: 'area' | 'bar' | 'pie';
+  primaryChartType: SimpleChartType;
   kpis: AnalysisIndicator[];
   series: ChartPoint[];
-  seriesLabels: { primary: string; secondary?: string };
+  seriesLabels: ChartSeriesLabels;
 }
 
 export interface ReportItem {
@@ -401,12 +415,7 @@ export interface ApiResult<T> {
 }
 
 /* ---------- Arquitetura Multiagente ---------- */
-export type AgentRoleId =
-  | 'orchestrator'
-  | 'sql_agent'
-  | 'python_agent'
-  | 'viz_agent'
-  | 'analyst_agent';
+export type AgentRoleId = AIAgentRole;
 
 export type StepStatus = 'completed' | 'retried' | 'skipped' | 'failed';
 
@@ -443,14 +452,14 @@ export interface ExecutionPlan {
   pythonArgs?: Record<string, unknown>;
   requiresVisualization: boolean;
   vizGoal?: string;
-  preferredChartType?: 'bar' | 'area' | 'pie';
+  preferredChartType?: SimpleChartType;
   missingDataWarning?: string;
 }
 
 export interface SqlAgentOutput {
   sql: string;
   columns: string[];
-  rows: (string | number | boolean | null)[][];
+  rows: TabularCellValue[][];
   rowCount: number;
   truncated?: boolean;
   executionMs: number;
@@ -468,7 +477,7 @@ export interface PythonAgentOutput {
 
 export interface ChartSpec {
   title: string;
-  chartType: 'bar' | 'area' | 'pie';
+  chartType: SimpleChartType;
   primaryLabel: string;
   data: { label: string; primary: number }[];
 }
@@ -605,22 +614,12 @@ export interface SqlValidationResult {
   tables: string[];
 }
 
-export interface SqlHistoryRecord {
-  id: string;
-  title: string;
+export interface SqlHistoryRecord extends SqlExecutionBase {
   sourceType: 'external' | 'dataset';
   sourceId: string;
   sourceName: string;
   dialect: string;
-  query: string;
-  columns: string[];
-  rows: (string | number | boolean | null)[][];
-  rowCount: number;
   truncated?: boolean;
-  executionMs: number;
-  executedAt: string;
-  status: 'success' | 'error';
-  errorMessage?: string;
   paramsUsed?: string[];
   aiExplanation?: string;
 }
@@ -651,22 +650,14 @@ export interface ActiveSqlSource {
 export interface PythonLabTable {
   title: string;
   columns: string[];
-  rows: (string | number | boolean | null)[][];
+  rows: TabularCellValue[][];
   rowCount?: number;
   truncated?: boolean;
 }
 
-export interface PythonLabChart {
-  title: string;
-  chartType: 'bar' | 'area' | 'pie';
-  primaryLabel: string;
-  data: { label: string; primary: number }[];
-}
+export type PythonLabChart = ChartSpec;
 
-export interface PythonLabMetric {
-  label: string;
-  value: string;
-}
+export type PythonLabMetric = MetricCard;
 
 export interface PythonLabRunRecord {
   id: string;
@@ -860,20 +851,21 @@ export interface BiOverviewResponse {
     zScoreAnomaliesCount: number;
   };
   anomalies: BiAnomaliesInfo;
-  charts: {
-    trend: BiChartPayload | null;
-    area: BiChartPayload | null;
-    categoryBar: BiChartPayload | null;
-    regionPie: BiChartPayload | null;
-    comparison: BiChartPayload | null;
-    histogram: BiChartPayload | null;
-    scatter: BiChartPayload | null;
-    heatmap: BiChartPayload | null;
-  };
+  charts: BiChartBundle;
 }
 
-export interface BiWidgetSpec {
-  id: string;
+export interface BiChartBundle {
+  trend: BiChartPayload | null;
+  area: BiChartPayload | null;
+  categoryBar: BiChartPayload | null;
+  regionPie: BiChartPayload | null;
+  comparison: BiChartPayload | null;
+  histogram: BiChartPayload | null;
+  scatter: BiChartPayload | null;
+  heatmap: BiChartPayload | null;
+}
+
+export interface BiWidgetBase {
   title: string;
   chartType: BiChartType;
   xCol?: string;
@@ -881,6 +873,10 @@ export interface BiWidgetSpec {
   seriesCol?: string;
   agg: BiAggType;
   limit: number;
+}
+
+export interface BiWidgetSpec extends BiWidgetBase {
+  id: string;
   aiRationale?: string;
   question?: string;
 }
@@ -895,24 +891,13 @@ export interface BiSavedDashboard {
   updatedAt: string;
 }
 
-export interface BiAiRecommendation {
-  title: string;
-  chartType: BiChartType;
-  xCol?: string;
-  yCol?: string;
-  seriesCol?: string;
-  agg: BiAggType;
-  limit: number;
+export interface BiAiRecommendation extends BiWidgetBase {
   rationale: string;
   warning?: string;
 }
 
 /* ---------- Módulo Relatórios Executivos ---------- */
-export interface ReportTableBlock {
-  title: string;
-  columns: string[];
-  rows: (string | number)[][];
-}
+export type ReportTableBlock = TableSpec;
 
 export interface ExecutiveReportRecord {
   id: string;
@@ -947,16 +932,7 @@ export interface ExecutiveReportRecord {
   recommendations: string[];
   metrics: { label: string; value: string; delta?: string }[];
   tables: ReportTableBlock[];
-  charts: {
-    trend: BiChartPayload | null;
-    area: BiChartPayload | null;
-    categoryBar: BiChartPayload | null;
-    regionPie: BiChartPayload | null;
-    comparison: BiChartPayload | null;
-    histogram: BiChartPayload | null;
-    scatter: BiChartPayload | null;
-    heatmap: BiChartPayload | null;
-  };
+  charts: BiChartBundle;
   anomalies: BiAnomaliesInfo;
 }
 

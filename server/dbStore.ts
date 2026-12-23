@@ -1,82 +1,31 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { getSessionMetadataCache } from './persistence/sessionCache.ts';
+import { getSessionMetadataCache, type SessionNamespace } from './persistence/sessionCache.ts';
 
-export type DbEngineType = 'postgresql' | 'supabase';
-export type DbPermissionRole = 'viewer' | 'analyst' | 'admin';
+import type {
+  DbConnectionPermissions,
+  DbEngineType,
+  DbPermissionRole,
+  DbSslMode,
+  PublicDbConnection,
+  SqlHistoryRecord,
+} from '../src/types/platform.ts';
 
-export interface DbConnectionPermissions {
-  role: DbPermissionRole;
-  allowOnlySelect: boolean;
-  maxRows: number;
-  timeoutSec: number;
-  allowAiAccess: boolean;
-}
+export type {
+  DbConnectionPermissions,
+  DbEngineType,
+  DbPermissionRole,
+  DbSslMode,
+  PublicDbConnection,
+};
 
-export interface StoredDbConnection {
-  id: string;
+export interface StoredDbConnection extends Omit<PublicDbConnection, 'hasCredentials'> {
   sessionId: string;
-  name: string;
-  engine: DbEngineType;
-  host: string;
-  port: number;
-  database: string;
-  schema: string;
-  sslMode: 'require' | 'verify-ca' | 'verify-full' | 'prefer' | 'disable';
   /** Credenciais criptografadas com AES-256-GCM; nunca enviadas ao frontend */
   encryptedCredentials: string;
-  status: 'connected' | 'error' | 'pending';
-  serverVersion?: string;
-  tableCount?: number;
-  lastChecked?: string;
-  lastError?: string;
-  allowedTables: string[]; // vazio = todas autorizadas; preenchido = somente listadas
-  permissions: DbConnectionPermissions;
-  createdAt: string;
-  updatedAt: string;
 }
 
-/** Versão segura devolvida ao frontend (zero credenciais/senhas/usuários sensíveis) */
-export interface PublicDbConnection {
-  id: string;
-  name: string;
-  engine: DbEngineType;
-  host: string;
-  port: number;
-  database: string;
-  schema: string;
-  sslMode: StoredDbConnection['sslMode'];
-  hasCredentials: boolean;
-  status: StoredDbConnection['status'];
-  serverVersion?: string;
-  tableCount?: number;
-  lastChecked?: string;
-  lastError?: string;
-  allowedTables: string[];
-  permissions: DbConnectionPermissions;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface StoredSqlHistoryEntry {
-  id: string;
-  title: string;
-  sourceType: 'external' | 'dataset';
-  sourceId: string;
-  sourceName: string;
-  dialect: string;
-  query: string;
-  columns: string[];
-  rows: (string | number | boolean | null)[][];
-  rowCount: number;
-  truncated?: boolean;
-  executionMs: number;
-  executedAt: string;
-  status: 'success' | 'error';
-  errorMessage?: string;
-  paramsUsed?: string[];
-  aiExplanation?: string;
-}
+export type StoredSqlHistoryEntry = SqlHistoryRecord;
 
 function getEncryptionKey(secret: string): Buffer {
   return crypto.scryptSync(secret, 'data-ai-agent-db-vault-v1', 32);
@@ -184,26 +133,31 @@ function sessionIdFromDir(sessionDir: string): string {
   return path.basename(sessionDir);
 }
 
+function readSessionItems<T>(sessionDir: string, namespace: SessionNamespace): T[] {
+  return getSessionMetadataCache().get<T[]>(sessionIdFromDir(sessionDir), namespace, []);
+}
+
+function writeSessionItems<T>(
+  sessionDir: string,
+  namespace: SessionNamespace,
+  list: T[],
+  limit: number
+): void {
+  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), namespace, list.slice(0, limit));
+}
+
 export function readConnectionsFile(sessionDir: string): StoredDbConnection[] {
-  return getSessionMetadataCache().get<StoredDbConnection[]>(
-    sessionIdFromDir(sessionDir),
-    'connections',
-    []
-  );
+  return readSessionItems<StoredDbConnection>(sessionDir, 'connections');
 }
 
 export function writeConnectionsFile(sessionDir: string, list: StoredDbConnection[]): void {
-  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), 'connections', list.slice(0, 20));
+  writeSessionItems(sessionDir, 'connections', list, 20);
 }
 
 export function readSqlHistoryFile(sessionDir: string): StoredSqlHistoryEntry[] {
-  return getSessionMetadataCache().get<StoredSqlHistoryEntry[]>(
-    sessionIdFromDir(sessionDir),
-    'sql_history',
-    []
-  );
+  return readSessionItems<StoredSqlHistoryEntry>(sessionDir, 'sql_history');
 }
 
 export function writeSqlHistoryFile(sessionDir: string, list: StoredSqlHistoryEntry[]): void {
-  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), 'sql_history', list.slice(0, 50));
+  writeSessionItems(sessionDir, 'sql_history', list, 50);
 }

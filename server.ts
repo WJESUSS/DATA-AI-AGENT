@@ -46,7 +46,7 @@ import {
   verifyFirebaseIdToken,
   type VerifiedAuthUser,
 } from './server/authGuard.ts';
-import { getSanitizedPythonEnv } from './server/pythonEnv.ts';
+import { getSanitizedPythonEnv, parsePythonStderr } from './server/pythonEnv.ts';
 import { createSlidingRateLimiter } from './server/rateLimiter.ts';
 import { createPersistenceFromEnv } from './server/persistence/index.ts';
 import { configureSessionMetadataCache } from './server/persistence/sessionCache.ts';
@@ -291,16 +291,7 @@ function runPythonProcessor(
       { timeout: 60_000, maxBuffer: 25 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = 'Falha ao processar arquivo com Python/Pandas.';
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          reject(new Error(message));
+          reject(new Error(parsePythonStderr(stderr, 'Falha ao processar arquivo com Python/Pandas.')));
           return;
         }
         try {
@@ -2419,16 +2410,9 @@ function runBiEngine(
       { timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = 'Falha ao calcular visualizações com Python/Pandas.';
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          reject(new Error(message));
+          reject(
+            new Error(parsePythonStderr(stderr, 'Falha ao calcular visualizações com Python/Pandas.'))
+          );
           return;
         }
         try {
@@ -2810,16 +2794,11 @@ function runReportExporter(
       { timeout: 35_000, maxBuffer: 8 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = `Falha ao exportar relatório em ${format.toUpperCase()}.`;
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          reject(new Error(message));
+          reject(
+            new Error(
+              parsePythonStderr(stderr, `Falha ao exportar relatório em ${format.toUpperCase()}.`)
+            )
+          );
           return;
         }
         try {

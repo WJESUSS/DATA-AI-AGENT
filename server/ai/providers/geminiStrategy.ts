@@ -6,9 +6,15 @@ import {
   AIProviderRuntimeConfig,
   ProviderConnectionStatus,
 } from '../schemas/providerConfig.ts';
-import { mapHttpError, normalizeUnknownError } from '../shared/errors.ts';
 import { fetchTransport, HttpTransport } from '../shared/http.ts';
 import { BaseAIProviderStrategy, ProviderCompletion } from './baseStrategy.ts';
+import {
+  assertNonEmptyText,
+  FULL_CAPABILITIES,
+  joinProviderUrl,
+  normalizeTokenUsage,
+  runConnectionProbe,
+} from './shared/providerHelpers.ts';
 
 export interface GeminiInteractionParams {
   apiKey: string;
@@ -51,19 +57,15 @@ function extractUsage(raw: unknown): AITokenUsage | null {
   } | null;
   const usage = record?.usage ?? record?.usage_metadata ?? record?.usageMetadata;
   if (!usage) return null;
-  const input = Number(
-    usage.input_tokens ?? usage.prompt_token_count ?? usage.inputTokenCount ?? 0
+  const normalized = normalizeTokenUsage(
+    usage.input_tokens ?? usage.prompt_token_count ?? usage.inputTokenCount,
+    usage.output_tokens ?? usage.candidates_token_count ?? usage.outputTokenCount,
+    usage.total_tokens ?? usage.total_token_count
   );
-  const output = Number(
-    usage.output_tokens ?? usage.candidates_token_count ?? usage.outputTokenCount ?? 0
-  );
-  const total = Number(usage.total_tokens ?? usage.total_token_count ?? input + output);
-  if (!input && !output && !total) return null;
-  return {
-    input_tokens: input,
-    output_tokens: output,
-    total_tokens: total || input + output,
-  };
+  if (!normalized.input_tokens && !normalized.output_tokens && !normalized.total_tokens) {
+    return null;
+  }
+  return normalized;
 }
 
 export const defaultGeminiTransport: GeminiTransport = async (params) => {
@@ -107,19 +109,7 @@ export class GeminiStrategy extends BaseAIProviderStrategy {
     return {
       provider: this.id,
       models: [this.runtime.model],
-      capabilities: [
-        'text',
-        'json',
-        'analysis',
-        'sql',
-        'python',
-        'interpretation',
-        'report',
-        'reasoning',
-        'tools',
-        'vision',
-        'long_context',
-      ],
+      capabilities: [...FULL_CAPABILITIES],
       supportsJsonMode: true,
       supportsToolCalling: true,
       maxContextTokens: 1_000_000,
@@ -133,10 +123,7 @@ export class GeminiStrategy extends BaseAIProviderStrategy {
     systemInstruction: string;
     prompt: string;
   }): Promise<ProviderCompletion> {
-    const history = params.request.messages
-      .map((m) => `${m.role === 'user' ? 'Usuário' : m.role === 'assistant' ? 'Assistente' : 'Sistema'}: ${m.content}`)
-      .join('\n');
-    const input = [history, params.prompt].filter(Boolean).join('\n\n');
+    const input = this.formatPromptWithHistory(params.request, params.prompt);
 
     const result = await this.transport({
       apiKey: this.runtime.apiKey,
@@ -146,50 +133,26 @@ export class GeminiStrategy extends BaseAIProviderStrategy {
       schema: params.request.jsonSchema,
     });
 
-    if (!result.text.trim()) {
-      throw new Error('Resposta vazia do Gemini.');
-    }
+    const text = assertNonEmptyText(this.id, result.text, 'Resposta vazia do Gemini.');
     return {
-      text: result.text,
+      text,
       model: result.model || this.runtime.model,
       usage: result.usage ?? null,
     };
   }
 
   async checkConnection(): Promise<ProviderConnectionStatus> {
-    const start = performance.now();
-    try {
-      const base = this.runtime.baseUrl.replace(/\/$/, '');
-      const res = await this.httpTransport({
-        method: 'GET',
-        url: `${base}/models?key=${encodeURIComponent(this.runtime.apiKey)}`,
-        timeoutMs: Math.min(this.runtime.timeoutMs, 15_000),
-      });
-      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-      return {
-        provider: this.id,
-        status: 'connected',
-        checkedAt: new Date().toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: 'Conexão validada diretamente com a API do Google Gemini.',
-      };
-    } catch (err) {
-      const normalized = normalizeUnknownError(this.id, err);
-      const status =
-        normalized.kind === 'auth'
-          ? 'auth_error'
-          : normalized.kind === 'rate_limit'
-          ? 'limit_reached'
-          : 'unavailable';
-      return {
-        provider: this.id,
-        status,
-        checkedAt: new Date().toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: normalized.message,
-      };
-    }
+    return runConnectionProbe({
+      provider: this.id,
+      transport: this.httpTransport,
+      url: joinProviderUrl(
+        this.runtime.baseUrl,
+        `/models?key=${encodeURIComponent(this.runtime.apiKey)}`
+      ),
+      timeoutMs: this.runtime.timeoutMs,
+      successMessage: 'Conexão validada diretamente com a API do Google Gemini.',
+      onSuccess: (start, message) => this.buildConnectedStatus(start, message),
+      onError: (err, start) => this.buildFailedConnectionStatus(err, start),
+    });
   }
 }

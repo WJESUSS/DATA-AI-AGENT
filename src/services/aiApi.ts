@@ -6,23 +6,8 @@ import {
   AISettings,
 } from '../types/ai';
 
-import { auth } from './firebase';
 import { parseApiJson } from './apiResponse';
-
-const BASE_HEADERS = {
-  'X-Requested-With': 'XMLHttpRequest',
-};
-
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const user = auth.currentUser;
-  if (!user) return { ...BASE_HEADERS };
-  try {
-    const token = await user.getIdToken();
-    return token ? { ...BASE_HEADERS, Authorization: `Bearer ${token}` } : { ...BASE_HEADERS };
-  } catch {
-    return { ...BASE_HEADERS };
-  }
-}
+import { BASE_API_HEADERS as BASE_HEADERS, getAuthHeaders } from './httpClient';
 
 async function parse<T>(res: Response, fallbackMessage: string): Promise<T> {
   const data = await parseApiJson<T>(res, fallbackMessage);

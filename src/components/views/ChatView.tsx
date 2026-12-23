@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { renderInlineMarkdown } from '../../utils/inlineMarkdown';
 import {
   ChevronDown,
   ChevronUp,
@@ -56,29 +57,6 @@ const TOOL_LABELS: Record<string, string> = {
   chart_spec_builder: 'Geração de gráfico',
   consistency_verifier: 'Auditoria de consistência',
 };
-
-function renderInlineMarkdown(line: string): React.ReactNode[] {
-  return line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={idx} className="font-semibold text-ink">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return (
-        <code
-          key={idx}
-          className="px-1.5 py-0.5 rounded bg-fill-hover font-mono text-[12px] text-brand-blue"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
 
 function renderFormattedText(text: string): React.ReactNode {
   const lines = text.split('\n');

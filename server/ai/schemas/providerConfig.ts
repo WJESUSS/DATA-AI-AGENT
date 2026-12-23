@@ -14,8 +14,12 @@ export const AI_PROVIDER_LABELS: Record<AIProviderId, string> = {
   openai: 'ChatGPT (OpenAI)',
 };
 
+function isMemberOf<T extends string>(allowed: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value);
+}
+
 export function isAIProviderId(value: unknown): value is AIProviderId {
-  return typeof value === 'string' && (AI_PROVIDER_IDS as readonly string[]).includes(value);
+  return isMemberOf(AI_PROVIDER_IDS, value);
 }
 
 export type AICapability =
@@ -79,7 +83,7 @@ export const AI_AGENT_ROLES: readonly AIAgentRole[] = [
 ] as const;
 
 export function isAIAgentRole(value: unknown): value is AIAgentRole {
-  return typeof value === 'string' && (AI_AGENT_ROLES as readonly string[]).includes(value);
+  return isMemberOf(AI_AGENT_ROLES, value);
 }
 
 export type ProviderConnectionState =
@@ -90,28 +94,26 @@ export type ProviderConnectionState =
   | 'auth_error'
   | 'unknown';
 
-export interface AIProviderConfig {
+export interface AIProviderCoreConfig {
   id: AIProviderId;
-  label: string;
-  enabled: boolean;
   model: string;
-  apiKeyEnv: string;
   baseUrl: string;
-  priority: number;
-  maxRequestsPerDay: number;
-  monthlyBudgetUsd: number;
   inputCostPerMillion: number;
   outputCostPerMillion: number;
 }
 
-export interface AIProviderRuntimeConfig {
-  id: AIProviderId;
-  model: string;
+export interface AIProviderConfig extends AIProviderCoreConfig {
+  label: string;
+  enabled: boolean;
+  apiKeyEnv: string;
+  priority: number;
+  maxRequestsPerDay: number;
+  monthlyBudgetUsd: number;
+}
+
+export interface AIProviderRuntimeConfig extends AIProviderCoreConfig {
   apiKey: string;
-  baseUrl: string;
   timeoutMs: number;
-  inputCostPerMillion: number;
-  outputCostPerMillion: number;
 }
 
 export interface AICapabilities {

@@ -18,69 +18,96 @@ function envValue(name: string): string | undefined {
   return value || undefined;
 }
 
+const DEFAULT_PROVIDER_LIMITS = {
+  enabled: true,
+  maxRequestsPerDay: 500,
+  monthlyBudgetUsd: 20,
+} as const;
+
+const ALLOWED_MODES = ['manual', 'auto', 'compare'] as const;
+const ALLOWED_SHARING_POLICIES = ['blocked', 'ask', 'allowed'] as const;
+const COMPARISON_WEIGHT_KEYS = ['content', 'numbers', 'structure', 'length', 'latency'] as const;
+
+function buildDefaultProviderConfig(params: {
+  id: AIProviderId;
+  label: string;
+  modelEnv: string;
+  defaultModel: string;
+  apiKeyEnv: string;
+  baseUrlEnv: string;
+  defaultBaseUrl: string;
+  priority: number;
+  inputCostPerMillion: number;
+  outputCostPerMillion: number;
+}): AIProviderConfig {
+  return {
+    id: params.id,
+    label: params.label,
+    ...DEFAULT_PROVIDER_LIMITS,
+    model: envValue(params.modelEnv) ?? params.defaultModel,
+    apiKeyEnv: params.apiKeyEnv,
+    baseUrl: envValue(params.baseUrlEnv) ?? params.defaultBaseUrl,
+    priority: params.priority,
+    inputCostPerMillion: params.inputCostPerMillion,
+    outputCostPerMillion: params.outputCostPerMillion,
+  };
+}
+
 export function defaultAISettings(): AISettings {
   const providers = {
-    gemini: {
+    gemini: buildDefaultProviderConfig({
       id: 'gemini',
       label: 'Google Gemini',
-      enabled: true,
-      model: envValue('GEMINI_MODEL') ?? 'gemini-helium',
+      modelEnv: 'GEMINI_MODEL',
+      defaultModel: 'gemini-helium',
       apiKeyEnv: 'GEMINI_API_KEY',
-      baseUrl: envValue('GEMINI_BASE_URL') ?? 'https://generativelanguage.googleapis.com/v1beta',
+      baseUrlEnv: 'GEMINI_BASE_URL',
+      defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
       priority: 8,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 0.15,
       outputCostPerMillion: 0.6,
-    },
-    claude: {
+    }),
+    claude: buildDefaultProviderConfig({
       id: 'claude',
       label: 'Claude (Anthropic)',
-      enabled: true,
-      model: envValue('ANTHROPIC_MODEL') ?? 'claude-sonnet-4-5',
+      modelEnv: 'ANTHROPIC_MODEL',
+      defaultModel: 'claude-sonnet-4-5',
       apiKeyEnv: 'ANTHROPIC_API_KEY',
-      baseUrl: envValue('ANTHROPIC_BASE_URL') ?? 'https://api.anthropic.com',
+      baseUrlEnv: 'ANTHROPIC_BASE_URL',
+      defaultBaseUrl: 'https://api.anthropic.com',
       priority: 7,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 3,
       outputCostPerMillion: 15,
-    },
-    deepseek: {
+    }),
+    deepseek: buildDefaultProviderConfig({
       id: 'deepseek',
       label: 'DeepSeek',
-      enabled: true,
-      model: envValue('DEEPSEEK_MODEL') ?? 'deepseek-chat',
+      modelEnv: 'DEEPSEEK_MODEL',
+      defaultModel: 'deepseek-chat',
       apiKeyEnv: 'DEEPSEEK_API_KEY',
-      baseUrl: envValue('DEEPSEEK_BASE_URL') ?? 'https://api.deepseek.com',
+      baseUrlEnv: 'DEEPSEEK_BASE_URL',
+      defaultBaseUrl: 'https://api.deepseek.com',
       priority: 6,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 0.27,
       outputCostPerMillion: 1.1,
-    },
-    openai: {
+    }),
+    openai: buildDefaultProviderConfig({
       id: 'openai',
       label: 'ChatGPT (OpenAI)',
-      enabled: true,
-      model: envValue('OPENAI_MODEL') ?? 'gpt-4o-mini',
+      modelEnv: 'OPENAI_MODEL',
+      defaultModel: 'gpt-4o-mini',
       apiKeyEnv: 'OPENAI_API_KEY',
-      baseUrl: envValue('OPENAI_BASE_URL') ?? 'https://api.openai.com/v1',
+      baseUrlEnv: 'OPENAI_BASE_URL',
+      defaultBaseUrl: 'https://api.openai.com/v1',
       priority: 7,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 0.15,
       outputCostPerMillion: 0.6,
-    },
+    }),
   } satisfies Record<AIProviderId, AIProviderConfig>;
 
-  const agentAssignments = {
-    orchestrator: 'auto',
-    sql_agent: 'auto',
-    python_agent: 'auto',
-    viz_agent: 'auto',
-    analyst_agent: 'auto',
-  } satisfies Record<AIAgentRole, AIProviderId | 'auto'>;
+  const agentAssignments = Object.fromEntries(
+    AI_AGENT_ROLES.map((role) => [role, 'auto'])
+  ) as Record<AIAgentRole, AIProviderId | 'auto'>;
 
   return {
     mode: 'auto',
@@ -137,6 +164,86 @@ function sanitizeProviderConfig(
   };
 }
 
+function pickAllowed<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function mergeAgentAssignments(
+  base: AISettings['agentAssignments'],
+  incoming: unknown
+): AISettings['agentAssignments'] {
+  const result = { ...base };
+  if (incoming && typeof incoming === 'object') {
+    for (const [role, value] of Object.entries(incoming)) {
+      if (isAIAgentRole(role) && (value === 'auto' || isAIProviderId(value))) {
+        result[role] = value;
+      }
+    }
+  }
+  return result;
+}
+
+function mergeRoutingRules(
+  base: AISettings['routingRules'],
+  incoming: unknown
+): AISettings['routingRules'] {
+  const result: Partial<Record<AITaskCategory, AIProviderId[]>> = { ...base };
+  if (incoming && typeof incoming === 'object') {
+    const record = incoming as Partial<Record<AITaskCategory, unknown>>;
+    for (const category of AI_TASK_CATEGORIES) {
+      const list = record[category];
+      if (Array.isArray(list)) {
+        result[category] = list.filter(isAIProviderId);
+      }
+    }
+  }
+  return result;
+}
+
+function mergeComparisonWeights(
+  base: AISettings['comparisonWeights'],
+  incoming: Partial<AISettings['comparisonWeights']> | undefined
+): AISettings['comparisonWeights'] {
+  if (!incoming || typeof incoming !== 'object') return { ...base };
+  const result = { ...base };
+  for (const key of COMPARISON_WEIGHT_KEYS) {
+    result[key] = clampNumber(incoming[key], 0, 1, base[key]);
+  }
+  return result;
+}
+
+function mergeSettings(base: AISettings, patch: Partial<AISettings>): AISettings {
+  const providers = {} as Record<AIProviderId, AIProviderConfig>;
+  const incomingProviders =
+    patch.providers && typeof patch.providers === 'object' ? patch.providers : undefined;
+  for (const id of AI_PROVIDER_IDS) {
+    providers[id] = sanitizeProviderConfig(
+      base.providers[id],
+      incomingProviders?.[id] as Partial<AIProviderConfig> | undefined
+    );
+  }
+
+  return {
+    ...base,
+    mode: pickAllowed(patch.mode, ALLOWED_MODES, base.mode),
+    defaultProvider: isAIProviderId(patch.defaultProvider)
+      ? patch.defaultProvider
+      : base.defaultProvider,
+    providers,
+    agentAssignments: mergeAgentAssignments(base.agentAssignments, patch.agentAssignments),
+    routingRules: mergeRoutingRules(base.routingRules, patch.routingRules),
+    allowFallback:
+      typeof patch.allowFallback === 'boolean' ? patch.allowFallback : base.allowFallback,
+    sharingPolicy: pickAllowed(patch.sharingPolicy, ALLOWED_SHARING_POLICIES, base.sharingPolicy),
+    requestTimeoutMs: Math.round(
+      clampNumber(patch.requestTimeoutMs, 5_000, 180_000, base.requestTimeoutMs)
+    ),
+    comparisonWeights: mergeComparisonWeights(base.comparisonWeights, patch.comparisonWeights),
+  };
+}
+
 /**
  * Persistência server-side apenas de configurações NÃO sensíveis.
  * Chaves de API vivem exclusivamente em variáveis de ambiente.
@@ -153,76 +260,15 @@ export class ProviderSettingsStore {
     let persisted: Partial<AISettings> = {};
     try {
       if (fs.existsSync(this.filePath)) {
-        persisted = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as Partial<AISettings>;
+        const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          persisted = parsed as Partial<AISettings>;
+        }
       }
     } catch {
       persisted = {};
     }
-
-    const providers = {} as Record<AIProviderId, AIProviderConfig>;
-    for (const id of AI_PROVIDER_IDS) {
-      providers[id] = sanitizeProviderConfig(
-        defaults.providers[id],
-        persisted.providers?.[id] as Partial<AIProviderConfig> | undefined
-      );
-    }
-
-    const agentAssignments = { ...defaults.agentAssignments };
-    if (persisted.agentAssignments && typeof persisted.agentAssignments === 'object') {
-      for (const [role, value] of Object.entries(persisted.agentAssignments)) {
-        if (isAIAgentRole(role) && (value === 'auto' || isAIProviderId(value))) {
-          agentAssignments[role] = value;
-        }
-      }
-    }
-
-    const routingRules: Partial<Record<AITaskCategory, AIProviderId[]>> = {};
-    if (persisted.routingRules && typeof persisted.routingRules === 'object') {
-      for (const category of AI_TASK_CATEGORIES) {
-        const list = persisted.routingRules[category];
-        if (Array.isArray(list)) {
-          routingRules[category] = list.filter(isAIProviderId);
-        }
-      }
-    }
-
-    const mode =
-      persisted.mode === 'manual' || persisted.mode === 'auto' || persisted.mode === 'compare'
-        ? persisted.mode
-        : defaults.mode;
-
-    const sharingPolicy =
-      persisted.sharingPolicy === 'blocked' ||
-      persisted.sharingPolicy === 'ask' ||
-      persisted.sharingPolicy === 'allowed'
-        ? persisted.sharingPolicy
-        : defaults.sharingPolicy;
-
-    return {
-      ...defaults,
-      mode,
-      defaultProvider: isAIProviderId(persisted.defaultProvider)
-        ? persisted.defaultProvider
-        : defaults.defaultProvider,
-      providers,
-      agentAssignments,
-      routingRules,
-      allowFallback:
-        typeof persisted.allowFallback === 'boolean'
-          ? persisted.allowFallback
-          : defaults.allowFallback,
-      sharingPolicy,
-      requestTimeoutMs: Math.round(
-        clampNumber(persisted.requestTimeoutMs, 5_000, 180_000, defaults.requestTimeoutMs)
-      ),
-      comparisonWeights: {
-        content: clampNumber(persisted.comparisonWeights?.content, 0, 1, defaults.comparisonWeights.content),
-        numbers: clampNumber(persisted.comparisonWeights?.numbers, 0, 1, defaults.comparisonWeights.numbers),
-        structure: clampNumber(persisted.comparisonWeights?.structure, 0, 1, defaults.comparisonWeights.structure),
-        length: clampNumber(persisted.comparisonWeights?.length, 0, 1, defaults.comparisonWeights.length),
-        latency: clampNumber(persisted.comparisonWeights?.latency, 0, 1, defaults.comparisonWeights.latency),
-      },
-    };
+    return mergeSettings(defaults, persisted);
   }
 
   get(): AISettings {
@@ -234,65 +280,7 @@ export class ProviderSettingsStore {
   }
 
   update(patch: Partial<AISettings>): AISettings {
-    const current = this.settings;
-    const providers = { ...current.providers };
-    if (patch.providers && typeof patch.providers === 'object') {
-      for (const id of AI_PROVIDER_IDS) {
-        const incoming = patch.providers[id];
-        if (incoming) providers[id] = sanitizeProviderConfig(providers[id], incoming);
-      }
-    }
-
-    const agentAssignments = { ...current.agentAssignments };
-    if (patch.agentAssignments && typeof patch.agentAssignments === 'object') {
-      for (const [role, value] of Object.entries(patch.agentAssignments)) {
-        if (isAIAgentRole(role) && (value === 'auto' || isAIProviderId(value))) {
-          agentAssignments[role] = value;
-        }
-      }
-    }
-
-    const routingRules = { ...current.routingRules };
-    if (patch.routingRules && typeof patch.routingRules === 'object') {
-      for (const category of AI_TASK_CATEGORIES) {
-        const list = patch.routingRules[category];
-        if (Array.isArray(list)) routingRules[category] = list.filter(isAIProviderId);
-      }
-    }
-
-    this.settings = {
-      ...current,
-      mode:
-        patch.mode === 'manual' || patch.mode === 'auto' || patch.mode === 'compare'
-          ? patch.mode
-          : current.mode,
-      defaultProvider: isAIProviderId(patch.defaultProvider)
-        ? patch.defaultProvider
-        : current.defaultProvider,
-      providers,
-      agentAssignments,
-      routingRules,
-      allowFallback:
-        typeof patch.allowFallback === 'boolean' ? patch.allowFallback : current.allowFallback,
-      sharingPolicy:
-        patch.sharingPolicy === 'blocked' || patch.sharingPolicy === 'ask'
-          ? patch.sharingPolicy
-          : patch.sharingPolicy === 'allowed'
-          ? 'allowed'
-          : current.sharingPolicy,
-      requestTimeoutMs: Math.round(
-        clampNumber(patch.requestTimeoutMs, 5_000, 180_000, current.requestTimeoutMs)
-      ),
-      comparisonWeights: patch.comparisonWeights
-        ? {
-            content: clampNumber(patch.comparisonWeights.content, 0, 1, current.comparisonWeights.content),
-            numbers: clampNumber(patch.comparisonWeights.numbers, 0, 1, current.comparisonWeights.numbers),
-            structure: clampNumber(patch.comparisonWeights.structure, 0, 1, current.comparisonWeights.structure),
-            length: clampNumber(patch.comparisonWeights.length, 0, 1, current.comparisonWeights.length),
-            latency: clampNumber(patch.comparisonWeights.latency, 0, 1, current.comparisonWeights.latency),
-          }
-        : current.comparisonWeights,
-    };
+    this.settings = mergeSettings(this.settings, patch);
     this.persist();
     return this.get();
   }
@@ -304,10 +292,18 @@ export class ProviderSettingsStore {
   }
 
   private persist(): void {
+    const dir = path.dirname(this.filePath);
+    const tempPath = `${this.filePath}.tmp-${process.pid}-${Date.now()}`;
     try {
-      fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify(this.settings, null, 2), 'utf-8');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(tempPath, JSON.stringify(this.settings, null, 2), 'utf-8');
+      fs.renameSync(tempPath, this.filePath);
     } catch {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // Falha ao limpar temporário não deve interromper o fluxo.
+      }
       // Persistência é best-effort; a configuração continua válida em memória.
     }
   }

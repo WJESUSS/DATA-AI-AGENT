@@ -1,6 +1,6 @@
 // server.ts
 import "dotenv/config";
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
 import fs12 from "node:fs";
 import os from "node:os";
@@ -18,6 +18,18 @@ import { GoogleGenAI } from "@google/genai";
 var DEFAULT_ANALYTICS_SCRIPT = path.resolve(process.cwd(), "python", "analytics_tools.py");
 var GEMINI_MODEL = "gemini-helium";
 var MAX_TOOL_ITERATIONS = 5;
+var FILTER_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    column: { type: "string" },
+    op: {
+      type: "string",
+      enum: ["eq", "neq", "contains", "gt", "gte", "lt", "lte", "is_null", "not_null"]
+    },
+    value: { type: "string" }
+  },
+  required: ["column", "op"]
+};
 var GEMINI_TOOLS = [
   {
     type: "function",
@@ -75,15 +87,7 @@ var GEMINI_TOOLS = [
         filters: {
           type: "array",
           description: "Filtros opcionais antes de agregar.",
-          items: {
-            type: "object",
-            properties: {
-              column: { type: "string" },
-              op: { type: "string", enum: ["eq", "neq", "contains", "gt", "gte", "lt", "lte", "is_null", "not_null"] },
-              value: { type: "string" }
-            },
-            required: ["column", "op"]
-          }
+          items: FILTER_ITEM_SCHEMA
         }
       },
       required: ["agg"]
@@ -144,15 +148,7 @@ var GEMINI_TOOLS = [
         limit: { type: "number" },
         filters: {
           type: "array",
-          items: {
-            type: "object",
-            properties: {
-              column: { type: "string" },
-              op: { type: "string", enum: ["eq", "neq", "contains", "gt", "gte", "lt", "lte", "is_null", "not_null"] },
-              value: { type: "string" }
-            },
-            required: ["column", "op"]
-          }
+          items: FILTER_ITEM_SCHEMA
         }
       }
     }
@@ -483,8 +479,11 @@ var AI_PROVIDER_IDS = [
   "deepseek",
   "openai"
 ];
+function isMemberOf(allowed, value) {
+  return typeof value === "string" && allowed.includes(value);
+}
 function isAIProviderId(value) {
-  return typeof value === "string" && AI_PROVIDER_IDS.includes(value);
+  return isMemberOf(AI_PROVIDER_IDS, value);
 }
 var AI_TASK_CATEGORIES = [
   "general_question",
@@ -503,7 +502,7 @@ var AI_AGENT_ROLES = [
   "analyst_agent"
 ];
 function isAIAgentRole(value) {
-  return typeof value === "string" && AI_AGENT_ROLES.includes(value);
+  return isMemberOf(AI_AGENT_ROLES, value);
 }
 
 // server/ai/shared/errors.ts
@@ -815,68 +814,81 @@ function envValue(name) {
   const value = process.env[name]?.trim();
   return value || void 0;
 }
+var DEFAULT_PROVIDER_LIMITS = {
+  enabled: true,
+  maxRequestsPerDay: 500,
+  monthlyBudgetUsd: 20
+};
+var ALLOWED_MODES = ["manual", "auto", "compare"];
+var ALLOWED_SHARING_POLICIES = ["blocked", "ask", "allowed"];
+var COMPARISON_WEIGHT_KEYS = ["content", "numbers", "structure", "length", "latency"];
+function buildDefaultProviderConfig(params) {
+  return {
+    id: params.id,
+    label: params.label,
+    ...DEFAULT_PROVIDER_LIMITS,
+    model: envValue(params.modelEnv) ?? params.defaultModel,
+    apiKeyEnv: params.apiKeyEnv,
+    baseUrl: envValue(params.baseUrlEnv) ?? params.defaultBaseUrl,
+    priority: params.priority,
+    inputCostPerMillion: params.inputCostPerMillion,
+    outputCostPerMillion: params.outputCostPerMillion
+  };
+}
 function defaultAISettings() {
   const providers = {
-    gemini: {
+    gemini: buildDefaultProviderConfig({
       id: "gemini",
       label: "Google Gemini",
-      enabled: true,
-      model: envValue("GEMINI_MODEL") ?? "gemini-helium",
+      modelEnv: "GEMINI_MODEL",
+      defaultModel: "gemini-helium",
       apiKeyEnv: "GEMINI_API_KEY",
-      baseUrl: envValue("GEMINI_BASE_URL") ?? "https://generativelanguage.googleapis.com/v1beta",
+      baseUrlEnv: "GEMINI_BASE_URL",
+      defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
       priority: 8,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 0.15,
       outputCostPerMillion: 0.6
-    },
-    claude: {
+    }),
+    claude: buildDefaultProviderConfig({
       id: "claude",
       label: "Claude (Anthropic)",
-      enabled: true,
-      model: envValue("ANTHROPIC_MODEL") ?? "claude-sonnet-4-5",
+      modelEnv: "ANTHROPIC_MODEL",
+      defaultModel: "claude-sonnet-4-5",
       apiKeyEnv: "ANTHROPIC_API_KEY",
-      baseUrl: envValue("ANTHROPIC_BASE_URL") ?? "https://api.anthropic.com",
+      baseUrlEnv: "ANTHROPIC_BASE_URL",
+      defaultBaseUrl: "https://api.anthropic.com",
       priority: 7,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 3,
       outputCostPerMillion: 15
-    },
-    deepseek: {
+    }),
+    deepseek: buildDefaultProviderConfig({
       id: "deepseek",
       label: "DeepSeek",
-      enabled: true,
-      model: envValue("DEEPSEEK_MODEL") ?? "deepseek-chat",
+      modelEnv: "DEEPSEEK_MODEL",
+      defaultModel: "deepseek-chat",
       apiKeyEnv: "DEEPSEEK_API_KEY",
-      baseUrl: envValue("DEEPSEEK_BASE_URL") ?? "https://api.deepseek.com",
+      baseUrlEnv: "DEEPSEEK_BASE_URL",
+      defaultBaseUrl: "https://api.deepseek.com",
       priority: 6,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 0.27,
       outputCostPerMillion: 1.1
-    },
-    openai: {
+    }),
+    openai: buildDefaultProviderConfig({
       id: "openai",
       label: "ChatGPT (OpenAI)",
-      enabled: true,
-      model: envValue("OPENAI_MODEL") ?? "gpt-4o-mini",
+      modelEnv: "OPENAI_MODEL",
+      defaultModel: "gpt-4o-mini",
       apiKeyEnv: "OPENAI_API_KEY",
-      baseUrl: envValue("OPENAI_BASE_URL") ?? "https://api.openai.com/v1",
+      baseUrlEnv: "OPENAI_BASE_URL",
+      defaultBaseUrl: "https://api.openai.com/v1",
       priority: 7,
-      maxRequestsPerDay: 500,
-      monthlyBudgetUsd: 20,
       inputCostPerMillion: 0.15,
       outputCostPerMillion: 0.6
-    }
+    })
   };
-  const agentAssignments = {
-    orchestrator: "auto",
-    sql_agent: "auto",
-    python_agent: "auto",
-    viz_agent: "auto",
-    analyst_agent: "auto"
-  };
+  const agentAssignments = Object.fromEntries(
+    AI_AGENT_ROLES.map((role) => [role, "auto"])
+  );
   return {
     mode: "auto",
     defaultProvider: "gemini",
@@ -922,6 +934,65 @@ function sanitizeProviderConfig(base, patch) {
     )
   };
 }
+function pickAllowed(value, allowed, fallback) {
+  return typeof value === "string" && allowed.includes(value) ? value : fallback;
+}
+function mergeAgentAssignments(base, incoming) {
+  const result = { ...base };
+  if (incoming && typeof incoming === "object") {
+    for (const [role, value] of Object.entries(incoming)) {
+      if (isAIAgentRole(role) && (value === "auto" || isAIProviderId(value))) {
+        result[role] = value;
+      }
+    }
+  }
+  return result;
+}
+function mergeRoutingRules(base, incoming) {
+  const result = { ...base };
+  if (incoming && typeof incoming === "object") {
+    const record = incoming;
+    for (const category of AI_TASK_CATEGORIES) {
+      const list = record[category];
+      if (Array.isArray(list)) {
+        result[category] = list.filter(isAIProviderId);
+      }
+    }
+  }
+  return result;
+}
+function mergeComparisonWeights(base, incoming) {
+  if (!incoming || typeof incoming !== "object") return { ...base };
+  const result = { ...base };
+  for (const key of COMPARISON_WEIGHT_KEYS) {
+    result[key] = clampNumber(incoming[key], 0, 1, base[key]);
+  }
+  return result;
+}
+function mergeSettings(base, patch) {
+  const providers = {};
+  const incomingProviders = patch.providers && typeof patch.providers === "object" ? patch.providers : void 0;
+  for (const id of AI_PROVIDER_IDS) {
+    providers[id] = sanitizeProviderConfig(
+      base.providers[id],
+      incomingProviders?.[id]
+    );
+  }
+  return {
+    ...base,
+    mode: pickAllowed(patch.mode, ALLOWED_MODES, base.mode),
+    defaultProvider: isAIProviderId(patch.defaultProvider) ? patch.defaultProvider : base.defaultProvider,
+    providers,
+    agentAssignments: mergeAgentAssignments(base.agentAssignments, patch.agentAssignments),
+    routingRules: mergeRoutingRules(base.routingRules, patch.routingRules),
+    allowFallback: typeof patch.allowFallback === "boolean" ? patch.allowFallback : base.allowFallback,
+    sharingPolicy: pickAllowed(patch.sharingPolicy, ALLOWED_SHARING_POLICIES, base.sharingPolicy),
+    requestTimeoutMs: Math.round(
+      clampNumber(patch.requestTimeoutMs, 5e3, 18e4, base.requestTimeoutMs)
+    ),
+    comparisonWeights: mergeComparisonWeights(base.comparisonWeights, patch.comparisonWeights)
+  };
+}
 var ProviderSettingsStore = class {
   constructor(filePath = defaultSettingsFilePath()) {
     this.filePath = filePath;
@@ -932,57 +1003,15 @@ var ProviderSettingsStore = class {
     let persisted = {};
     try {
       if (fs2.existsSync(this.filePath)) {
-        persisted = JSON.parse(fs2.readFileSync(this.filePath, "utf-8"));
+        const parsed = JSON.parse(fs2.readFileSync(this.filePath, "utf-8"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          persisted = parsed;
+        }
       }
     } catch {
       persisted = {};
     }
-    const providers = {};
-    for (const id of AI_PROVIDER_IDS) {
-      providers[id] = sanitizeProviderConfig(
-        defaults.providers[id],
-        persisted.providers?.[id]
-      );
-    }
-    const agentAssignments = { ...defaults.agentAssignments };
-    if (persisted.agentAssignments && typeof persisted.agentAssignments === "object") {
-      for (const [role, value] of Object.entries(persisted.agentAssignments)) {
-        if (isAIAgentRole(role) && (value === "auto" || isAIProviderId(value))) {
-          agentAssignments[role] = value;
-        }
-      }
-    }
-    const routingRules = {};
-    if (persisted.routingRules && typeof persisted.routingRules === "object") {
-      for (const category of AI_TASK_CATEGORIES) {
-        const list = persisted.routingRules[category];
-        if (Array.isArray(list)) {
-          routingRules[category] = list.filter(isAIProviderId);
-        }
-      }
-    }
-    const mode = persisted.mode === "manual" || persisted.mode === "auto" || persisted.mode === "compare" ? persisted.mode : defaults.mode;
-    const sharingPolicy = persisted.sharingPolicy === "blocked" || persisted.sharingPolicy === "ask" || persisted.sharingPolicy === "allowed" ? persisted.sharingPolicy : defaults.sharingPolicy;
-    return {
-      ...defaults,
-      mode,
-      defaultProvider: isAIProviderId(persisted.defaultProvider) ? persisted.defaultProvider : defaults.defaultProvider,
-      providers,
-      agentAssignments,
-      routingRules,
-      allowFallback: typeof persisted.allowFallback === "boolean" ? persisted.allowFallback : defaults.allowFallback,
-      sharingPolicy,
-      requestTimeoutMs: Math.round(
-        clampNumber(persisted.requestTimeoutMs, 5e3, 18e4, defaults.requestTimeoutMs)
-      ),
-      comparisonWeights: {
-        content: clampNumber(persisted.comparisonWeights?.content, 0, 1, defaults.comparisonWeights.content),
-        numbers: clampNumber(persisted.comparisonWeights?.numbers, 0, 1, defaults.comparisonWeights.numbers),
-        structure: clampNumber(persisted.comparisonWeights?.structure, 0, 1, defaults.comparisonWeights.structure),
-        length: clampNumber(persisted.comparisonWeights?.length, 0, 1, defaults.comparisonWeights.length),
-        latency: clampNumber(persisted.comparisonWeights?.latency, 0, 1, defaults.comparisonWeights.latency)
-      }
-    };
+    return mergeSettings(defaults, persisted);
   }
   get() {
     return structuredClone(this.settings);
@@ -991,49 +1020,7 @@ var ProviderSettingsStore = class {
     return { ...this.settings.providers[id] };
   }
   update(patch) {
-    const current = this.settings;
-    const providers = { ...current.providers };
-    if (patch.providers && typeof patch.providers === "object") {
-      for (const id of AI_PROVIDER_IDS) {
-        const incoming = patch.providers[id];
-        if (incoming) providers[id] = sanitizeProviderConfig(providers[id], incoming);
-      }
-    }
-    const agentAssignments = { ...current.agentAssignments };
-    if (patch.agentAssignments && typeof patch.agentAssignments === "object") {
-      for (const [role, value] of Object.entries(patch.agentAssignments)) {
-        if (isAIAgentRole(role) && (value === "auto" || isAIProviderId(value))) {
-          agentAssignments[role] = value;
-        }
-      }
-    }
-    const routingRules = { ...current.routingRules };
-    if (patch.routingRules && typeof patch.routingRules === "object") {
-      for (const category of AI_TASK_CATEGORIES) {
-        const list = patch.routingRules[category];
-        if (Array.isArray(list)) routingRules[category] = list.filter(isAIProviderId);
-      }
-    }
-    this.settings = {
-      ...current,
-      mode: patch.mode === "manual" || patch.mode === "auto" || patch.mode === "compare" ? patch.mode : current.mode,
-      defaultProvider: isAIProviderId(patch.defaultProvider) ? patch.defaultProvider : current.defaultProvider,
-      providers,
-      agentAssignments,
-      routingRules,
-      allowFallback: typeof patch.allowFallback === "boolean" ? patch.allowFallback : current.allowFallback,
-      sharingPolicy: patch.sharingPolicy === "blocked" || patch.sharingPolicy === "ask" ? patch.sharingPolicy : patch.sharingPolicy === "allowed" ? "allowed" : current.sharingPolicy,
-      requestTimeoutMs: Math.round(
-        clampNumber(patch.requestTimeoutMs, 5e3, 18e4, current.requestTimeoutMs)
-      ),
-      comparisonWeights: patch.comparisonWeights ? {
-        content: clampNumber(patch.comparisonWeights.content, 0, 1, current.comparisonWeights.content),
-        numbers: clampNumber(patch.comparisonWeights.numbers, 0, 1, current.comparisonWeights.numbers),
-        structure: clampNumber(patch.comparisonWeights.structure, 0, 1, current.comparisonWeights.structure),
-        length: clampNumber(patch.comparisonWeights.length, 0, 1, current.comparisonWeights.length),
-        latency: clampNumber(patch.comparisonWeights.latency, 0, 1, current.comparisonWeights.latency)
-      } : current.comparisonWeights
-    };
+    this.settings = mergeSettings(this.settings, patch);
     this.persist();
     return this.get();
   }
@@ -1043,10 +1030,17 @@ var ProviderSettingsStore = class {
     return { ...this.settings.providers[id] };
   }
   persist() {
+    const dir = path2.dirname(this.filePath);
+    const tempPath = `${this.filePath}.tmp-${process.pid}-${Date.now()}`;
     try {
-      fs2.mkdirSync(path2.dirname(this.filePath), { recursive: true });
-      fs2.writeFileSync(this.filePath, JSON.stringify(this.settings, null, 2), "utf-8");
+      fs2.mkdirSync(dir, { recursive: true });
+      fs2.writeFileSync(tempPath, JSON.stringify(this.settings, null, 2), "utf-8");
+      fs2.renameSync(tempPath, this.filePath);
     } catch {
+      try {
+        if (fs2.existsSync(tempPath)) fs2.unlinkSync(tempPath);
+      } catch {
+      }
     }
   }
 };
@@ -1077,6 +1071,9 @@ function todayKey() {
 function monthKey() {
   return (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
 }
+function roundUsd(value) {
+  return Math.round(value * 1e6) / 1e6;
+}
 function defaultUsageFilePath() {
   return path3.resolve(process.cwd(), "data", "ai", "usage.json");
 }
@@ -1096,25 +1093,27 @@ var UsageTracker = class {
     }
     return { dateKey: todayKey(), monthKey: monthKey(), providers: {} };
   }
+  resetProviders(reset) {
+    for (const id of AI_PROVIDER_IDS) {
+      const st = this.state.providers[id];
+      if (st) reset(st);
+    }
+  }
   rolloverWindows() {
     let changed = false;
     if (this.state.dateKey !== todayKey()) {
       this.state.dateKey = todayKey();
-      for (const id of AI_PROVIDER_IDS) {
-        const st = this.state.providers[id];
-        if (st) {
-          st.requestsToday = 0;
-          st.costTodayUsd = 0;
-        }
-      }
+      this.resetProviders((st) => {
+        st.requestsToday = 0;
+        st.costTodayUsd = 0;
+      });
       changed = true;
     }
     if (this.state.monthKey !== monthKey()) {
       this.state.monthKey = monthKey();
-      for (const id of AI_PROVIDER_IDS) {
-        const st = this.state.providers[id];
-        if (st) st.monthlyCostUsd = 0;
-      }
+      this.resetProviders((st) => {
+        st.monthlyCostUsd = 0;
+      });
       changed = true;
     }
     if (changed) this.persist();
@@ -1133,13 +1132,13 @@ var UsageTracker = class {
       failures: st.failures,
       totalInputTokens: st.totalInputTokens,
       totalOutputTokens: st.totalOutputTokens,
-      estimatedCostUsd: Math.round(st.estimatedCostUsd * 1e6) / 1e6,
+      estimatedCostUsd: roundUsd(st.estimatedCostUsd),
       avgLatencyMs: st.calls > 0 ? Math.round(st.totalLatencyMs / st.calls) : 0,
       lastLatencyMs: st.lastLatencyMs,
       lastError: st.lastError,
       lastUsedAt: st.lastUsedAt,
       requestsToday: st.requestsToday,
-      costTodayUsd: Math.round(st.costTodayUsd * 1e6) / 1e6
+      costTodayUsd: roundUsd(st.costTodayUsd)
     };
   }
   checkLimits(config) {
@@ -1309,6 +1308,33 @@ var BaseAIProviderStrategy = class {
     const outputCost = usage.output_tokens / 1e6 * this.runtime.outputCostPerMillion;
     return round6(inputCost + outputCost);
   }
+  formatPromptWithHistory(request, prompt) {
+    const history = request.messages.map(
+      (m) => `${m.role === "user" ? "Usu\xE1rio" : m.role === "assistant" ? "Assistente" : "Sistema"}: ${m.content}`
+    ).join("\n");
+    return [history, prompt].filter(Boolean).join("\n\n");
+  }
+  buildConnectedStatus(start, message) {
+    return {
+      provider: this.id,
+      status: "connected",
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      latencyMs: Math.round(performance.now() - start),
+      model: this.runtime.model,
+      message
+    };
+  }
+  buildFailedConnectionStatus(err, start) {
+    const status = err.kind === "auth" ? "auth_error" : err.kind === "rate_limit" ? "limit_reached" : "unavailable";
+    return {
+      provider: this.id,
+      status,
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      latencyMs: Math.round(performance.now() - start),
+      model: this.runtime.model,
+      message: err.message
+    };
+  }
   buildSystemInstruction(request) {
     const parts = [
       request.systemInstruction,
@@ -1359,6 +1385,72 @@ ${JSON.stringify(request.jsonSchema)}` : ""
   }
 };
 
+// server/ai/providers/shared/providerHelpers.ts
+var CONNECTION_CHECK_MAX_TIMEOUT_MS = 15e3;
+var FULL_CAPABILITIES = [
+  "text",
+  "json",
+  "analysis",
+  "sql",
+  "python",
+  "interpretation",
+  "report",
+  "reasoning",
+  "tools",
+  "vision",
+  "long_context"
+];
+function joinProviderUrl(baseUrl, path13) {
+  return `${baseUrl.replace(/\/$/, "")}${path13}`;
+}
+function normalizeTokenUsage(input, output, total) {
+  const inputTokens = Number(input ?? 0);
+  const outputTokens = Number(output ?? 0);
+  const totalTokens = Number(total ?? inputTokens + outputTokens);
+  return {
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    total_tokens: totalTokens || inputTokens + outputTokens
+  };
+}
+function assertJsonHttpResponse(provider, res) {
+  if (!res.ok) throw mapHttpError(provider, res.status, res.text);
+  if (res.json === null) {
+    throw new AIProviderError({
+      provider,
+      kind: "invalid_response",
+      message: `HTTP ${res.status}: ${(res.text || "resposta vazia").slice(0, 300)}`
+    });
+  }
+  return res.json;
+}
+function assertNonEmptyText(provider, text, message) {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new AIProviderError({
+      provider,
+      kind: "invalid_response",
+      message
+    });
+  }
+  return trimmed;
+}
+async function runConnectionProbe(params) {
+  const start = performance.now();
+  try {
+    const res = await params.transport({
+      method: "GET",
+      url: params.url,
+      headers: params.headers,
+      timeoutMs: Math.min(params.timeoutMs, CONNECTION_CHECK_MAX_TIMEOUT_MS)
+    });
+    if (!res.ok) throw mapHttpError(params.provider, res.status, res.text);
+    return params.onSuccess(start, params.successMessage);
+  } catch (err) {
+    return params.onError(normalizeUnknownError(params.provider, err), start);
+  }
+}
+
 // server/ai/providers/claudeStrategy.ts
 var ANTHROPIC_VERSION = "2023-06-01";
 var ClaudeStrategy = class extends BaseAIProviderStrategy {
@@ -1372,19 +1464,7 @@ var ClaudeStrategy = class extends BaseAIProviderStrategy {
     return {
       provider: this.id,
       models: [this.runtime.model],
-      capabilities: [
-        "text",
-        "json",
-        "analysis",
-        "sql",
-        "python",
-        "interpretation",
-        "report",
-        "reasoning",
-        "tools",
-        "vision",
-        "long_context"
-      ],
+      capabilities: [...FULL_CAPABILITIES],
       supportsJsonMode: true,
       supportsToolCalling: true,
       maxContextTokens: 2e5,
@@ -1399,11 +1479,10 @@ var ClaudeStrategy = class extends BaseAIProviderStrategy {
     };
   }
   async complete(params) {
-    const history = params.request.messages.map((m) => `${m.role === "user" ? "Usu\xE1rio" : m.role === "assistant" ? "Assistente" : "Sistema"}: ${m.content}`).join("\n");
-    const userContent = [history, params.prompt].filter(Boolean).join("\n\n");
+    const userContent = this.formatPromptWithHistory(params.request, params.prompt);
     const res = await this.transport({
       method: "POST",
-      url: `${this.runtime.baseUrl.replace(/\/$/, "")}/v1/messages`,
+      url: joinProviderUrl(this.runtime.baseUrl, "/v1/messages"),
       headers: this.headers(),
       timeoutMs: this.runtime.timeoutMs,
       body: {
@@ -1414,28 +1493,14 @@ var ClaudeStrategy = class extends BaseAIProviderStrategy {
         messages: [{ role: "user", content: userContent }]
       }
     });
-    if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-    if (res.json === null) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: "invalid_response",
-        message: `HTTP ${res.status}: ${(res.text || "resposta vazia").slice(0, 300)}`
-      });
-    }
-    const parsed = res.json;
-    const text = (parsed.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join("\n").trim();
-    if (!text) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: "invalid_response",
-        message: "O Claude retornou uma resposta vazia."
-      });
-    }
-    const usage = parsed.usage ? {
-      input_tokens: Number(parsed.usage.input_tokens ?? 0),
-      output_tokens: Number(parsed.usage.output_tokens ?? 0),
-      total_tokens: Number(parsed.usage.input_tokens ?? 0) + Number(parsed.usage.output_tokens ?? 0)
-    } : null;
+    const parsed = assertJsonHttpResponse(this.id, res);
+    const rawText = (parsed.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join("\n");
+    const text = assertNonEmptyText(
+      this.id,
+      rawText,
+      "O Claude retornou uma resposta vazia."
+    );
+    const usage = parsed.usage ? normalizeTokenUsage(parsed.usage.input_tokens, parsed.usage.output_tokens) : null;
     const toolCalls = (parsed.content ?? []).filter((block) => block.type === "tool_use").map((block) => ({
       id: block.id,
       name: block.name ?? "tool",
@@ -1444,35 +1509,16 @@ var ClaudeStrategy = class extends BaseAIProviderStrategy {
     return { text, model: parsed.model || this.runtime.model, usage, toolCalls };
   }
   async checkConnection() {
-    const start = performance.now();
-    try {
-      const res = await this.transport({
-        method: "GET",
-        url: `${this.runtime.baseUrl.replace(/\/$/, "")}/v1/models`,
-        headers: this.headers(),
-        timeoutMs: Math.min(this.runtime.timeoutMs, 15e3)
-      });
-      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-      return {
-        provider: this.id,
-        status: "connected",
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: "Conex\xE3o validada diretamente com a API da Anthropic."
-      };
-    } catch (err) {
-      const normalized = normalizeUnknownError(this.id, err);
-      const status = normalized.kind === "auth" ? "auth_error" : normalized.kind === "rate_limit" ? "limit_reached" : "unavailable";
-      return {
-        provider: this.id,
-        status,
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: normalized.message
-      };
-    }
+    return runConnectionProbe({
+      provider: this.id,
+      transport: this.transport,
+      url: joinProviderUrl(this.runtime.baseUrl, "/v1/models"),
+      headers: this.headers(),
+      timeoutMs: this.runtime.timeoutMs,
+      successMessage: "Conex\xE3o validada diretamente com a API da Anthropic.",
+      onSuccess: (start, message) => this.buildConnectedStatus(start, message),
+      onError: (err, start) => this.buildFailedConnectionStatus(err, start)
+    });
   }
 };
 
@@ -1483,10 +1529,10 @@ var OpenAICompatibleStrategy = class extends BaseAIProviderStrategy {
     this.transport = transport;
   }
   chatUrl() {
-    return `${this.runtime.baseUrl.replace(/\/$/, "")}/chat/completions`;
+    return joinProviderUrl(this.runtime.baseUrl, "/chat/completions");
   }
   modelsUrl() {
-    return `${this.runtime.baseUrl.replace(/\/$/, "")}/models`;
+    return joinProviderUrl(this.runtime.baseUrl, "/models");
   }
   authHeaders() {
     return { Authorization: `Bearer ${this.runtime.apiKey}` };
@@ -1513,31 +1559,18 @@ var OpenAICompatibleStrategy = class extends BaseAIProviderStrategy {
         response_format: params.request.jsonSchema ? { type: "json_object" } : void 0
       }
     });
-    if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-    if (res.json === null) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: "invalid_response",
-        message: `HTTP ${res.status}: ${(res.text || "resposta vazia").slice(0, 300)}`
-      });
-    }
-    const parsed = res.json;
+    const parsed = assertJsonHttpResponse(this.id, res);
     const choice = parsed.choices?.[0]?.message;
-    const text = (choice?.content ?? "").trim();
-    if (!text) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: "invalid_response",
-        message: `O provedor ${this.id} retornou uma resposta vazia.`
-      });
-    }
-    const usage = parsed.usage ? {
-      input_tokens: Number(parsed.usage.prompt_tokens ?? 0),
-      output_tokens: Number(parsed.usage.completion_tokens ?? 0),
-      total_tokens: Number(
-        parsed.usage.total_tokens ?? Number(parsed.usage.prompt_tokens ?? 0) + Number(parsed.usage.completion_tokens ?? 0)
-      )
-    } : null;
+    const text = assertNonEmptyText(
+      this.id,
+      choice?.content ?? "",
+      `O provedor ${this.id} retornou uma resposta vazia.`
+    );
+    const usage = parsed.usage ? normalizeTokenUsage(
+      parsed.usage.prompt_tokens,
+      parsed.usage.completion_tokens,
+      parsed.usage.total_tokens
+    ) : null;
     const toolCalls = (choice?.tool_calls ?? []).map((call) => ({
       id: call.id,
       name: call.function?.name ?? "tool",
@@ -1555,38 +1588,16 @@ var OpenAICompatibleStrategy = class extends BaseAIProviderStrategy {
     }
   }
   async checkConnection() {
-    const start = performance.now();
-    try {
-      const res = await this.transport({
-        method: "GET",
-        url: this.modelsUrl(),
-        headers: this.authHeaders(),
-        timeoutMs: Math.min(this.runtime.timeoutMs, 15e3)
-      });
-      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-      return {
-        provider: this.id,
-        status: "connected",
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: "Conex\xE3o validada diretamente com a API do provedor."
-      };
-    } catch (err) {
-      const normalized = normalizeUnknownError(this.id, err);
-      return this.connectionStatusFromError(normalized, start);
-    }
-  }
-  connectionStatusFromError(err, start) {
-    const status = err.kind === "auth" ? "auth_error" : err.kind === "rate_limit" ? "limit_reached" : "unavailable";
-    return {
+    return runConnectionProbe({
       provider: this.id,
-      status,
-      checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      latencyMs: Math.round(performance.now() - start),
-      model: this.runtime.model,
-      message: err.message
-    };
+      transport: this.transport,
+      url: this.modelsUrl(),
+      headers: this.authHeaders(),
+      timeoutMs: this.runtime.timeoutMs,
+      successMessage: "Conex\xE3o validada diretamente com a API do provedor.",
+      onSuccess: (start, message) => this.buildConnectedStatus(start, message),
+      onError: (err, start) => this.buildFailedConnectionStatus(err, start)
+    });
   }
 };
 
@@ -1638,19 +1649,15 @@ function extractUsage(raw) {
   const record = raw;
   const usage = record?.usage ?? record?.usage_metadata ?? record?.usageMetadata;
   if (!usage) return null;
-  const input = Number(
-    usage.input_tokens ?? usage.prompt_token_count ?? usage.inputTokenCount ?? 0
+  const normalized = normalizeTokenUsage(
+    usage.input_tokens ?? usage.prompt_token_count ?? usage.inputTokenCount,
+    usage.output_tokens ?? usage.candidates_token_count ?? usage.outputTokenCount,
+    usage.total_tokens ?? usage.total_token_count
   );
-  const output = Number(
-    usage.output_tokens ?? usage.candidates_token_count ?? usage.outputTokenCount ?? 0
-  );
-  const total = Number(usage.total_tokens ?? usage.total_token_count ?? input + output);
-  if (!input && !output && !total) return null;
-  return {
-    input_tokens: input,
-    output_tokens: output,
-    total_tokens: total || input + output
-  };
+  if (!normalized.input_tokens && !normalized.output_tokens && !normalized.total_tokens) {
+    return null;
+  }
+  return normalized;
 }
 var defaultGeminiTransport = async (params) => {
   const ai = getClient(params.apiKey);
@@ -1686,19 +1693,7 @@ var GeminiStrategy = class extends BaseAIProviderStrategy {
     return {
       provider: this.id,
       models: [this.runtime.model],
-      capabilities: [
-        "text",
-        "json",
-        "analysis",
-        "sql",
-        "python",
-        "interpretation",
-        "report",
-        "reasoning",
-        "tools",
-        "vision",
-        "long_context"
-      ],
+      capabilities: [...FULL_CAPABILITIES],
       supportsJsonMode: true,
       supportsToolCalling: true,
       maxContextTokens: 1e6,
@@ -1707,8 +1702,7 @@ var GeminiStrategy = class extends BaseAIProviderStrategy {
     };
   }
   async complete(params) {
-    const history = params.request.messages.map((m) => `${m.role === "user" ? "Usu\xE1rio" : m.role === "assistant" ? "Assistente" : "Sistema"}: ${m.content}`).join("\n");
-    const input = [history, params.prompt].filter(Boolean).join("\n\n");
+    const input = this.formatPromptWithHistory(params.request, params.prompt);
     const result = await this.transport({
       apiKey: this.runtime.apiKey,
       model: this.runtime.model,
@@ -1716,45 +1710,26 @@ var GeminiStrategy = class extends BaseAIProviderStrategy {
       systemInstruction: params.systemInstruction || void 0,
       schema: params.request.jsonSchema
     });
-    if (!result.text.trim()) {
-      throw new Error("Resposta vazia do Gemini.");
-    }
+    const text = assertNonEmptyText(this.id, result.text, "Resposta vazia do Gemini.");
     return {
-      text: result.text,
+      text,
       model: result.model || this.runtime.model,
       usage: result.usage ?? null
     };
   }
   async checkConnection() {
-    const start = performance.now();
-    try {
-      const base = this.runtime.baseUrl.replace(/\/$/, "");
-      const res = await this.httpTransport({
-        method: "GET",
-        url: `${base}/models?key=${encodeURIComponent(this.runtime.apiKey)}`,
-        timeoutMs: Math.min(this.runtime.timeoutMs, 15e3)
-      });
-      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-      return {
-        provider: this.id,
-        status: "connected",
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: "Conex\xE3o validada diretamente com a API do Google Gemini."
-      };
-    } catch (err) {
-      const normalized = normalizeUnknownError(this.id, err);
-      const status = normalized.kind === "auth" ? "auth_error" : normalized.kind === "rate_limit" ? "limit_reached" : "unavailable";
-      return {
-        provider: this.id,
-        status,
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: normalized.message
-      };
-    }
+    return runConnectionProbe({
+      provider: this.id,
+      transport: this.httpTransport,
+      url: joinProviderUrl(
+        this.runtime.baseUrl,
+        `/models?key=${encodeURIComponent(this.runtime.apiKey)}`
+      ),
+      timeoutMs: this.runtime.timeoutMs,
+      successMessage: "Conex\xE3o validada diretamente com a API do Google Gemini.",
+      onSuccess: (start, message) => this.buildConnectedStatus(start, message),
+      onError: (err, start) => this.buildFailedConnectionStatus(err, start)
+    });
   }
 };
 
@@ -1864,6 +1839,12 @@ var STATUS_TO_KIND = {
   auth_error: "auth",
   rate_limited: "rate_limit",
   unavailable: "unavailable",
+  blocked: "blocked"
+};
+var ERROR_KIND_TO_STATUS = {
+  auth: "auth_error",
+  rate_limit: "rate_limited",
+  timeout: "timeout",
   blocked: "blocked"
 };
 function failureResponse(params) {
@@ -2083,54 +2064,50 @@ var AIService = class {
   updateProvider(id, patch) {
     return this.settingsStore.updateProvider(id, patch);
   }
-  getUsage() {
+  mapByProvider(fn) {
     const result = {};
-    for (const id of AI_PROVIDER_IDS) result[id] = this.usage.getStats(id);
+    for (const id of AI_PROVIDER_IDS) result[id] = fn(id);
     return result;
   }
+  setConnectionStatus(id, model, status, message) {
+    const record = {
+      provider: id,
+      status,
+      checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      latencyMs: null,
+      model,
+      message
+    };
+    this.connectionStatuses.set(id, record);
+    return record;
+  }
+  getUsage() {
+    return this.mapByProvider((id) => this.usage.getStats(id));
+  }
   getCapabilities() {
-    const result = {};
-    for (const id of AI_PROVIDER_IDS) result[id] = this.factory.describe(id);
-    return result;
+    return this.mapByProvider((id) => this.factory.describe(id));
   }
   async testProvider(id) {
     const config = this.settingsStore.getProvider(id);
     if (!this.factory.hasApiKey(id)) {
-      const status2 = {
-        provider: id,
-        status: "not_configured",
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: null,
-        model: config.model,
-        message: `Defina ${config.apiKeyEnv} no ambiente do servidor.`
-      };
-      this.connectionStatuses.set(id, status2);
-      return status2;
+      return this.setConnectionStatus(
+        id,
+        config.model,
+        "not_configured",
+        `Defina ${config.apiKeyEnv} no ambiente do servidor.`
+      );
     }
     if (!config.enabled) {
-      const status2 = {
-        provider: id,
-        status: "unavailable",
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: null,
-        model: config.model,
-        message: "Provedor desativado nas configura\xE7\xF5es."
-      };
-      this.connectionStatuses.set(id, status2);
-      return status2;
+      return this.setConnectionStatus(
+        id,
+        config.model,
+        "unavailable",
+        "Provedor desativado nas configura\xE7\xF5es."
+      );
     }
     const limit = this.usage.checkLimits(config);
     if (!limit.allowed) {
-      const status2 = {
-        provider: id,
-        status: "limit_reached",
-        checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        latencyMs: null,
-        model: config.model,
-        message: limit.reason
-      };
-      this.connectionStatuses.set(id, status2);
-      return status2;
+      return this.setConnectionStatus(id, config.model, "limit_reached", limit.reason);
     }
     const strategy = this.factory.create(id);
     const status = await strategy.checkConnection();
@@ -2197,7 +2174,7 @@ var AIService = class {
       response = failureResponse({
         provider: id,
         model: config.model,
-        status: normalized.kind === "auth" ? "auth_error" : normalized.kind === "rate_limit" ? "rate_limited" : normalized.kind === "timeout" ? "timeout" : normalized.kind === "blocked" ? "blocked" : "unavailable",
+        status: ERROR_KIND_TO_STATUS[normalized.kind] ?? "unavailable",
         message: normalized.message,
         task: request.task
       });
@@ -2400,6 +2377,18 @@ function getSanitizedPythonEnv() {
     LANG: "C.UTF-8"
   };
 }
+function parsePythonStderr(stderr, fallback) {
+  if (!stderr) return fallback;
+  const trimmed = stderr.trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed?.error) return String(parsed.error);
+  } catch {
+    return trimmed.slice(0, 300) || fallback;
+  }
+  return fallback;
+}
 
 // server/orchestrator.ts
 var ORCHESTRATOR_MODEL = "multi-ia";
@@ -2454,16 +2443,10 @@ function runPythonJson(scriptPath, cliArgs, stdinPayload, timeoutMs = 45e3) {
       { timeout: timeoutMs, maxBuffer: 15 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = "Falha ao executar processo Python.";
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          resolve({ ok: false, error: message });
+          resolve({
+            ok: false,
+            error: parsePythonStderr(stderr, "Falha ao executar processo Python.")
+          });
           return;
         }
         try {
@@ -2481,6 +2464,34 @@ function runPythonJson(scriptPath, cliArgs, stdinPayload, timeoutMs = 45e3) {
     child.stdin?.write(JSON.stringify(stdinPayload));
     child.stdin?.end();
   });
+}
+var AGENT_NAMES = {
+  orchestrator: "Agente Orquestrador",
+  sql_agent: "Agente SQL",
+  python_agent: "Agente Python",
+  viz_agent: "Agente Visualiza\xE7\xE3o",
+  analyst_agent: "Agente Analista"
+};
+function makeStepRecorder(steps) {
+  return (step) => {
+    steps.push({
+      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+      agentName: AGENT_NAMES[step.agent],
+      ...step
+    });
+  };
+}
+function parseJsonObject(raw) {
+  if (!raw || typeof raw !== "string") return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+function resolveChartType(preferred, fallback, pointCount) {
+  const chartType = preferred || fallback;
+  return chartType === "pie" && pointCount > 6 ? "bar" : chartType;
 }
 function makeLogger(logs) {
   return (agent, level, message) => {
@@ -2509,11 +2520,9 @@ function buildChartFromRealOutputs(plan, sqlResult, pythonResult) {
     if (pyChart && Array.isArray(pyChart.data) && pyChart.data.length > 0) {
       const cleanData = pyChart.data.filter((d) => typeof d.primary === "number" && Number.isFinite(d.primary)).slice(0, 12);
       if (cleanData.length > 0) {
-        let chartType = plan.preferredChartType || pyChart.chartType || "bar";
-        if (chartType === "pie" && cleanData.length > 6) chartType = "bar";
         return {
           title: pyChart.title || plan.vizGoal || "Visualiza\xE7\xE3o dos dados",
-          chartType,
+          chartType: resolveChartType(plan.preferredChartType, pyChart.chartType || "bar", cleanData.length),
           primaryLabel: pyChart.primaryLabel || "Valor",
           data: cleanData
         };
@@ -2540,11 +2549,9 @@ function buildChartFromRealOutputs(plan, sqlResult, pythonResult) {
         primary: typeof r[numIdx] === "number" ? Number(r[numIdx]) : 0
       })).filter((d) => Number.isFinite(d.primary));
       if (data.length > 0) {
-        let chartType = plan.preferredChartType || "bar";
-        if (chartType === "pie" && data.length > 6) chartType = "bar";
         return {
           title: plan.vizGoal || `${sqlResult.columns[numIdx]} por ${sqlResult.columns[labelIdx]}`,
-          chartType,
+          chartType: resolveChartType(plan.preferredChartType, "bar", data.length),
           primaryLabel: sqlResult.columns[numIdx],
           data
         };
@@ -2575,6 +2582,7 @@ async function executeMultiAgentAnalysis(params) {
   const logs = [];
   const steps = [];
   const log = makeLogger(logs);
+  const recordStep = makeStepRecorder(steps);
   const hasDataset = Boolean(
     params.datasetMeta && params.currentCsvPath && fs4.existsSync(params.currentCsvPath)
   );
@@ -2582,10 +2590,8 @@ async function executeMultiAgentAnalysis(params) {
   if (!hasDataset) {
     log("orchestrator", "warn", "Nenhuma base real carregada na sess\xE3o. Solicitando importa\xE7\xE3o antes de executar agentes.");
     const noDataMsg = "N\xE3o h\xE1 nenhuma base de dados real carregada nesta sess\xE3o. Importe um arquivo CSV, XLSX ou XLS na p\xE1gina **Importar dados** para que o Orquestrador possa acionar os agentes SQL, Python, Visualiza\xE7\xE3o e Analista sobre seus registros reais.";
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "orchestrator",
-      agentName: "Agente Orquestrador",
       title: "Verifica\xE7\xE3o inicial da base",
       status: "completed",
       durationMs: Math.round(performance.now() - overallStart),
@@ -2673,22 +2679,12 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
     orchestratorProvider = planResult.provider;
     log("orchestrator", "info", `Provedor de IA do planejamento: ${planResult.provider} (${planResult.model}).`);
     const rawArgsStr = plan.pythonArgsJson;
-    if (rawArgsStr && typeof rawArgsStr === "string") {
-      try {
-        plan.pythonArgs = JSON.parse(rawArgsStr);
-      } catch {
-        plan.pythonArgs = {};
-      }
-    } else {
-      plan.pythonArgs = {};
-    }
+    plan.pythonArgs = parseJsonObject(rawArgsStr);
     if (plan.requiresPython && (!plan.pythonTool || !ALLOWED_PYTHON_TOOLS.has(plan.pythonTool))) {
       plan.pythonTool = "get_descriptive_statistics";
     }
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "orchestrator",
-      agentName: "Agente Orquestrador",
       title: "Interpreta\xE7\xE3o e planejamento",
       status: "completed",
       durationMs: Math.round(performance.now() - orchStart),
@@ -2711,10 +2707,8 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Falha no planejamento do Agente Orquestrador.";
     log("orchestrator", "error", msg);
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "orchestrator",
-      agentName: "Agente Orquestrador",
       title: "Interpreta\xE7\xE3o e planejamento",
       status: "failed",
       durationMs: Math.round(performance.now() - orchStart),
@@ -2779,10 +2773,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
           attempts
         };
         log("sql_agent", "success", `SQL executado (${out.rowCount} linhas em ${out.executionMs} ms, tentativa ${attempts}).`);
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString("hex")}`,
+        recordStep({
           agent: "sql_agent",
-          agentName: "Agente SQL",
           title: extraHint ? "Reexecu\xE7\xE3o de consulta SQL" : "Consulta SQL validada",
           status: attempts > 1 || extraHint ? "retried" : "completed",
           durationMs: Math.round(performance.now() - sqlStart),
@@ -2805,10 +2797,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       attempts,
       error: lastError
     };
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "sql_agent",
-      agentName: "Agente SQL",
       title: "Consulta SQL",
       status: "failed",
       durationMs: Math.round(performance.now() - sqlStart),
@@ -2836,10 +2826,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       } else {
         log("python_agent", "success", `Ferramenta "${safeTool}" conclu\xEDda em ${elapsed} ms.`);
       }
-      steps.push({
-        id: `st_${crypto.randomBytes(4).toString("hex")}`,
+      recordStep({
         agent: "python_agent",
-        agentName: "Agente Python",
         title: isRetry ? `Reexecu\xE7\xE3o Pandas (${safeTool})` : `An\xE1lise Pandas (${safeTool})`,
         status: toolErr ? "failed" : isRetry ? "retried" : "completed",
         durationMs: elapsed,
@@ -2856,10 +2844,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
     }
     const errMsg = pyRes.error || "Erro ao executar ferramenta Python.";
     log("python_agent", "error", errMsg);
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "python_agent",
-      agentName: "Agente Python",
       title: `An\xE1lise Pandas (${safeTool})`,
       status: "failed",
       durationMs: elapsed,
@@ -2879,10 +2865,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
   if (plan.requiresSql) {
     sqlResult = await runSqlAgent(plan.sqlGoal || params.question, params.extraGuidance);
   } else {
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "sql_agent",
-      agentName: "Agente SQL",
       title: "Consulta SQL",
       status: "skipped",
       durationMs: 0,
@@ -2896,10 +2880,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       plan.pythonArgs || {}
     );
   } else {
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "python_agent",
-      agentName: "Agente Python",
       title: "An\xE1lise estat\xEDstica Python",
       status: "skipped",
       durationMs: 0,
@@ -2914,10 +2896,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
       table = buildTableFromOutputs(sqlResult, pythonResult);
       if (chart) {
         log("viz_agent", "success", `Gr\xE1fico "${chart.chartType}" gerado com ${chart.data.length} ponto(s) reais.`);
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString("hex")}`,
+        recordStep({
           agent: "viz_agent",
-          agentName: "Agente Visualiza\xE7\xE3o",
           title: round2 > 0 ? "Atualiza\xE7\xE3o do gr\xE1fico" : "Gera\xE7\xE3o de visualiza\xE7\xE3o",
           status: round2 > 0 ? "retried" : "completed",
           durationMs: Math.round(performance.now() - vizStart),
@@ -2927,10 +2907,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
         });
       } else {
         log("viz_agent", "warn", "N\xE3o houve s\xE9rie num\xE9rica tabular suficiente para gerar gr\xE1fico.");
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString("hex")}`,
+        recordStep({
           agent: "viz_agent",
-          agentName: "Agente Visualiza\xE7\xE3o",
           title: "Gera\xE7\xE3o de visualiza\xE7\xE3o",
           status: "skipped",
           durationMs: Math.round(performance.now() - vizStart),
@@ -2941,10 +2919,8 @@ ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
     } else {
       table = buildTableFromOutputs(sqlResult, pythonResult);
       if (round2 === 0) {
-        steps.push({
-          id: `st_${crypto.randomBytes(4).toString("hex")}`,
+        recordStep({
           agent: "viz_agent",
-          agentName: "Agente Visualiza\xE7\xE3o",
           title: "Gera\xE7\xE3o de visualiza\xE7\xE3o",
           status: "skipped",
           durationMs: 0,
@@ -3005,10 +2981,8 @@ ${JSON.stringify({ tool: pythonResult.tool, args: pythonResult.arguments, error:
       }
     })).data;
     const willRetry = round2 < MAX_ORCHESTRATOR_RETRIES && analyst.needsRetry && (analyst.retryTarget === "sql" || analyst.retryTarget === "python");
-    steps.push({
-      id: `st_${crypto.randomBytes(4).toString("hex")}`,
+    recordStep({
       agent: "analyst_agent",
-      agentName: "Agente Analista",
       title: willRetry ? "Revis\xE3o cr\xEDtica (reexecu\xE7\xE3o solicitada)" : "Auditoria e s\xEDntese final",
       status: willRetry ? "retried" : analyst.approved ? "completed" : "failed",
       durationMs: Math.round(performance.now() - analystStart),
@@ -3065,11 +3039,7 @@ ${JSON.stringify(dsMeta.geminiContext)}`
           if (ALLOWED_PYTHON_TOOLS.has(replan.tool)) {
             nextTool = replan.tool;
           }
-          try {
-            nextArgs = JSON.parse(replan.argsJson || "{}");
-          } catch {
-            nextArgs = {};
-          }
+          nextArgs = parseJsonObject(replan.argsJson);
         } catch (replanErr) {
           log("orchestrator", "warn", `N\xE3o foi poss\xEDvel replanejar Python; repetindo ferramenta atual: ${replanErr instanceof Error ? replanErr.message : "erro"}`);
         }
@@ -3292,25 +3262,23 @@ function parseConnectionUri(uri) {
 function sessionIdFromDir(sessionDir) {
   return path4.basename(sessionDir);
 }
+function readSessionItems(sessionDir, namespace) {
+  return getSessionMetadataCache().get(sessionIdFromDir(sessionDir), namespace, []);
+}
+function writeSessionItems(sessionDir, namespace, list, limit) {
+  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), namespace, list.slice(0, limit));
+}
 function readConnectionsFile(sessionDir) {
-  return getSessionMetadataCache().get(
-    sessionIdFromDir(sessionDir),
-    "connections",
-    []
-  );
+  return readSessionItems(sessionDir, "connections");
 }
 function writeConnectionsFile(sessionDir, list) {
-  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), "connections", list.slice(0, 20));
+  writeSessionItems(sessionDir, "connections", list, 20);
 }
 function readSqlHistoryFile(sessionDir) {
-  return getSessionMetadataCache().get(
-    sessionIdFromDir(sessionDir),
-    "sql_history",
-    []
-  );
+  return readSessionItems(sessionDir, "sql_history");
 }
 function writeSqlHistoryFile(sessionDir, list) {
-  getSessionMetadataCache().set(sessionIdFromDir(sessionDir), "sql_history", list.slice(0, 50));
+  writeSessionItems(sessionDir, "sql_history", list, 50);
 }
 
 // server/sqlAiHelper.ts
@@ -3848,11 +3816,6 @@ function createSlidingRateLimiter(opts) {
 }
 
 // server/ai/api/aiRoutes.ts
-function wrap2(handler) {
-  return (req, res, next) => {
-    Promise.resolve(handler(req, res, next)).catch(next);
-  };
-}
 var ALLOWED_CONFIG_KEYS = /* @__PURE__ */ new Set([
   "mode",
   "defaultProvider",
@@ -3863,6 +3826,19 @@ var ALLOWED_CONFIG_KEYS = /* @__PURE__ */ new Set([
   "requestTimeoutMs",
   "comparisonWeights"
 ]);
+function badRequest(res, error) {
+  res.status(400).json({ ok: false, error });
+}
+function hasOnlyValidProviders(list) {
+  return Array.isArray(list) && list.every((item) => isAIProviderId(item));
+}
+function requirePrompt(res, prompt, errorMessage = "Informe um prompt.") {
+  if (typeof prompt !== "string" || !prompt.trim()) {
+    badRequest(res, errorMessage);
+    return null;
+  }
+  return prompt;
+}
 function createAiRouter(service) {
   const router = Router2();
   const limiter = createSlidingRateLimiter({
@@ -3873,57 +3849,48 @@ function createAiRouter(service) {
   router.use("/providers", createProviderRouter(service));
   router.get(
     "/config",
-    wrap2((_req, res) => {
+    wrap((_req, res) => {
       res.json({ ok: true, config: service.getConfig() });
     })
   );
   router.put(
     "/config",
     requireAuthenticatedAdmin,
-    wrap2((req, res) => {
+    wrap((req, res) => {
       const body = req.body ?? {};
       const unknown = Object.keys(body).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));
       if (unknown.length > 0) {
-        res.status(400).json({ ok: false, error: `Campos n\xE3o permitidos: ${unknown.join(", ")}.` });
-        return;
+        return badRequest(res, `Campos n\xE3o permitidos: ${unknown.join(", ")}.`);
       }
       if (body.mode && !["manual", "auto", "compare"].includes(String(body.mode))) {
-        res.status(400).json({ ok: false, error: "Modo de IA inv\xE1lido." });
-        return;
+        return badRequest(res, "Modo de IA inv\xE1lido.");
       }
       if (body.defaultProvider && !isAIProviderId(body.defaultProvider)) {
-        res.status(400).json({ ok: false, error: "Provedor padr\xE3o inv\xE1lido." });
-        return;
+        return badRequest(res, "Provedor padr\xE3o inv\xE1lido.");
       }
       if (body.sharingPolicy && !["allowed", "ask", "blocked"].includes(String(body.sharingPolicy))) {
-        res.status(400).json({ ok: false, error: "Pol\xEDtica de privacidade inv\xE1lida." });
-        return;
+        return badRequest(res, "Pol\xEDtica de privacidade inv\xE1lida.");
       }
       if (body.agentAssignments) {
         if (typeof body.agentAssignments !== "object") {
-          res.status(400).json({ ok: false, error: "agentAssignments inv\xE1lido." });
-          return;
+          return badRequest(res, "agentAssignments inv\xE1lido.");
         }
         for (const [role, value] of Object.entries(body.agentAssignments)) {
           if (!isAIAgentRole(role) || !(value === "auto" || isAIProviderId(value))) {
-            res.status(400).json({ ok: false, error: `Atribui\xE7\xE3o inv\xE1lida para o agente ${role}.` });
-            return;
+            return badRequest(res, `Atribui\xE7\xE3o inv\xE1lida para o agente ${role}.`);
           }
         }
       }
       if (body.routingRules) {
         if (typeof body.routingRules !== "object") {
-          res.status(400).json({ ok: false, error: "routingRules inv\xE1lido." });
-          return;
+          return badRequest(res, "routingRules inv\xE1lido.");
         }
         for (const [category, list] of Object.entries(body.routingRules)) {
           if (!AI_TASK_CATEGORIES.includes(category)) {
-            res.status(400).json({ ok: false, error: `Categoria desconhecida: ${category}.` });
-            return;
+            return badRequest(res, `Categoria desconhecida: ${category}.`);
           }
-          if (!Array.isArray(list) || list.some((item) => !isAIProviderId(item))) {
-            res.status(400).json({ ok: false, error: `Regra inv\xE1lida para ${category}.` });
-            return;
+          if (!hasOnlyValidProviders(list)) {
+            return badRequest(res, `Regra inv\xE1lida para ${category}.`);
           }
         }
       }
@@ -3933,19 +3900,19 @@ function createAiRouter(service) {
   );
   router.get(
     "/capabilities",
-    wrap2((_req, res) => {
+    wrap((_req, res) => {
       res.json({ ok: true, capabilities: service.getCapabilities() });
     })
   );
   router.get(
     "/usage",
-    wrap2((_req, res) => {
+    wrap((_req, res) => {
       res.json({ ok: true, usage: service.getUsage() });
     })
   );
   router.get(
     "/status",
-    wrap2((_req, res) => {
+    wrap((_req, res) => {
       const config = service.getConfig();
       const providers = service.listProviders();
       res.json({
@@ -3962,19 +3929,14 @@ function createAiRouter(service) {
   router.post(
     "/execute",
     limiter,
-    wrap2(async (req, res) => {
+    wrap(async (req, res) => {
       const body = req.body ?? {};
-      if (typeof body.prompt !== "string" || !body.prompt.trim()) {
-        res.status(400).json({ ok: false, error: "Informe um prompt." });
-        return;
-      }
+      if (!requirePrompt(res, body.prompt)) return;
       if (body.provider && !isAIProviderId(body.provider)) {
-        res.status(400).json({ ok: false, error: "Provedor inv\xE1lido." });
-        return;
+        return badRequest(res, "Provedor inv\xE1lido.");
       }
-      if (body.providers && (!Array.isArray(body.providers) || body.providers.some((p) => !isAIProviderId(p)))) {
-        res.status(400).json({ ok: false, error: "Lista de provedores inv\xE1lida." });
-        return;
+      if (body.providers && !hasOnlyValidProviders(body.providers)) {
+        return badRequest(res, "Lista de provedores inv\xE1lida.");
       }
       const result = await service.execute(body);
       res.json({ ok: true, result });
@@ -3983,19 +3945,16 @@ function createAiRouter(service) {
   router.post(
     "/compare",
     limiter,
-    wrap2(async (req, res) => {
+    wrap(async (req, res) => {
       const body = req.body ?? {};
       const providers = Array.isArray(body.providers) ? body.providers : [];
-      if (providers.some((p) => !isAIProviderId(p))) {
-        res.status(400).json({ ok: false, error: "Lista de provedores inv\xE1lida." });
-        return;
+      if (!hasOnlyValidProviders(providers)) {
+        return badRequest(res, "Lista de provedores inv\xE1lida.");
       }
-      if (typeof body.prompt !== "string" || !body.prompt.trim()) {
-        res.status(400).json({ ok: false, error: "Informe uma pergunta para comparar." });
-        return;
-      }
+      const prompt = requirePrompt(res, body.prompt, "Informe uma pergunta para comparar.");
+      if (!prompt) return;
       const comparison = await service.compare({
-        prompt: body.prompt,
+        prompt,
         providers,
         systemInstruction: typeof body.systemInstruction === "string" ? body.systemInstruction : void 0,
         allowExternalSharing: body.allowExternalSharing === true
@@ -4005,12 +3964,9 @@ function createAiRouter(service) {
   );
   router.post(
     "/routing-preview",
-    wrap2((req, res) => {
+    wrap((req, res) => {
       const body = req.body ?? {};
-      if (typeof body.prompt !== "string" || !body.prompt.trim()) {
-        res.status(400).json({ ok: false, error: "Informe um prompt." });
-        return;
-      }
+      if (!requirePrompt(res, body.prompt)) return;
       const routing = service.getRoutingPreview(body);
       res.json({ ok: true, routing });
     })
@@ -4022,78 +3978,155 @@ function createAiRouter(service) {
 }
 
 // src/utils/sqlErrorFormatter.ts
-function formatFriendlySqlError(rawMessage) {
-  const raw = String(rawMessage ?? "").trim();
-  if (!raw) {
-    return "N\xE3o foi poss\xEDvel executar a consulta SQL.";
-  }
-  const tableMatch = raw.match(/(?:relation|table)\s+"([^"]+)"\s+does not exist/i) || raw.match(/no such table:\s*([a-zA-Z0-9_."'-]+)/i);
-  if (tableMatch || /UndefinedTable/i.test(raw)) {
-    const name = tableMatch?.[1]?.replace(/^["']|["']$/g, "") ?? "";
-    if (name) {
+var DEFAULT_SQL_ERROR_MESSAGE = "N\xE3o foi poss\xEDvel executar a consulta SQL.";
+var SQL_CAPTURE_ERROR_RULES = [
+  {
+    // Tabela ou view inexistente
+    patterns: [
+      /(?:relation|table)\s+"([^"]+)"\s+does not exist/i,
+      /no such table:\s*([a-zA-Z0-9_."'-]+)/i
+    ],
+    fallbackPattern: /UndefinedTable/i,
+    stripCaptureQuotes: true,
+    format: (name) => {
+      if (!name) {
+        return "A tabela informada n\xE3o foi encontrada neste banco de dados. Verifique o nome e consulte o painel de esquema ao lado.";
+      }
       const schemaTip = name.includes(".") ? "" : ` (ou informe o schema, como public.${name})`;
       return `A tabela "${name}" n\xE3o foi encontrada neste banco de dados. Verifique se o nome est\xE1 correto${schemaTip} e consulte o painel de esquema ao lado.`;
     }
-    return "A tabela informada n\xE3o foi encontrada neste banco de dados. Verifique o nome e consulte o painel de esquema ao lado.";
+  },
+  {
+    // Coluna inexistente
+    patterns: [
+      /column\s+(?:[a-zA-Z0-9_]+\.)?"?([^"\s]+)"?\s+does not exist/i,
+      /no such column:\s*([a-zA-Z0-9_."'-]+)/i
+    ],
+    fallbackPattern: /UndefinedColumn/i,
+    stripCaptureQuotes: true,
+    format: (col) => col ? `A coluna "${col}" n\xE3o existe na tabela consultada. Confira os nomes das colunas dispon\xEDveis no painel de esquema.` : "Uma das colunas informadas n\xE3o existe na tabela consultada. Confira o esquema dispon\xEDvel."
+  },
+  {
+    // Coluna ambígua
+    patterns: [
+      /column reference\s+"([^"]+)"\s+is ambiguous/i,
+      /ambiguous column name:\s*([a-zA-Z0-9_."]+)/i
+    ],
+    fallbackPattern: /AmbiguousColumn/i,
+    stripCaptureQuotes: true,
+    format: (col) => `A coluna ${col ? `"${col}" ` : ""}existe em mais de uma tabela. Use o nome ou alias da tabela (ex.: tabela.coluna).`
+  },
+  {
+    // Erro de sintaxe
+    patterns: [/syntax error at or near\s+"([^"]+)"/i],
+    fallbackPattern: /SyntaxError|\bsyntax error\b/i,
+    stripCaptureQuotes: false,
+    format: (near) => near ? `Erro de sintaxe SQL pr\xF3ximo a "${near}". Revise v\xEDrgulas, aspas, par\xEAnteses e palavras-chave.` : "H\xE1 um erro de sintaxe na consulta SQL. Revise v\xEDrgulas, aspas, par\xEAnteses e palavras-chave."
   }
-  const colMatch = raw.match(/column\s+(?:[a-zA-Z0-9_]+\.)?"?([^"\s]+)"?\s+does not exist/i) || raw.match(/no such column:\s*([a-zA-Z0-9_."'-]+)/i);
-  if (colMatch || /UndefinedColumn/i.test(raw)) {
-    const col = colMatch?.[1]?.replace(/^["']|["']$/g, "") ?? "";
-    if (col) {
-      return `A coluna "${col}" n\xE3o existe na tabela consultada. Confira os nomes das colunas dispon\xEDveis no painel de esquema.`;
+];
+var SQL_STATIC_ERROR_RULES = [
+  {
+    pattern: /GroupingError|must appear in the GROUP BY clause/i,
+    message: "As colunas selecionadas fora de fun\xE7\xF5es de agrega\xE7\xE3o (SUM, COUNT, AVG, MAX, MIN) precisam ser inclu\xEDdas na cl\xE1usula GROUP BY."
+  },
+  {
+    pattern: /InsufficientPrivilege|permission denied/i,
+    message: "Permiss\xE3o insuficiente para acessar esta tabela ou executar esta opera\xE7\xE3o no banco de dados."
+  },
+  {
+    pattern: /QueryCanceled|statement timeout|canceling statement/i,
+    message: "A consulta excedeu o tempo limite permitido. Tente adicionar filtros (WHERE) ou reduzir o LIMIT."
+  },
+  {
+    pattern: /DivisionByZero|division by zero/i,
+    message: "A consulta tentou realizar uma divis\xE3o por zero. Use NULLIF(divisor, 0) para proteger o c\xE1lculo."
+  },
+  {
+    pattern: /InvalidTextRepresentation|invalid input syntax for type/i,
+    message: "Um valor informado n\xE3o \xE9 compat\xEDvel com o tipo de dado da coluna (por exemplo, texto em um campo num\xE9rico ou data inv\xE1lida)."
+  },
+  {
+    pattern: /UndefinedFunction|function .* does not exist/i,
+    message: "A fun\xE7\xE3o SQL utilizada n\xE3o existe ou foi chamada com tipos de argumento incompat\xEDveis."
+  },
+  {
+    pattern: /password authentication failed|authentication failed/i,
+    message: "N\xE3o foi poss\xEDvel autenticar no banco de dados. Confira o usu\xE1rio e a senha da conex\xE3o."
+  },
+  {
+    pattern: /could not connect to server|connection refused|timeout expired|server closed the connection/i,
+    message: "N\xE3o foi poss\xEDvel conectar ao servidor do banco de dados. Verifique o host, a porta e se o servi\xE7o est\xE1 acess\xEDvel."
+  },
+  {
+    pattern: /database .* does not exist/i,
+    message: "O banco de dados informado n\xE3o foi encontrado no servidor. Verifique o nome da base na configura\xE7\xE3o."
+  }
+];
+var TECHNICAL_TRACE_CLEANUP_RULES = [
+  [/(postgres(?:ql)?:\/\/[^:/@\s]+):([^@\s]+)@/gi, "$1:***@"],
+  [/\[SQL:[\s\S]*?\]/gi, ""],
+  [/\[parameters:[\s\S]*?\]/gi, ""],
+  [/\(Background on this error at:\s*https?:\/\/[^)]+\)/gi, ""],
+  [/^\([a-zA-Z0-9_.]+\)\s*/, ""],
+  [/\s+/g, " "]
+];
+function stripQuotes(value) {
+  return value.replace(/^["']|["']$/g, "");
+}
+function matchFirstCapture(raw, patterns) {
+  for (const pattern of patterns) {
+    const match = raw.match(pattern);
+    if (match) return match[1] ?? "";
+  }
+  return null;
+}
+function cleanupTechnicalTrace(raw) {
+  return TECHNICAL_TRACE_CLEANUP_RULES.reduce(
+    (text, [pattern, replacement]) => text.replace(pattern, replacement),
+    raw
+  ).trim();
+}
+function formatFriendlySqlError(rawMessage) {
+  const raw = String(rawMessage ?? "").trim();
+  if (!raw) return DEFAULT_SQL_ERROR_MESSAGE;
+  for (const rule of SQL_CAPTURE_ERROR_RULES) {
+    const matched = matchFirstCapture(raw, rule.patterns);
+    if (matched !== null || rule.fallbackPattern?.test(raw)) {
+      const value = matched ?? "";
+      return rule.format(rule.stripCaptureQuotes ? stripQuotes(value) : value);
     }
-    return "Uma das colunas informadas n\xE3o existe na tabela consultada. Confira o esquema dispon\xEDvel.";
   }
-  const ambMatch = raw.match(/column reference\s+"([^"]+)"\s+is ambiguous/i) || raw.match(/ambiguous column name:\s*([a-zA-Z0-9_."]+)/i);
-  if (ambMatch || /AmbiguousColumn/i.test(raw)) {
-    const col = ambMatch?.[1]?.replace(/^["']|["']$/g, "") ?? "";
-    return `A coluna ${col ? `"${col}" ` : ""}existe em mais de uma tabela. Use o nome ou alias da tabela (ex.: tabela.coluna).`;
+  for (const rule of SQL_STATIC_ERROR_RULES) {
+    if (rule.pattern.test(raw)) return rule.message;
   }
-  const synMatch = raw.match(/syntax error at or near\s+"([^"]+)"/i);
-  if (synMatch || /SyntaxError/i.test(raw) || /\bsyntax error\b/i.test(raw)) {
-    if (synMatch?.[1]) {
-      return `Erro de sintaxe SQL pr\xF3ximo a "${synMatch[1]}". Revise v\xEDrgulas, aspas, par\xEAnteses e palavras-chave.`;
-    }
-    return "H\xE1 um erro de sintaxe na consulta SQL. Revise v\xEDrgulas, aspas, par\xEAnteses e palavras-chave.";
-  }
-  if (/GroupingError|must appear in the GROUP BY clause/i.test(raw)) {
-    return "As colunas selecionadas fora de fun\xE7\xF5es de agrega\xE7\xE3o (SUM, COUNT, AVG, MAX, MIN) precisam ser inclu\xEDdas na cl\xE1usula GROUP BY.";
-  }
-  if (/InsufficientPrivilege|permission denied/i.test(raw)) {
-    return "Permiss\xE3o insuficiente para acessar esta tabela ou executar esta opera\xE7\xE3o no banco de dados.";
-  }
-  if (/QueryCanceled|statement timeout|canceling statement/i.test(raw)) {
-    return "A consulta excedeu o tempo limite permitido. Tente adicionar filtros (WHERE) ou reduzir o LIMIT.";
-  }
-  if (/DivisionByZero|division by zero/i.test(raw)) {
-    return "A consulta tentou realizar uma divis\xE3o por zero. Use NULLIF(divisor, 0) para proteger o c\xE1lculo.";
-  }
-  if (/InvalidTextRepresentation|invalid input syntax for type/i.test(raw)) {
-    return "Um valor informado n\xE3o \xE9 compat\xEDvel com o tipo de dado da coluna (por exemplo, texto em um campo num\xE9rico ou data inv\xE1lida).";
-  }
-  if (/UndefinedFunction|function .* does not exist/i.test(raw)) {
-    return "A fun\xE7\xE3o SQL utilizada n\xE3o existe ou foi chamada com tipos de argumento incompat\xEDveis.";
-  }
-  if (/password authentication failed|authentication failed/i.test(raw)) {
-    return "N\xE3o foi poss\xEDvel autenticar no banco de dados. Confira o usu\xE1rio e a senha da conex\xE3o.";
-  }
-  if (/could not connect to server|connection refused|timeout expired|server closed the connection/i.test(raw)) {
-    return "N\xE3o foi poss\xEDvel conectar ao servidor do banco de dados. Verifique o host, a porta e se o servi\xE7o est\xE1 acess\xEDvel.";
-  }
-  if (/database .* does not exist/i.test(raw)) {
-    return "O banco de dados informado n\xE3o foi encontrado no servidor. Verifique o nome da base na configura\xE7\xE3o.";
-  }
-  const cleaned = raw.replace(/(postgres(?:ql)?:\/\/[^:/@\s]+):([^@\s]+)@/gi, "$1:***@").replace(/\[SQL:[\s\S]*?\]/gi, "").replace(/\[parameters:[\s\S]*?\]/gi, "").replace(/\(Background on this error at:\s*https?:\/\/[^)]+\)/gi, "").replace(/^\([a-zA-Z0-9_.]+\)\s*/, "").replace(/\s+/g, " ").trim();
-  return cleaned || "N\xE3o foi poss\xEDvel executar a consulta SQL.";
+  return cleanupTechnicalTrace(raw) || DEFAULT_SQL_ERROR_MESSAGE;
 }
 
 // server/persistence/index.ts
 import path8 from "node:path";
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 
 // server/persistence/fileMetadataStore.ts
-import fs6 from "node:fs/promises";
+import fs7 from "node:fs/promises";
 import path6 from "node:path";
+
+// server/persistence/fsHealth.ts
+import fs6 from "node:fs/promises";
+async function checkDirectoryHealth(rootDir, backend) {
+  try {
+    await fs6.mkdir(rootDir, { recursive: true });
+    await fs6.access(rootDir);
+    return { ok: true, backend, detail: rootDir };
+  } catch (err) {
+    return {
+      ok: false,
+      backend,
+      detail: err instanceof Error ? err.message : "Diret\xF3rio inacess\xEDvel."
+    };
+  }
+}
+
+// server/persistence/fileMetadataStore.ts
 var FileMetadataStore = class {
   constructor(rootDir) {
     this.rootDir = rootDir;
@@ -4107,7 +4140,7 @@ var FileMetadataStore = class {
   }
   async get(namespace, id, workspaceId = DEFAULT_WORKSPACE_ID) {
     try {
-      const raw = await fs6.readFile(this.recordPath(workspaceId, namespace, id), "utf-8");
+      const raw = await fs7.readFile(this.recordPath(workspaceId, namespace, id), "utf-8");
       return JSON.parse(raw);
     } catch (err) {
       if (err.code === "ENOENT") return null;
@@ -4116,7 +4149,7 @@ var FileMetadataStore = class {
   }
   async set(namespace, id, payload, workspaceId = DEFAULT_WORKSPACE_ID) {
     const target = this.recordPath(workspaceId, namespace, id);
-    await fs6.mkdir(path6.dirname(target), { recursive: true });
+    await fs7.mkdir(path6.dirname(target), { recursive: true });
     const existing = await this.get(namespace, id, workspaceId);
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
@@ -4128,8 +4161,8 @@ var FileMetadataStore = class {
       updatedAt: now
     };
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs6.writeFile(tmp, JSON.stringify(record, null, 2), "utf-8");
-    await fs6.rename(tmp, target);
+    await fs7.writeFile(tmp, JSON.stringify(record, null, 2), "utf-8");
+    await fs7.rename(tmp, target);
     return record;
   }
   async list(namespace, workspaceId = DEFAULT_WORKSPACE_ID) {
@@ -4138,7 +4171,7 @@ var FileMetadataStore = class {
     const dir = path6.join(this.rootDir, ws, ns);
     let files;
     try {
-      files = await fs6.readdir(dir);
+      files = await fs7.readdir(dir);
     } catch (err) {
       if (err.code === "ENOENT") return [];
       throw err;
@@ -4153,7 +4186,7 @@ var FileMetadataStore = class {
   }
   async delete(namespace, id, workspaceId = DEFAULT_WORKSPACE_ID) {
     try {
-      await fs6.unlink(this.recordPath(workspaceId, namespace, id));
+      await fs7.unlink(this.recordPath(workspaceId, namespace, id));
       return true;
     } catch (err) {
       if (err.code === "ENOENT") return false;
@@ -4161,17 +4194,7 @@ var FileMetadataStore = class {
     }
   }
   async healthCheck() {
-    try {
-      await fs6.mkdir(this.rootDir, { recursive: true });
-      await fs6.access(this.rootDir);
-      return { ok: true, backend: this.backend, detail: this.rootDir };
-    } catch (err) {
-      return {
-        ok: false,
-        backend: this.backend,
-        detail: err instanceof Error ? err.message : "Diret\xF3rio inacess\xEDvel."
-      };
-    }
+    return checkDirectoryHealth(this.rootDir, this.backend);
   }
   async close() {
   }
@@ -4339,7 +4362,7 @@ var PostgresMetadataStore = class {
 };
 
 // server/persistence/objectStorage.ts
-import fs7 from "node:fs/promises";
+import fs8 from "node:fs/promises";
 import path7 from "node:path";
 var LocalObjectStorage = class {
   constructor(rootDir) {
@@ -4357,14 +4380,14 @@ var LocalObjectStorage = class {
   }
   async put(key, data) {
     const target = this.objectPath(key);
-    await fs7.mkdir(path7.dirname(target), { recursive: true });
+    await fs8.mkdir(path7.dirname(target), { recursive: true });
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs7.writeFile(tmp, data);
-    await fs7.rename(tmp, target);
+    await fs8.writeFile(tmp, data);
+    await fs8.rename(tmp, target);
   }
   async get(key) {
     try {
-      return await fs7.readFile(this.objectPath(key));
+      return await fs8.readFile(this.objectPath(key));
     } catch (err) {
       if (err.code === "ENOENT") return null;
       throw err;
@@ -4372,7 +4395,7 @@ var LocalObjectStorage = class {
   }
   async delete(key) {
     try {
-      await fs7.unlink(this.objectPath(key));
+      await fs8.unlink(this.objectPath(key));
       return true;
     } catch (err) {
       if (err.code === "ENOENT") return false;
@@ -4388,7 +4411,7 @@ var LocalObjectStorage = class {
     const walk = async (dir) => {
       let entries;
       try {
-        entries = await fs7.readdir(dir, { withFileTypes: true });
+        entries = await fs8.readdir(dir, { withFileTypes: true });
       } catch (err) {
         if (err.code === "ENOENT") return;
         throw err;
@@ -4404,17 +4427,7 @@ var LocalObjectStorage = class {
     return found.filter((key) => key.startsWith(filter)).sort();
   }
   async healthCheck() {
-    try {
-      await fs7.mkdir(this.rootDir, { recursive: true });
-      await fs7.access(this.rootDir);
-      return { ok: true, backend: this.backend, detail: this.rootDir };
-    } catch (err) {
-      return {
-        ok: false,
-        backend: this.backend,
-        detail: err instanceof Error ? err.message : "Diret\xF3rio inacess\xEDvel."
-      };
-    }
+    return checkDirectoryHealth(this.rootDir, this.backend);
   }
 };
 var SupabaseObjectStorage = class {
@@ -4535,7 +4548,7 @@ function readSslCa(value) {
   if (!raw) return void 0;
   if (raw.includes("-----BEGIN CERTIFICATE-----")) return raw;
   try {
-    return fs8.readFileSync(raw, "utf-8");
+    return fs9.readFileSync(raw, "utf-8");
   } catch {
     return void 0;
   }
@@ -4568,7 +4581,7 @@ function createPersistenceFromEnv(env = process.env) {
 }
 
 // server/persistence/legacyMigration.ts
-import fs9 from "node:fs/promises";
+import fs10 from "node:fs/promises";
 import path9 from "node:path";
 var LEGACY_FILES = {
   "chats.json": "chats",
@@ -4582,7 +4595,7 @@ var LEGACY_FILES = {
 async function migrateLegacySessionFiles(store, sessionsRoot) {
   let entries;
   try {
-    entries = await fs9.readdir(sessionsRoot, { withFileTypes: true });
+    entries = await fs10.readdir(sessionsRoot, { withFileTypes: true });
   } catch {
     return { sessions: 0, records: 0 };
   }
@@ -4596,7 +4609,7 @@ async function migrateLegacySessionFiles(store, sessionsRoot) {
       const filePath = path9.join(sessionsRoot, sessionId, fileName);
       let raw;
       try {
-        raw = await fs9.readFile(filePath, "utf-8");
+        raw = await fs10.readFile(filePath, "utf-8");
       } catch {
         continue;
       }
@@ -4613,24 +4626,37 @@ async function migrateLegacySessionFiles(store, sessionsRoot) {
 }
 
 // server/persistence/sessionFileSync.ts
-import fs10 from "node:fs";
+import crypto4 from "node:crypto";
 import fsp from "node:fs/promises";
 import path10 from "node:path";
+var CONTENT_TYPES = {
+  ".csv": "text/csv",
+  ".json": "application/json",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xls": "application/vnd.ms-excel",
+  ".pdf": "application/pdf"
+};
+var TEMP_FILE_MARKER = ".tmp-";
 function contentTypeFor(filePath) {
   const ext = path10.extname(filePath).toLowerCase();
-  switch (ext) {
-    case ".csv":
-      return "text/csv";
-    case ".json":
-      return "application/json";
-    case ".xlsx":
-      return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    case ".xls":
-      return "application/vnd.ms-excel";
-    case ".pdf":
-      return "application/pdf";
-    default:
-      return "application/octet-stream";
+  return CONTENT_TYPES[ext] ?? "application/octet-stream";
+}
+function isNotFoundError(err) {
+  return err?.code === "ENOENT";
+}
+async function writeFileAtomic(target, data) {
+  const dir = path10.dirname(target);
+  await fsp.mkdir(dir, { recursive: true });
+  const tempPath = path10.join(
+    dir,
+    `.${path10.basename(target)}${TEMP_FILE_MARKER}${crypto4.randomBytes(6).toString("hex")}`
+  );
+  try {
+    await fsp.writeFile(tempPath, data);
+    await fsp.rename(tempPath, target);
+  } catch (err) {
+    await fsp.unlink(tempPath).catch(() => void 0);
+    throw err;
   }
 }
 var SessionFileSync = class {
@@ -4638,7 +4664,18 @@ var SessionFileSync = class {
     this.objects = objects;
     this.hydrated = /* @__PURE__ */ new Set();
     this.manifest = /* @__PURE__ */ new Map();
+    this.queues = /* @__PURE__ */ new Map();
     this.rootDir = path10.resolve(dataRoot);
+  }
+  runExclusive(sessionId, task) {
+    const previous = this.queues.get(sessionId) ?? Promise.resolve();
+    const next = previous.catch(() => void 0).then(task);
+    this.queues.set(sessionId, next);
+    return next.finally(() => {
+      if (this.queues.get(sessionId) === next) {
+        this.queues.delete(sessionId);
+      }
+    });
   }
   sessionDir(sessionId) {
     if (!/^[a-zA-Z0-9_-]{1,120}$/.test(sessionId)) {
@@ -4653,65 +4690,78 @@ var SessionFileSync = class {
   signature(stat) {
     return `${stat.size}:${Math.round(stat.mtimeMs)}`;
   }
+  async tryStatSignature(filePath) {
+    try {
+      return this.signature(await fsp.stat(filePath));
+    } catch (err) {
+      if (isNotFoundError(err)) return null;
+      throw err;
+    }
+  }
   async walk(dir) {
     const files = [];
     let entries;
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true });
     } catch (err) {
-      if (err.code === "ENOENT") return [];
+      if (isNotFoundError(err)) return [];
       throw err;
     }
     for (const entry of entries) {
       const full = path10.join(dir, entry.name);
       if (entry.isDirectory()) files.push(...await this.walk(full));
-      else files.push(full);
+      else if (!entry.name.includes(TEMP_FILE_MARKER)) files.push(full);
     }
     return files;
   }
-  async hydrateSession(sessionId) {
-    if (this.hydrated.has(sessionId)) return;
-    const dir = this.sessionDir(sessionId);
-    const keys = await this.objects.list(sessionId);
-    for (const key of keys) {
-      const relative = key.slice(sessionId.length + 1);
-      if (!relative) continue;
-      const target = path10.join(dir, ...relative.split("/"));
-      if (!target.startsWith(dir + path10.sep)) continue;
-      if (fs10.existsSync(target)) {
-        this.manifest.set(key, this.signature(await fsp.stat(target)));
-        continue;
+  hydrateSession(sessionId) {
+    return this.runExclusive(sessionId, async () => {
+      if (this.hydrated.has(sessionId)) return;
+      const dir = this.sessionDir(sessionId);
+      const keys = await this.objects.list(sessionId);
+      for (const key of keys) {
+        const relative = key.slice(sessionId.length + 1);
+        if (!relative) continue;
+        const target = path10.join(dir, ...relative.split("/"));
+        if (!target.startsWith(dir + path10.sep)) continue;
+        const existingSig = await this.tryStatSignature(target);
+        if (existingSig !== null) {
+          this.manifest.set(key, existingSig);
+          continue;
+        }
+        const data = await this.objects.get(key);
+        if (!data) continue;
+        await writeFileAtomic(target, data);
+        const writtenSig = await this.tryStatSignature(target);
+        if (writtenSig !== null) this.manifest.set(key, writtenSig);
       }
-      const data = await this.objects.get(key);
-      if (!data) continue;
-      await fsp.mkdir(path10.dirname(target), { recursive: true });
-      await fsp.writeFile(target, data);
-      this.manifest.set(key, this.signature(await fsp.stat(target)));
-    }
-    this.hydrated.add(sessionId);
+      this.hydrated.add(sessionId);
+    });
   }
-  async syncSession(sessionId) {
-    const dir = this.sessionDir(sessionId);
-    const localFiles = await this.walk(dir);
-    const remote = new Set(await this.objects.list(sessionId));
-    const present = /* @__PURE__ */ new Set();
-    for (const absolute of localFiles) {
-      const relative = path10.relative(dir, absolute).split(path10.sep).join("/");
-      const key = `${sessionId}/${relative}`;
-      present.add(key);
-      const stat = await fsp.stat(absolute);
-      const signature = this.signature(stat);
-      if (this.manifest.get(key) === signature && remote.has(key)) continue;
-      const data = await fsp.readFile(absolute);
-      await this.objects.put(key, data, contentTypeFor(absolute));
-      this.manifest.set(key, signature);
-    }
-    for (const key of remote) {
-      if (!present.has(key)) {
-        await this.objects.delete(key);
-        this.manifest.delete(key);
+  syncSession(sessionId) {
+    return this.runExclusive(sessionId, async () => {
+      const dir = this.sessionDir(sessionId);
+      const localFiles = await this.walk(dir);
+      const remote = new Set(await this.objects.list(sessionId));
+      const present = /* @__PURE__ */ new Set();
+      for (const absolute of localFiles) {
+        const relative = path10.relative(dir, absolute).split(path10.sep).join("/");
+        const key = `${sessionId}/${relative}`;
+        present.add(key);
+        const signature = await this.tryStatSignature(absolute);
+        if (signature === null) continue;
+        if (this.manifest.get(key) === signature && remote.has(key)) continue;
+        const data = await fsp.readFile(absolute);
+        await this.objects.put(key, data, contentTypeFor(absolute));
+        this.manifest.set(key, signature);
       }
-    }
+      for (const key of remote) {
+        if (!present.has(key)) {
+          await this.objects.delete(key);
+          this.manifest.delete(key);
+        }
+      }
+    });
   }
 };
 
@@ -4804,7 +4854,7 @@ if (IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
     "Em produ\xE7\xE3o (NODE_ENV=production), defina SESSION_SECRET e DB_ENCRYPTION_KEY persistentes nas vari\xE1veis de ambiente."
   );
 }
-var SESSION_SECRET = envSessionSecret || crypto4.randomBytes(32).toString("hex");
+var SESSION_SECRET = envSessionSecret || crypto5.randomBytes(32).toString("hex");
 var DB_VAULT_SECRET = envDbEncryptionKey || SESSION_SECRET;
 var DB_VAULT_PREVIOUS_SECRET = process.env.DB_ENCRYPTION_KEY_PREVIOUS?.trim() || "";
 if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
@@ -4839,7 +4889,7 @@ var chatRateBuckets = /* @__PURE__ */ new Map();
 var chatActiveRequests = /* @__PURE__ */ new Set();
 fs12.mkdirSync(DATA_ROOT, { recursive: true });
 function signSessionId(sid) {
-  const sig = crypto4.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
+  const sig = crypto5.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   return `${sid}.${sig}`;
 }
 function verifySessionToken(token) {
@@ -4848,19 +4898,19 @@ function verifySessionToken(token) {
   if (parts.length !== 2) return null;
   const [sid, sig] = parts;
   if (!SAFE_ID_RE.test(sid)) return null;
-  const expected = crypto4.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
+  const expected = crypto5.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto4.timingSafeEqual(a, b)) return null;
+  if (a.length !== b.length || !crypto5.timingSafeEqual(a, b)) return null;
   return sid;
 }
 function csrfTokenFor(sessionId) {
-  return crypto4.createHmac("sha256", SESSION_SECRET).update(`csrf:${sessionId}`).digest("base64url");
+  return crypto5.createHmac("sha256", SESSION_SECRET).update(`csrf:${sessionId}`).digest("base64url");
 }
 function timingSafeEqualStrings(a, b) {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
-  return bufA.length === bufB.length && crypto4.timingSafeEqual(bufA, bufB);
+  return bufA.length === bufB.length && crypto5.timingSafeEqual(bufA, bufB);
 }
 function appendSetCookie(res, cookie) {
   const existing = res.getHeader("Set-Cookie");
@@ -4880,7 +4930,35 @@ function setSessionCookie(res, sid) {
   );
   setCsrfCookie(res, sid);
 }
-function getOrCreateSession(req, res, next) {
+function authSessionId(uid) {
+  const digest = crypto5.createHash("sha256").update(`uid:${uid}`).digest("hex").slice(0, 32);
+  return `uid_${digest}`;
+}
+async function getOrCreateSession(req, res, next) {
+  const header = req.headers.authorization;
+  const bearer = typeof header === "string" ? header.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() : void 0;
+  if (bearer && !isValidAdminApiToken(bearer)) {
+    try {
+      const user = await verifyFirebaseIdToken(bearer);
+      if (!user) {
+        res.status(401).json({
+          ok: false,
+          error: "Sess\xE3o de autentica\xE7\xE3o inv\xE1lida ou expirada. Fa\xE7a login novamente com sua conta Google."
+        });
+        return;
+      }
+      req.authUser = user;
+      req.sessionId = authSessionId(user.uid);
+      next();
+      return;
+    } catch {
+      res.status(503).json({
+        ok: false,
+        error: "N\xE3o foi poss\xEDvel validar sua autentica\xE7\xE3o neste momento. Tente novamente em instantes."
+      });
+      return;
+    }
+  }
   const existing = verifySessionToken(req.cookies?.[SESSION_COOKIE]);
   if (existing) {
     req.sessionId = existing;
@@ -4890,7 +4968,7 @@ function getOrCreateSession(req, res, next) {
     next();
     return;
   }
-  const newSid = `sess_${crypto4.randomBytes(16).toString("hex")}`;
+  const newSid = `sess_${crypto5.randomBytes(16).toString("hex")}`;
   setSessionCookie(res, newSid);
   req.sessionId = newSid;
   next();
@@ -4898,6 +4976,10 @@ function getOrCreateSession(req, res, next) {
 function requireCsrfCheck(req, res, next) {
   const method = req.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    next();
+    return;
+  }
+  if (req.authUser) {
     next();
     return;
   }
@@ -4943,16 +5025,7 @@ function runPythonProcessor(action, payload) {
       { timeout: 6e4, maxBuffer: 25 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = "Falha ao processar arquivo com Python/Pandas.";
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          reject(new Error(message));
+          reject(new Error(parsePythonStderr(stderr, "Falha ao processar arquivo com Python/Pandas.")));
           return;
         }
         try {
@@ -5170,7 +5243,7 @@ api.post("/datasets/upload", (req, res) => {
         return;
       }
     }
-    const datasetId = `ds_${crypto4.randomBytes(10).toString("hex")}`;
+    const datasetId = `ds_${crypto5.randomBytes(10).toString("hex")}`;
     let datasetDir = "";
     try {
       datasetDir = resolveDatasetDir(req.sessionId, datasetId);
@@ -5329,7 +5402,7 @@ api.post("/datasets/:id/transform/apply", async (req, res) => {
     meta.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     meta.treatmentHistory = [
       {
-        id: `tr_${crypto4.randomBytes(6).toString("hex")}`,
+        id: `tr_${crypto5.randomBytes(6).toString("hex")}`,
         appliedAt: meta.updatedAt,
         changes,
         warnings,
@@ -5474,7 +5547,7 @@ api.post("/chat/sessions", (req, res) => {
     const sessions = readSessionChats(req.sessionId);
     const datasetId = typeof req.body?.datasetId === "string" && SAFE_ID_RE.test(req.body.datasetId) ? req.body.datasetId : void 0;
     const newSession = {
-      id: `chat_${crypto4.randomBytes(8).toString("hex")}`,
+      id: `chat_${crypto5.randomBytes(8).toString("hex")}`,
       title: "Nova conversa",
       datasetId,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5549,7 +5622,7 @@ api.post("/chat", async (req, res) => {
     let session = requestedChatId ? sessions.find((s) => s.id === requestedChatId) : void 0;
     if (!session) {
       session = {
-        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto4.randomBytes(8).toString("hex")}`,
+        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto5.randomBytes(8).toString("hex")}`,
         title: message.length > 46 ? `${message.slice(0, 46)}...` : message,
         datasetId: datasetMeta?.id,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5570,7 +5643,7 @@ api.post("/chat", async (req, res) => {
     });
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const userMessage = {
-      id: `msg_${crypto4.randomBytes(6).toString("hex")}`,
+      id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
       role: "user",
       content: message,
       timestamp: now,
@@ -5578,7 +5651,7 @@ api.post("/chat", async (req, res) => {
       datasetName: datasetMeta?.name
     };
     const assistantMessage = {
-      id: `msg_${crypto4.randomBytes(6).toString("hex")}`,
+      id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
       role: "assistant",
       content: agentResult.reply,
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5792,7 +5865,7 @@ api.post("/agents/run", async (req, res) => {
     if (syncChat) {
       if (!chatSession) {
         chatSession = {
-          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto4.randomBytes(8).toString("hex")}`,
+          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto5.randomBytes(8).toString("hex")}`,
           title: question.length > 46 ? `${question.slice(0, 46)}...` : question,
           datasetId: datasetMeta?.id,
           updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5811,7 +5884,7 @@ api.post("/agents/run", async (req, res) => {
         summary: `${s.agentName}: ${s.summary}`
       }));
       const userMessage = {
-        id: `msg_${crypto4.randomBytes(6).toString("hex")}`,
+        id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
         role: "user",
         content: question,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5819,7 +5892,7 @@ api.post("/agents/run", async (req, res) => {
         datasetName: datasetMeta?.name
       };
       const assistantMessage = {
-        id: `msg_${crypto4.randomBytes(6).toString("hex")}`,
+        id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
         role: "assistant",
         content: trace.finalAnswer,
         timestamp: trace.createdAt,
@@ -6073,7 +6146,7 @@ api.post("/db/connections", requireAdminForPrivilegedDbPermissions, async (req, 
     const allowedTables = Array.isArray(req.body?.allowedTables) ? req.body.allowedTables.filter((t) => typeof t === "string" && t.trim().length > 0).slice(0, 200) : [];
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
-      id: `dbc_${crypto4.randomBytes(8).toString("hex")}`,
+      id: `dbc_${crypto5.randomBytes(8).toString("hex")}`,
       sessionId,
       name,
       engine,
@@ -6350,7 +6423,7 @@ api.post("/db/sql/execute", async (req, res) => {
     }
     const out = await runDbEngine(payload);
     const entry = {
-      id: `sql_${crypto4.randomBytes(6).toString("hex")}`,
+      id: `sql_${crypto5.randomBytes(6).toString("hex")}`,
       title: sql.replace(/\s+/g, " ").slice(0, 56),
       sourceType,
       sourceId: sourceId || "session",
@@ -6372,7 +6445,7 @@ api.post("/db/sql/execute", async (req, res) => {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "Erro ao executar consulta SQL.";
     const failedEntry = {
-      id: `sql_${crypto4.randomBytes(6).toString("hex")}`,
+      id: `sql_${crypto5.randomBytes(6).toString("hex")}`,
       title: sql.replace(/\s+/g, " ").slice(0, 56),
       sourceType,
       sourceId: sourceId || "session",
@@ -6605,7 +6678,7 @@ function runPythonSandboxSubprocess(payload, timeoutMs = 15e3) {
 api.post("/python/validate", async (req, res) => {
   try {
     const code = typeof req.body?.code === "string" ? req.body.code : "";
-    const out = await runPythonSandboxSubprocess({ action: "validate", code }, 8e3);
+    const out = await runPythonSandboxSubprocess({ action: "validate", code }, 3e4);
     res.json(out);
   } catch (err) {
     res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao validar c\xF3digo." });
@@ -6645,10 +6718,13 @@ api.post("/python/execute", async (req, res) => {
         currentCsv,
         timeoutSec
       },
-      (timeoutSec + 3) * 1e3
+      // O alarme interno do sandbox já limita a execução do código a timeoutSec.
+      // Este timeout externo é apenas um backstop e precisa cobrir a inicialização
+      // do Python + import de pandas/numpy/scipy + leitura do CSV (lenta em CPU limitada).
+      timeoutSec * 1e3 + 45e3
     );
     const runRecord = {
-      id: `py_${crypto4.randomBytes(6).toString("hex")}`,
+      id: `py_${crypto5.randomBytes(6).toString("hex")}`,
       title,
       datasetId: datasetId || void 0,
       datasetName,
@@ -6733,16 +6809,9 @@ function runBiEngine(action, payload) {
       { timeout: 3e4, maxBuffer: 16 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = "Falha ao calcular visualiza\xE7\xF5es com Python/Pandas.";
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          reject(new Error(message));
+          reject(
+            new Error(parsePythonStderr(stderr, "Falha ao calcular visualiza\xE7\xF5es com Python/Pandas."))
+          );
           return;
         }
         try {
@@ -6878,7 +6947,7 @@ api.post("/bi/dashboards", (req, res) => {
     const allowedTypes = /* @__PURE__ */ new Set(["bar", "line", "pie", "scatter", "histogram", "area", "heatmap", "comparison"]);
     const allowedAggs = /* @__PURE__ */ new Set(["sum", "mean", "median", "max", "min", "count"]);
     const widgets = rawWidgets.filter((w) => Boolean(w && typeof w === "object")).map((w) => ({
-      id: typeof w.id === "string" && SAFE_ID_RE.test(w.id) ? w.id : `wdg_${crypto4.randomBytes(6).toString("hex")}`,
+      id: typeof w.id === "string" && SAFE_ID_RE.test(w.id) ? w.id : `wdg_${crypto5.randomBytes(6).toString("hex")}`,
       title: typeof w.title === "string" ? w.title.trim().slice(0, 120) : "Gr\xE1fico",
       chartType: typeof w.chartType === "string" && allowedTypes.has(w.chartType) ? w.chartType : "bar",
       xCol: typeof w.xCol === "string" ? w.xCol.slice(0, 120) : void 0,
@@ -6892,7 +6961,7 @@ api.post("/bi/dashboards", (req, res) => {
     const existingId = typeof body?.id === "string" && SAFE_ID_RE.test(body.id) ? body.id : "";
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
-      id: existingId || `bid_${crypto4.randomBytes(6).toString("hex")}`,
+      id: existingId || `bid_${crypto5.randomBytes(6).toString("hex")}`,
       title,
       description: typeof body?.description === "string" ? body.description.trim().slice(0, 300) : "",
       datasetId: datasetMeta.id,
@@ -7050,16 +7119,11 @@ function runReportExporter(format, reportPayload, outputPath) {
       { timeout: 35e3, maxBuffer: 8 * 1024 * 1024, env: getSanitizedPythonEnv() },
       (err, stdout, stderr) => {
         if (err) {
-          let message = `Falha ao exportar relat\xF3rio em ${format.toUpperCase()}.`;
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-            } catch {
-              message = stderr.trim().slice(0, 300) || message;
-            }
-          }
-          reject(new Error(message));
+          reject(
+            new Error(
+              parsePythonStderr(stderr, `Falha ao exportar relat\xF3rio em ${format.toUpperCase()}.`)
+            )
+          );
           return;
         }
         try {
@@ -7183,7 +7247,7 @@ api.post("/reports/generate", async (req, res) => {
       minute: "2-digit"
     });
     const record = {
-      id: `rep_${crypto4.randomBytes(6).toString("hex")}`,
+      id: `rep_${crypto5.randomBytes(6).toString("hex")}`,
       title,
       category,
       author,

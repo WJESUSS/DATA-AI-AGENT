@@ -23,21 +23,23 @@ export const DARK_SERIES_COLORS = ['#4686FF', '#8B65F5', '#22D3EE', '#20D6A0', '
 export const LIGHT_SERIES_COLORS = ['#2F6FED', '#6D4CC9', '#0082A0', '#059669', '#7C3AED', '#3B82F6'];
 const SERIES_COLORS = DARK_SERIES_COLORS;
 
-interface TooltipPayloadItem {
+export interface ChartTooltipPayloadItem {
   name?: string;
-  value?: number;
+  value?: number | string;
   color?: string;
 }
 
-const ThemeChartTooltip: React.FC<{
+export const ThemeChartTooltip: React.FC<{
   active?: boolean;
   label?: string;
-  payload?: TooltipPayloadItem[];
+  payload?: ChartTooltipPayloadItem[];
 }> = ({ active, label, payload }) => {
   if (!active || !payload || payload.length === 0) return null;
   return (
     <div className="rounded-lg bg-card/95 border border-line px-3 py-2 shadow-xl text-xs backdrop-blur">
-      {label && <p className="font-medium text-ink mb-1.5">{label}</p>}
+      {label !== undefined && label !== '' && (
+        <p className="font-medium text-ink mb-1.5 max-w-[200px] truncate">{String(label)}</p>
+      )}
       <div className="space-y-1">
         {payload.map((entry, idx) => (
           <div key={idx} className="flex items-center justify-between gap-4">
@@ -58,6 +60,19 @@ const ThemeChartTooltip: React.FC<{
   );
 };
 
+function useChartTheme() {
+  const { theme } = usePlatform();
+  const isDark = theme === 'dark';
+  return {
+    isDark,
+    gridColor: isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)',
+    axisColor: isDark ? '#94A3B8' : '#64748B',
+    dotStroke: isDark ? '#080D19' : '#FFFFFF',
+    cursorFill: isDark ? 'rgba(52,120,246,0.10)' : 'rgba(52,120,246,0.08)',
+    colors: isDark ? DARK_SERIES_COLORS : LIGHT_SERIES_COLORS,
+  };
+}
+
 interface ChartProps {
   data: ChartPoint[];
   primaryLabel: string;
@@ -71,11 +86,7 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
   secondaryLabel,
   height = 260,
 }) => {
-  const { theme } = usePlatform();
-  const isDark = theme === 'dark';
-  const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
-  const axisColor = isDark ? '#94A3B8' : '#64748B';
-  const dotStroke = isDark ? '#080D19' : '#FFFFFF';
+  const { isDark, gridColor, axisColor, dotStroke } = useChartTheme();
   const gradId = React.useId().replace(/:/g, '');
   const gradId2 = `${gradId}_2`;
 
@@ -141,11 +152,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
   secondaryLabel,
   height = 260,
 }) => {
-  const { theme } = usePlatform();
-  const isDark = theme === 'dark';
-  const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
-  const axisColor = isDark ? '#94A3B8' : '#64748B';
-  const cursorFill = isDark ? 'rgba(52,120,246,0.10)' : 'rgba(52,120,246,0.08)';
+  const { gridColor, axisColor, cursorFill } = useChartTheme();
 
   return (
     <div style={{ width: '100%', height }}>
@@ -195,12 +202,7 @@ export const AnalyticsLineChart: React.FC<ChartProps> = ({
   secondaryLabel,
   height = 260,
 }) => {
-  const { theme } = usePlatform();
-  const isDark = theme === 'dark';
-  const gridColor = isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)';
-  const axisColor = isDark ? '#94A3B8' : '#64748B';
-  const dotStroke = isDark ? '#080D19' : '#FFFFFF';
-  const colors = isDark ? DARK_SERIES_COLORS : LIGHT_SERIES_COLORS;
+  const { gridColor, axisColor, dotStroke, colors } = useChartTheme();
 
   return (
     <div style={{ width: '100%', height }}>

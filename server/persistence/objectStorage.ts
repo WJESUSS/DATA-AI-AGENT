@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HealthStatus, ObjectStorage, assertSafeObjectKey } from './types.ts';
+import { checkDirectoryHealth } from './fsHealth.ts';
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -73,17 +74,7 @@ export class LocalObjectStorage implements ObjectStorage {
   }
 
   async healthCheck(): Promise<HealthStatus> {
-    try {
-      await fs.mkdir(this.rootDir, { recursive: true });
-      await fs.access(this.rootDir);
-      return { ok: true, backend: this.backend, detail: this.rootDir };
-    } catch (err) {
-      return {
-        ok: false,
-        backend: this.backend,
-        detail: err instanceof Error ? err.message : 'Diretório inacessível.',
-      };
-    }
+    return checkDirectoryHealth(this.rootDir, this.backend);
   }
 }
 

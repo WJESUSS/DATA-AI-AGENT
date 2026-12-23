@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { AIService } from '../service/aiService.ts';
-import { createProviderRouter, sendAiError } from './providerRoutes.ts';
+import { createProviderRouter, sendAiError, wrap } from './providerRoutes.ts';
 import {
   AI_TASK_CATEGORIES,
   AIProviderId,
@@ -10,12 +10,6 @@ import {
 import { AIRequest } from '../schemas/aiRequest.ts';
 import { requireAuthenticatedAdmin } from '../../authGuard.ts';
 import { createSlidingRateLimiter } from '../../rateLimiter.ts';
-
-function wrap(handler: (req: Request, res: Response, next: NextFunction) => Promise<void> | void) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    Promise.resolve(handler(req, res, next)).catch(next);
-  };
-}
 
 const ALLOWED_CONFIG_KEYS = new Set([
   'mode',
@@ -27,6 +21,26 @@ const ALLOWED_CONFIG_KEYS = new Set([
   'requestTimeoutMs',
   'comparisonWeights',
 ]);
+
+function badRequest(res: Response, error: string): void {
+  res.status(400).json({ ok: false, error });
+}
+
+function hasOnlyValidProviders(list: unknown): list is AIProviderId[] {
+  return Array.isArray(list) && list.every((item) => isAIProviderId(item));
+}
+
+function requirePrompt(
+  res: Response,
+  prompt: unknown,
+  errorMessage = 'Informe um prompt.'
+): string | null {
+  if (typeof prompt !== 'string' || !prompt.trim()) {
+    badRequest(res, errorMessage);
+    return null;
+  }
+  return prompt;
+}
 
 export function createAiRouter(service: AIService): Router {
   const router = Router();
@@ -52,46 +66,37 @@ export function createAiRouter(service: AIService): Router {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const unknown = Object.keys(body).filter((key) => !ALLOWED_CONFIG_KEYS.has(key));
       if (unknown.length > 0) {
-        res.status(400).json({ ok: false, error: `Campos não permitidos: ${unknown.join(', ')}.` });
-        return;
+        return badRequest(res, `Campos não permitidos: ${unknown.join(', ')}.`);
       }
       if (body.mode && !['manual', 'auto', 'compare'].includes(String(body.mode))) {
-        res.status(400).json({ ok: false, error: 'Modo de IA inválido.' });
-        return;
+        return badRequest(res, 'Modo de IA inválido.');
       }
       if (body.defaultProvider && !isAIProviderId(body.defaultProvider)) {
-        res.status(400).json({ ok: false, error: 'Provedor padrão inválido.' });
-        return;
+        return badRequest(res, 'Provedor padrão inválido.');
       }
       if (body.sharingPolicy && !['allowed', 'ask', 'blocked'].includes(String(body.sharingPolicy))) {
-        res.status(400).json({ ok: false, error: 'Política de privacidade inválida.' });
-        return;
+        return badRequest(res, 'Política de privacidade inválida.');
       }
       if (body.agentAssignments) {
         if (typeof body.agentAssignments !== 'object') {
-          res.status(400).json({ ok: false, error: 'agentAssignments inválido.' });
-          return;
+          return badRequest(res, 'agentAssignments inválido.');
         }
         for (const [role, value] of Object.entries(body.agentAssignments as object)) {
           if (!isAIAgentRole(role) || !(value === 'auto' || isAIProviderId(value))) {
-            res.status(400).json({ ok: false, error: `Atribuição inválida para o agente ${role}.` });
-            return;
+            return badRequest(res, `Atribuição inválida para o agente ${role}.`);
           }
         }
       }
       if (body.routingRules) {
         if (typeof body.routingRules !== 'object') {
-          res.status(400).json({ ok: false, error: 'routingRules inválido.' });
-          return;
+          return badRequest(res, 'routingRules inválido.');
         }
         for (const [category, list] of Object.entries(body.routingRules as object)) {
           if (!(AI_TASK_CATEGORIES as readonly string[]).includes(category)) {
-            res.status(400).json({ ok: false, error: `Categoria desconhecida: ${category}.` });
-            return;
+            return badRequest(res, `Categoria desconhecida: ${category}.`);
           }
-          if (!Array.isArray(list) || list.some((item) => !isAIProviderId(item))) {
-            res.status(400).json({ ok: false, error: `Regra inválida para ${category}.` });
-            return;
+          if (!hasOnlyValidProviders(list)) {
+            return badRequest(res, `Regra inválida para ${category}.`);
           }
         }
       }
@@ -136,17 +141,12 @@ export function createAiRouter(service: AIService): Router {
     limiter,
     wrap(async (req, res) => {
       const body = (req.body ?? {}) as AIRequest;
-      if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
-        res.status(400).json({ ok: false, error: 'Informe um prompt.' });
-        return;
-      }
+      if (!requirePrompt(res, body.prompt)) return;
       if (body.provider && !isAIProviderId(body.provider)) {
-        res.status(400).json({ ok: false, error: 'Provedor inválido.' });
-        return;
+        return badRequest(res, 'Provedor inválido.');
       }
-      if (body.providers && (!Array.isArray(body.providers) || body.providers.some((p) => !isAIProviderId(p)))) {
-        res.status(400).json({ ok: false, error: 'Lista de provedores inválida.' });
-        return;
+      if (body.providers && !hasOnlyValidProviders(body.providers)) {
+        return badRequest(res, 'Lista de provedores inválida.');
       }
       const result = await service.execute(body);
       res.json({ ok: true, result });
@@ -159,17 +159,14 @@ export function createAiRouter(service: AIService): Router {
     wrap(async (req, res) => {
       const body = req.body ?? {};
       const providers = Array.isArray(body.providers) ? body.providers : [];
-      if (providers.some((p: unknown) => !isAIProviderId(p))) {
-        res.status(400).json({ ok: false, error: 'Lista de provedores inválida.' });
-        return;
+      if (!hasOnlyValidProviders(providers)) {
+        return badRequest(res, 'Lista de provedores inválida.');
       }
-      if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
-        res.status(400).json({ ok: false, error: 'Informe uma pergunta para comparar.' });
-        return;
-      }
+      const prompt = requirePrompt(res, body.prompt, 'Informe uma pergunta para comparar.');
+      if (!prompt) return;
       const comparison = await service.compare({
-        prompt: body.prompt,
-        providers: providers as AIProviderId[],
+        prompt,
+        providers,
         systemInstruction:
           typeof body.systemInstruction === 'string' ? body.systemInstruction : undefined,
         allowExternalSharing: body.allowExternalSharing === true,
@@ -182,10 +179,7 @@ export function createAiRouter(service: AIService): Router {
     '/routing-preview',
     wrap((req, res) => {
       const body = (req.body ?? {}) as AIRequest;
-      if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
-        res.status(400).json({ ok: false, error: 'Informe um prompt.' });
-        return;
-      }
+      if (!requirePrompt(res, body.prompt)) return;
       const routing = service.getRoutingPreview(body);
       res.json({ ok: true, routing });
     })

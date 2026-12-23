@@ -1,5 +1,8 @@
 import { generateJsonWithAI } from './ai/service/aiService.ts';
 import { AITaskType } from './ai/schemas/providerConfig.ts';
+import type { ExplainedSqlResult, GeneratedSqlResult } from '../src/types/platform.ts';
+
+export type { ExplainedSqlResult, GeneratedSqlResult };
 
 async function callJson<T>(
   systemInstruction: string,
@@ -16,22 +19,6 @@ async function callJson<T>(
     schema,
   });
   return result.data;
-}
-
-export interface GeneratedSqlResult {
-  sql: string;
-  explanation: string;
-  tablesUsed: string[];
-  paramsSuggested: { name: string; description: string; example: string }[];
-  warning?: string;
-}
-
-export interface ExplainedSqlResult {
-  summary: string;
-  steps: string[];
-  tablesAndRelations: string[];
-  performanceTips: string[];
-  securityNotes: string[];
 }
 
 export async function generateSqlWithAi(params: {

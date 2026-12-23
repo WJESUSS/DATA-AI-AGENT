@@ -5,9 +5,16 @@ import {
   AIProviderRuntimeConfig,
   ProviderConnectionStatus,
 } from '../schemas/providerConfig.ts';
-import { AIProviderError, mapHttpError, normalizeUnknownError } from '../shared/errors.ts';
 import { fetchTransport, HttpTransport } from '../shared/http.ts';
 import { BaseAIProviderStrategy, ProviderCompletion } from './baseStrategy.ts';
+import {
+  assertJsonHttpResponse,
+  assertNonEmptyText,
+  FULL_CAPABILITIES,
+  joinProviderUrl,
+  normalizeTokenUsage,
+  runConnectionProbe,
+} from './shared/providerHelpers.ts';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 
@@ -32,19 +39,7 @@ export class ClaudeStrategy extends BaseAIProviderStrategy {
     return {
       provider: this.id,
       models: [this.runtime.model],
-      capabilities: [
-        'text',
-        'json',
-        'analysis',
-        'sql',
-        'python',
-        'interpretation',
-        'report',
-        'reasoning',
-        'tools',
-        'vision',
-        'long_context',
-      ],
+      capabilities: [...FULL_CAPABILITIES],
       supportsJsonMode: true,
       supportsToolCalling: true,
       maxContextTokens: 200_000,
@@ -65,14 +60,11 @@ export class ClaudeStrategy extends BaseAIProviderStrategy {
     systemInstruction: string;
     prompt: string;
   }): Promise<ProviderCompletion> {
-    const history = params.request.messages
-      .map((m) => `${m.role === 'user' ? 'Usuário' : m.role === 'assistant' ? 'Assistente' : 'Sistema'}: ${m.content}`)
-      .join('\n');
-    const userContent = [history, params.prompt].filter(Boolean).join('\n\n');
+    const userContent = this.formatPromptWithHistory(params.request, params.prompt);
 
     const res = await this.transport({
       method: 'POST',
-      url: `${this.runtime.baseUrl.replace(/\/$/, '')}/v1/messages`,
+      url: joinProviderUrl(this.runtime.baseUrl, '/v1/messages'),
       headers: this.headers(),
       timeoutMs: this.runtime.timeoutMs,
       body: {
@@ -84,38 +76,20 @@ export class ClaudeStrategy extends BaseAIProviderStrategy {
       },
     });
 
-    if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-
-    if (res.json === null) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: 'invalid_response',
-        message: `HTTP ${res.status}: ${(res.text || 'resposta vazia').slice(0, 300)}`,
-      });
-    }
-
-    const parsed = res.json as AnthropicMessageResponse;
-    const text = (parsed.content ?? [])
+    const parsed = assertJsonHttpResponse<AnthropicMessageResponse>(this.id, res);
+    const rawText = (parsed.content ?? [])
       .filter((block): block is { type: 'text'; text?: string } => block.type === 'text')
       .map((block) => block.text ?? '')
-      .join('\n')
-      .trim();
+      .join('\n');
 
-    if (!text) {
-      throw new AIProviderError({
-        provider: this.id,
-        kind: 'invalid_response',
-        message: 'O Claude retornou uma resposta vazia.',
-      });
-    }
+    const text = assertNonEmptyText(
+      this.id,
+      rawText,
+      'O Claude retornou uma resposta vazia.'
+    );
 
     const usage: AITokenUsage | null = parsed.usage
-      ? {
-          input_tokens: Number(parsed.usage.input_tokens ?? 0),
-          output_tokens: Number(parsed.usage.output_tokens ?? 0),
-          total_tokens:
-            Number(parsed.usage.input_tokens ?? 0) + Number(parsed.usage.output_tokens ?? 0),
-        }
+      ? normalizeTokenUsage(parsed.usage.input_tokens, parsed.usage.output_tokens)
       : null;
 
     const toolCalls: AIToolCall[] = (parsed.content ?? [])
@@ -133,39 +107,15 @@ export class ClaudeStrategy extends BaseAIProviderStrategy {
   }
 
   async checkConnection(): Promise<ProviderConnectionStatus> {
-    const start = performance.now();
-    try {
-      const res = await this.transport({
-        method: 'GET',
-        url: `${this.runtime.baseUrl.replace(/\/$/, '')}/v1/models`,
-        headers: this.headers(),
-        timeoutMs: Math.min(this.runtime.timeoutMs, 15_000),
-      });
-      if (!res.ok) throw mapHttpError(this.id, res.status, res.text);
-      return {
-        provider: this.id,
-        status: 'connected',
-        checkedAt: new Date().toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: 'Conexão validada diretamente com a API da Anthropic.',
-      };
-    } catch (err) {
-      const normalized = normalizeUnknownError(this.id, err);
-      const status =
-        normalized.kind === 'auth'
-          ? 'auth_error'
-          : normalized.kind === 'rate_limit'
-          ? 'limit_reached'
-          : 'unavailable';
-      return {
-        provider: this.id,
-        status,
-        checkedAt: new Date().toISOString(),
-        latencyMs: Math.round(performance.now() - start),
-        model: this.runtime.model,
-        message: normalized.message,
-      };
-    }
+    return runConnectionProbe({
+      provider: this.id,
+      transport: this.transport,
+      url: joinProviderUrl(this.runtime.baseUrl, '/v1/models'),
+      headers: this.headers(),
+      timeoutMs: this.runtime.timeoutMs,
+      successMessage: 'Conexão validada diretamente com a API da Anthropic.',
+      onSuccess: (start, message) => this.buildConnectedStatus(start, message),
+      onError: (err, start) => this.buildFailedConnectionStatus(err, start),
+    });
   }
 }

@@ -34,6 +34,17 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
 
 import { getIdTokenHeader } from './firebase';
 
+export const BASE_API_HEADERS: Record<string, string> = {
+  'X-Requested-With': 'XMLHttpRequest',
+};
+
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const authHeader = await getIdTokenHeader();
+  return authHeader.Authorization
+    ? { ...BASE_API_HEADERS, ...authHeader }
+    : { ...BASE_API_HEADERS };
+}
+
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
 let installed = false;

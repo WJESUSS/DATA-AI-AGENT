@@ -28,16 +28,12 @@ export interface AIAttemptRecord {
   error_message: string | null;
 }
 
-export interface AIProviderResponse {
-  provider: AIProviderId;
+export interface AIProviderResponse extends AIAttemptRecord {
   model: string;
   response_text: string;
-  status: AIResponseStatus;
-  execution_time: number;
   token_usage: AITokenUsage | null;
   estimated_cost: number | null;
   tool_calls: AIToolCall[];
-  error_message: string | null;
   task: AITaskType;
   timestamp: string;
   fallback_from?: AIProviderId;
@@ -74,14 +70,19 @@ export interface AIComparisonResult {
   generatedAt: string;
 }
 
+export interface AIRoutingCandidate {
+  provider: AIProviderId;
+  score: number;
+  reasons: string[];
+}
+
+export interface AIRoutingSummary extends AIRoutingCandidate {
+  candidates: AIRoutingCandidate[];
+}
+
 export interface AIExecutionResult {
   mode: 'manual' | 'auto';
-  routing?: {
-    provider: AIProviderId;
-    score: number;
-    reasons: string[];
-    candidates: { provider: AIProviderId; score: number; reasons: string[] }[];
-  };
+  routing?: AIRoutingSummary;
   responses: AIProviderResponse[];
 }
 

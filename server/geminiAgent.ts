@@ -7,6 +7,19 @@ const DEFAULT_ANALYTICS_SCRIPT = path.resolve(process.cwd(), 'python', 'analytic
 export const GEMINI_MODEL = 'gemini-helium';
 const MAX_TOOL_ITERATIONS = 5;
 
+const FILTER_ITEM_SCHEMA = {
+  type: 'object',
+  properties: {
+    column: { type: 'string' },
+    op: {
+      type: 'string',
+      enum: ['eq', 'neq', 'contains', 'gt', 'gte', 'lt', 'lte', 'is_null', 'not_null'],
+    },
+    value: { type: 'string' },
+  },
+  required: ['column', 'op'],
+};
+
 const GEMINI_TOOLS = [
   {
     type: 'function' as const,
@@ -67,15 +80,7 @@ const GEMINI_TOOLS = [
         filters: {
           type: 'array',
           description: 'Filtros opcionais antes de agregar.',
-          items: {
-            type: 'object',
-            properties: {
-              column: { type: 'string' },
-              op: { type: 'string', enum: ['eq', 'neq', 'contains', 'gt', 'gte', 'lt', 'lte', 'is_null', 'not_null'] },
-              value: { type: 'string' },
-            },
-            required: ['column', 'op'],
-          },
+          items: FILTER_ITEM_SCHEMA,
         },
       },
       required: ['agg'],
@@ -139,15 +144,7 @@ const GEMINI_TOOLS = [
         limit: { type: 'number' },
         filters: {
           type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              column: { type: 'string' },
-              op: { type: 'string', enum: ['eq', 'neq', 'contains', 'gt', 'gte', 'lt', 'lte', 'is_null', 'not_null'] },
-              value: { type: 'string' },
-            },
-            required: ['column', 'op'],
-          },
+          items: FILTER_ITEM_SCHEMA,
         },
       },
     },

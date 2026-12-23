@@ -1,16 +1,18 @@
 import { generateJsonWithAI } from './ai/service/aiService.ts';
+import type { ExecutiveReportRecord } from '../src/types/platform.ts';
 
-export interface GeneratedExecutiveNarrative {
-  executiveSummary: string;
-  comparisonsSummary: string;
-  trendsSummary: string;
-  anomaliesSummary: string;
-  keyFindings: string[];
-  conclusions: string;
-  recommendations: string[];
-  confidenceLevel: 'alta' | 'moderada' | 'limitada';
-  dataLimitations: string;
-}
+export type GeneratedExecutiveNarrative = Pick<
+  ExecutiveReportRecord,
+  | 'executiveSummary'
+  | 'comparisonsSummary'
+  | 'trendsSummary'
+  | 'anomaliesSummary'
+  | 'keyFindings'
+  | 'conclusions'
+  | 'recommendations'
+  | 'confidenceLevel'
+  | 'dataLimitations'
+>;
 
 export async function generateExecutiveNarrative(params: {
   title: string;

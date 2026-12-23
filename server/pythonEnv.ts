@@ -18,3 +18,19 @@ export function getSanitizedPythonEnv(): NodeJS.ProcessEnv {
     LANG: 'C.UTF-8',
   };
 }
+
+/**
+ * Extrai a mensagem de erro estruturada em JSON (ou trecho seguro) do stderr de um subprocesso Python.
+ */
+export function parsePythonStderr(stderr: string | undefined, fallback: string): string {
+  if (!stderr) return fallback;
+  const trimmed = stderr.trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = JSON.parse(trimmed) as { error?: unknown };
+    if (parsed?.error) return String(parsed.error);
+  } catch {
+    return trimmed.slice(0, 300) || fallback;
+  }
+  return fallback;
+}

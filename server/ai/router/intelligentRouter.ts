@@ -1,22 +1,13 @@
 import { NormalizedAIRequest } from '../schemas/aiRequest.ts';
-import { AIProviderId, AICapability, AI_TASK_CATEGORIES } from '../schemas/providerConfig.ts';
+import { AIRoutingCandidate, AIRoutingSummary } from '../schemas/aiResponse.ts';
+import { AICapability, AI_TASK_CATEGORIES } from '../schemas/providerConfig.ts';
 import { AIProviderError } from '../shared/errors.ts';
 import { AIProviderFactory } from '../factory/aiProviderFactory.ts';
 import { ProviderSettingsStore } from '../config/providerSettingsStore.ts';
 import { UsageTracker } from '../usage/usageTracker.ts';
 
-export interface RoutingCandidate {
-  provider: AIProviderId;
-  score: number;
-  reasons: string[];
-}
-
-export interface RoutingDecision {
-  provider: AIProviderId;
-  score: number;
-  reasons: string[];
-  candidates: RoutingCandidate[];
-}
+export type RoutingCandidate = AIRoutingCandidate;
+export type RoutingDecision = AIRoutingSummary;
 
 const CATEGORY_REQUIREMENTS: Record<string, AICapability[]> = {
   general_question: ['text'],

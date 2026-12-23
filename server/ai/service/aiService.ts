@@ -61,6 +61,15 @@ const STATUS_TO_KIND: Record<
   blocked: 'blocked',
 };
 
+const ERROR_KIND_TO_STATUS: Partial<
+  Record<ReturnType<typeof normalizeUnknownError>['kind'], AIResponseStatus>
+> = {
+  auth: 'auth_error',
+  rate_limit: 'rate_limited',
+  timeout: 'timeout',
+  blocked: 'blocked',
+};
+
 function failureResponse(params: {
   provider: AIProviderId;
   model: string;
@@ -332,56 +341,59 @@ export class AIService {
     return this.settingsStore.updateProvider(id, patch);
   }
 
-  getUsage(): Record<string, AIProviderUsageStats> {
-    const result: Record<string, AIProviderUsageStats> = {};
-    for (const id of AI_PROVIDER_IDS) result[id] = this.usage.getStats(id);
+  private mapByProvider<T>(fn: (id: AIProviderId) => T): Record<string, T> {
+    const result: Record<string, T> = {};
+    for (const id of AI_PROVIDER_IDS) result[id] = fn(id);
     return result;
   }
 
+  private setConnectionStatus(
+    id: AIProviderId,
+    model: string,
+    status: ProviderConnectionStatus['status'],
+    message?: string
+  ): ProviderConnectionStatus {
+    const record: ProviderConnectionStatus = {
+      provider: id,
+      status,
+      checkedAt: new Date().toISOString(),
+      latencyMs: null,
+      model,
+      message,
+    };
+    this.connectionStatuses.set(id, record);
+    return record;
+  }
+
+  getUsage(): Record<string, AIProviderUsageStats> {
+    return this.mapByProvider((id) => this.usage.getStats(id));
+  }
+
   getCapabilities(): Record<string, AICapabilities> {
-    const result: Record<string, AICapabilities> = {};
-    for (const id of AI_PROVIDER_IDS) result[id] = this.factory.describe(id);
-    return result;
+    return this.mapByProvider((id) => this.factory.describe(id));
   }
 
   async testProvider(id: AIProviderId): Promise<ProviderConnectionStatus> {
     const config = this.settingsStore.getProvider(id);
     if (!this.factory.hasApiKey(id)) {
-      const status: ProviderConnectionStatus = {
-        provider: id,
-        status: 'not_configured',
-        checkedAt: new Date().toISOString(),
-        latencyMs: null,
-        model: config.model,
-        message: `Defina ${config.apiKeyEnv} no ambiente do servidor.`,
-      };
-      this.connectionStatuses.set(id, status);
-      return status;
+      return this.setConnectionStatus(
+        id,
+        config.model,
+        'not_configured',
+        `Defina ${config.apiKeyEnv} no ambiente do servidor.`
+      );
     }
     if (!config.enabled) {
-      const status: ProviderConnectionStatus = {
-        provider: id,
-        status: 'unavailable',
-        checkedAt: new Date().toISOString(),
-        latencyMs: null,
-        model: config.model,
-        message: 'Provedor desativado nas configurações.',
-      };
-      this.connectionStatuses.set(id, status);
-      return status;
+      return this.setConnectionStatus(
+        id,
+        config.model,
+        'unavailable',
+        'Provedor desativado nas configurações.'
+      );
     }
     const limit = this.usage.checkLimits(config);
     if (!limit.allowed) {
-      const status: ProviderConnectionStatus = {
-        provider: id,
-        status: 'limit_reached',
-        checkedAt: new Date().toISOString(),
-        latencyMs: null,
-        model: config.model,
-        message: limit.reason,
-      };
-      this.connectionStatuses.set(id, status);
-      return status;
+      return this.setConnectionStatus(id, config.model, 'limit_reached', limit.reason);
     }
     const strategy = this.factory.create(id);
     const status = await strategy.checkConnection();
@@ -454,16 +466,7 @@ export class AIService {
       response = failureResponse({
         provider: id,
         model: config.model,
-        status:
-          normalized.kind === 'auth'
-            ? 'auth_error'
-            : normalized.kind === 'rate_limit'
-            ? 'rate_limited'
-            : normalized.kind === 'timeout'
-            ? 'timeout'
-            : normalized.kind === 'blocked'
-            ? 'blocked'
-            : 'unavailable',
+        status: ERROR_KIND_TO_STATUS[normalized.kind] ?? 'unavailable',
         message: normalized.message,
         task: request.task,
       });

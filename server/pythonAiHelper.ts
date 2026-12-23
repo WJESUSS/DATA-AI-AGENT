@@ -1,12 +1,7 @@
 import { generateJsonWithAI } from './ai/service/aiService.ts';
+import type { GeneratedPythonCode } from '../src/types/platform.ts';
 
-export interface GeneratedPythonCode {
-  title: string;
-  code: string;
-  explanation: string;
-  librariesUsed: string[];
-  warning?: string;
-}
+export type { GeneratedPythonCode };
 
 export async function generatePythonAnalysisCode(params: {
   prompt: string;

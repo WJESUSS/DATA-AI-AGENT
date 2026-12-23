@@ -145,3 +145,107 @@ test('AIContext permite trocar a estratégia em tempo de execução', async () =
   assert.equal(second.provider, 'openai');
   assert.equal(second.response_text, 'via openai');
 });
+
+test('ClaudeStrategy extrai tool_use, rejeita resposta vazia e valida checkConnection', async () => {
+  const withTool = new ClaudeStrategy(
+    runtime('claude', 'https://api.anthropic.test/'),
+    jsonTransport({
+      model: 'claude-tool',
+      content: [
+        { type: 'text', text: 'Executando consulta.' },
+        { type: 'tool_use', id: 't1', name: 'run_sql', input: { sql: 'SELECT 1' } },
+      ],
+      usage: { input_tokens: 10, output_tokens: 15 },
+    })
+  );
+  const res = await withTool.generateSQL(request);
+  assert.equal(res.status, 'success');
+  assert.deepEqual(res.tool_calls, [
+    { id: 't1', name: 'run_sql', arguments: { sql: 'SELECT 1' } },
+  ]);
+
+  const empty = new ClaudeStrategy(
+    runtime('claude', 'https://api.anthropic.test'),
+    jsonTransport({ content: [{ type: 'text', text: '   ' }] })
+  );
+  const emptyRes = await empty.generateResponse(request);
+  assert.equal(emptyRes.status, 'error');
+  assert.match(emptyRes.error_message ?? '', /resposta vazia/i);
+
+  const okConn = await withTool.checkConnection();
+  assert.equal(okConn.status, 'connected');
+  assert.equal(okConn.provider, 'claude');
+
+  const authFail = new ClaudeStrategy(
+    runtime('claude', 'https://api.anthropic.test'),
+    jsonTransport({ error: { message: 'unauthorized' } }, 401)
+  );
+  assert.equal((await authFail.checkConnection()).status, 'auth_error');
+});
+
+test('GeminiStrategy rejeita resposta vazia e valida checkConnection com sucesso e timeout', async () => {
+  const empty = new GeminiStrategy(
+    runtime('gemini', 'https://gemini.test/v1beta/'),
+    async () => ({ text: '   ' })
+  );
+  const emptyRes = await empty.generateResponse(request);
+  assert.equal(emptyRes.status, 'error');
+  assert.match(emptyRes.error_message ?? '', /vazia/i);
+
+  const ok = new GeminiStrategy(
+    runtime('gemini', 'https://gemini.test/v1beta/'),
+    async () => ({ text: 'ok' }),
+    jsonTransport({ models: [] })
+  );
+  const status = await ok.checkConnection();
+  assert.equal(status.status, 'connected');
+  assert.equal(status.provider, 'gemini');
+
+  const timedOut = new GeminiStrategy(
+    runtime('gemini', 'https://gemini.test/v1beta'),
+    async () => ({ text: 'ok' }),
+    async () => {
+      const err = new Error('timeout');
+      err.name = 'AbortError';
+      throw err;
+    }
+  );
+  assert.equal((await timedOut.checkConnection()).status, 'unavailable');
+});
+
+test('OpenAIStrategy trata tool_calls inválidos, resposta vazia e rate limit no checkConnection', async () => {
+  const withTool = new OpenAIStrategy(
+    runtime('openai', 'https://api.openai.test/v1/'),
+    jsonTransport({
+      choices: [
+        {
+          message: {
+            content: 'Feito.',
+            tool_calls: [
+              { id: 'c1', function: { name: 'calc', arguments: '{invalido' } },
+            ],
+          },
+        },
+      ],
+    })
+  );
+  const res = await withTool.generateResponse(request);
+  assert.equal(res.status, 'success');
+  assert.deepEqual(res.tool_calls, [
+    { id: 'c1', name: 'calc', arguments: { raw: '{invalido' } },
+  ]);
+
+  const empty = new OpenAIStrategy(
+    runtime('openai', 'https://api.openai.test/v1'),
+    jsonTransport({ choices: [{ message: { content: '  ' } }] })
+  );
+  const emptyRes = await empty.generateResponse(request);
+  assert.equal(emptyRes.status, 'error');
+  assert.match(emptyRes.error_message ?? '', /resposta vazia/i);
+
+  const limited = new OpenAIStrategy(
+    runtime('openai', 'https://api.openai.test/v1'),
+    jsonTransport({ error: { message: 'rate limit' } }, 429)
+  );
+  assert.equal((await limited.checkConnection()).status, 'limit_reached');
+});

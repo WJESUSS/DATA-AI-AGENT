@@ -8,19 +8,8 @@ import {
   AIProviderUsageStats,
 } from '../schemas/providerConfig.ts';
 
-interface ProviderUsageState {
-  calls: number;
-  successes: number;
-  failures: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  estimatedCostUsd: number;
+interface ProviderUsageState extends Omit<AIProviderUsageStats, 'provider' | 'avgLatencyMs'> {
   totalLatencyMs: number;
-  lastLatencyMs: number | null;
-  lastError: string | null;
-  lastUsedAt: string | null;
-  requestsToday: number;
-  costTodayUsd: number;
   monthlyCostUsd: number;
 }
 
@@ -56,6 +45,10 @@ function monthKey(): string {
   return new Date().toISOString().slice(0, 7);
 }
 
+function roundUsd(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
 export function defaultUsageFilePath(): string {
   return path.resolve(process.cwd(), 'data', 'ai', 'usage.json');
 }
@@ -80,25 +73,28 @@ export class UsageTracker {
     return { dateKey: todayKey(), monthKey: monthKey(), providers: {} };
   }
 
+  private resetProviders(reset: (st: ProviderUsageState) => void): void {
+    for (const id of AI_PROVIDER_IDS) {
+      const st = this.state.providers[id];
+      if (st) reset(st);
+    }
+  }
+
   private rolloverWindows(): void {
     let changed = false;
     if (this.state.dateKey !== todayKey()) {
       this.state.dateKey = todayKey();
-      for (const id of AI_PROVIDER_IDS) {
-        const st = this.state.providers[id];
-        if (st) {
-          st.requestsToday = 0;
-          st.costTodayUsd = 0;
-        }
-      }
+      this.resetProviders((st) => {
+        st.requestsToday = 0;
+        st.costTodayUsd = 0;
+      });
       changed = true;
     }
     if (this.state.monthKey !== monthKey()) {
       this.state.monthKey = monthKey();
-      for (const id of AI_PROVIDER_IDS) {
-        const st = this.state.providers[id];
-        if (st) st.monthlyCostUsd = 0;
-      }
+      this.resetProviders((st) => {
+        st.monthlyCostUsd = 0;
+      });
       changed = true;
     }
     if (changed) this.persist();
@@ -119,13 +115,13 @@ export class UsageTracker {
       failures: st.failures,
       totalInputTokens: st.totalInputTokens,
       totalOutputTokens: st.totalOutputTokens,
-      estimatedCostUsd: Math.round(st.estimatedCostUsd * 1_000_000) / 1_000_000,
+      estimatedCostUsd: roundUsd(st.estimatedCostUsd),
       avgLatencyMs: st.calls > 0 ? Math.round(st.totalLatencyMs / st.calls) : 0,
       lastLatencyMs: st.lastLatencyMs,
       lastError: st.lastError,
       lastUsedAt: st.lastUsedAt,
       requestsToday: st.requestsToday,
-      costTodayUsd: Math.round(st.costTodayUsd * 1_000_000) / 1_000_000,
+      costTodayUsd: roundUsd(st.costTodayUsd),
     };
   }
 
