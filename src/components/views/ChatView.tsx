@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderInlineMarkdown } from '../../utils/inlineMarkdown';
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Cpu,
@@ -11,6 +12,7 @@ import {
   Upload,
   Workflow,
   Wrench,
+  XCircle,
 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 import {
@@ -21,13 +23,14 @@ import {
   fetchChatStatus,
 } from '../../services/chatApi';
 import { runMultiAgentAnalysis } from '../../services/agentsApi';
+import { fetchFeedback, submitFeedback } from '../../services/correctionsApi';
 import { AI_PROVIDER_LABELS, AIProviderId } from '../../types/ai';
 import {
   AIProviderChoice,
   AIProviderSelector,
   readSavedProviderChoice,
 } from '../ui/AIProviderSelector';
-import { ChatAttachment, ChatSession, ToolTraceItem } from '../../types/platform';
+import { ChatAttachment, ChatSession, ConfidenceSeal, MessageFeedback, ToolTraceItem } from '../../types/platform';
 import { formatNumber, formatRelativeTime } from '../../utils/formatters';
 import { Button, CodeBlock, ErrorBanner, Panel, SectionHeader } from '../ui/Primitives';
 import {
@@ -235,6 +238,139 @@ const AttachmentRenderer: React.FC<{ att: ChatAttachment }> = ({ att }) => {
   return null;
 };
 
+const ConfidenceBadge: React.FC<{ seal: ConfidenceSeal }> = ({ seal }) => (
+  <span
+    title={seal.reasons.join('\n')}
+    className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border cursor-help ${
+      seal.level === 'verified'
+        ? 'border-status-success/40 text-status-success'
+        : seal.level === 'verified_with_caveats'
+          ? 'border-status-warning/40 text-status-warning'
+          : 'border-brand-purple/40 text-brand-purple'
+    }`}
+  >
+    Selo: {seal.label}
+  </span>
+);
+
+const MessageFeedbackBar: React.FC<{
+  chatSessionId: string;
+  messageId: string;
+  datasetId?: string;
+  existing?: MessageFeedback;
+  onSaved: (entry: MessageFeedback) => void;
+}> = ({ chatSessionId, messageId, datasetId, existing, onSaved }) => {
+  const [editing, setEditing] = useState(false);
+  const [correctedSql, setCorrectedSql] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (rating: 'correct' | 'incorrect', sql?: string) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await submitFeedback({
+        chatSessionId,
+        messageId,
+        rating,
+        note: note.trim() || undefined,
+        correctedSql: sql?.trim() || undefined,
+        datasetId,
+      });
+      onSaved(res.feedback);
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao registrar feedback.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (existing && !editing) {
+    return (
+      <div className="mt-2.5 flex items-center gap-2 text-[11px] text-ink-subtle">
+        {existing.rating === 'correct' ? (
+          <CheckCircle2 className="w-3.5 h-3.5 text-status-success" />
+        ) : (
+          <XCircle className="w-3.5 h-3.5 text-status-warning" />
+        )}
+        <span>
+          Resposta avaliada como {existing.rating === 'correct' ? 'correta' : 'incorreta'}.
+          {existing.correctionId ? ' Correção SQL enviada para revisão.' : ''}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2.5 space-y-2">
+      <div className="flex items-center gap-2 text-[11px]">
+        <span className="text-ink-subtle">Esta resposta está:</span>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void send('correct')}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line text-ink-muted hover:text-status-success hover:border-status-success/40 cursor-pointer disabled:opacity-50"
+        >
+          <CheckCircle2 className="w-3 h-3" /> correta
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => setEditing((v) => !v)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-line text-ink-muted hover:text-status-warning hover:border-status-warning/40 cursor-pointer disabled:opacity-50"
+        >
+          <XCircle className="w-3 h-3" /> incorreta
+        </button>
+      </div>
+
+      {editing && (
+        <div className="rounded-lg border border-line bg-surface-inset p-2.5 space-y-2">
+          <p className="text-[11px] text-ink-muted">
+            Opcional: informe o SQL correto. Ele é executado em modo somente leitura e fica pendente de aprovação antes de virar exemplo do agente.
+          </p>
+          <textarea
+            value={correctedSql}
+            onChange={(e) => setCorrectedSql(e.target.value)}
+            rows={3}
+            placeholder="SELECT ... FROM ..."
+            className="w-full px-2.5 py-2 rounded-lg bg-card border border-line text-xs font-mono text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
+          />
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="O que estava errado? (opcional)"
+            className="w-full h-8 px-2.5 rounded-lg bg-card border border-line text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-blue"
+          />
+          <div className="flex items-center gap-2">
+            <Button size="sm" disabled={saving} onClick={() => void send('incorrect', correctedSql)}>
+              {saving ? <span className="w-3.5 h-3.5 rounded-full border-2 border-white/60 border-t-transparent animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>Enviar correção</span>
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setEditing(false)} disabled={saving}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {!editing && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void send('incorrect')}
+          className="text-[11px] text-ink-subtle hover:text-status-warning cursor-pointer disabled:opacity-50"
+        >
+          Registrar apenas como incorreta
+        </button>
+      )}
+
+      {error && <p className="text-[11px] text-status-warning">{error}</p>}
+    </div>
+  );
+};
+
 export const ChatView: React.FC = () => {
   const {
     backendDatasets,
@@ -258,6 +394,7 @@ export const ChatView: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, MessageFeedback>>({});
 
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -281,6 +418,14 @@ export const ChatView: React.FC = () => {
   useEffect(() => {
     loadInitial();
   }, [loadInitial]);
+
+  useEffect(() => {
+    fetchFeedback()
+      .then(setFeedbackMap)
+      .catch(() => {
+        // feedback é opcional: falha silenciosa no carregamento inicial
+      });
+  }, []);
 
   useEffect(() => {
     if (!selectedDsId && backendDatasets.length > 0) {
@@ -575,6 +720,12 @@ export const ChatView: React.FC = () => {
                     renderFormattedText(msg.content)
                   )}
 
+                  {msg.role === 'assistant' && msg.confidenceSeal && (
+                    <div className="mt-2.5">
+                      <ConfidenceBadge seal={msg.confidenceSeal} />
+                    </div>
+                  )}
+
                   {msg.toolTrace && msg.toolTrace.length > 0 && (
                     <ToolTraceBox trace={msg.toolTrace} />
                   )}
@@ -603,6 +754,18 @@ export const ChatView: React.FC = () => {
                   {msg.attachments?.map((att, idx) => (
                     <AttachmentRenderer key={idx} att={att} />
                   ))}
+
+                  {msg.role === 'assistant' && activeSession && (
+                    <MessageFeedbackBar
+                      chatSessionId={activeSession.id}
+                      messageId={msg.id}
+                      datasetId={msg.datasetId || selectedDsId}
+                      existing={feedbackMap[msg.id]}
+                      onSaved={(entry) =>
+                        setFeedbackMap((prev) => ({ ...prev, [entry.messageId]: entry }))
+                      }
+                    />
+                  )}
                 </div>
               </div>
             ))}

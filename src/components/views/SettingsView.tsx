@@ -16,6 +16,8 @@ import { usePlatform } from '../../context/PlatformContext';
 import { useAuth } from '../../context/AuthContext';
 import { PLATFORM_CONFIG } from '../../services/config';
 import { Button, Panel, SectionHeader } from '../ui/Primitives';
+import { MetricsGlossaryPanel } from './MetricsGlossaryPanel';
+import { SqlCorrectionsPanel } from './SqlCorrectionsPanel';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -578,6 +580,10 @@ export const SettingsView: React.FC = () => {
           </Panel>
         </div>
       </form>
+
+      <MetricsGlossaryPanel />
+
+      <SqlCorrectionsPanel />
     </div>
   );
 };

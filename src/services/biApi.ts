@@ -2,9 +2,12 @@ import {
   BiAiRecommendation,
   BiChartPayload,
   BiConfig,
+  BiDecompositionResponse,
   BiFilters,
+  BiInsightsResponse,
   BiOverviewResponse,
   BiSavedDashboard,
+  BiScenarioResponse,
   BiWidgetSpec,
 } from '../types/platform';
 
@@ -53,6 +56,65 @@ export async function fetchBiChart(params: {
     'Falha ao gerar gráfico com os dados reais.'
   );
   return data.chart;
+}
+
+export async function fetchBiDecomposition(params: {
+  datasetId: string;
+  config?: BiConfig;
+  filters?: BiFilters;
+  targetPeriod: string;
+  comparisonPeriod: string;
+}): Promise<BiDecompositionResponse> {
+  const res = await fetch('/api/bi/decompose', {
+    method: 'POST',
+    credentials: 'include',
+    headers: HEADERS,
+    body: JSON.stringify(params),
+  });
+  const data = await readJson<{ ok: true; decomposition: BiDecompositionResponse }>(
+    res,
+    'Falha ao decompor a variação entre períodos.'
+  );
+  return data.decomposition;
+}
+
+export async function fetchBiInsights(params: {
+  datasetId: string;
+  config?: BiConfig;
+  filters?: BiFilters;
+}): Promise<{ insights: BiInsightsResponse; cached: boolean; generatedAt: string }> {
+  const res = await fetch('/api/bi/insights', {
+    method: 'POST',
+    credentials: 'include',
+    headers: HEADERS,
+    body: JSON.stringify(params),
+  });
+  const data = await readJson<{
+    ok: true;
+    insights: BiInsightsResponse;
+    cached: boolean;
+    generatedAt: string;
+  }>(res, 'Falha ao gerar insights da base.');
+  return { insights: data.insights, cached: data.cached, generatedAt: data.generatedAt };
+}
+
+export async function runBiScenarios(params: {
+  datasetId: string;
+  config?: BiConfig;
+  filters?: BiFilters;
+  scenarios: { type: 'price_change' | 'top_clients_loss'; pct?: number; count?: number; elasticity?: number; label?: string }[];
+}): Promise<BiScenarioResponse> {
+  const res = await fetch('/api/bi/scenario', {
+    method: 'POST',
+    credentials: 'include',
+    headers: HEADERS,
+    body: JSON.stringify(params),
+  });
+  const data = await readJson<{ ok: true; scenario: BiScenarioResponse }>(
+    res,
+    'Falha ao simular cenários sobre a base.'
+  );
+  return data.scenario;
 }
 
 export async function requestAiChart(params: {

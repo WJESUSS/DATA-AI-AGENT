@@ -289,6 +289,7 @@ export interface ChatMessage {
   provider?: string;
   model?: string;
   durationMs?: number;
+  confidenceSeal?: ConfidenceSeal;
   error?: string;
 }
 
@@ -524,6 +525,9 @@ export interface AnalysisTrace {
   table?: TableSpec;
   metrics: MetricCard[];
   analyst?: AnalystVerification;
+  metricLineage?: { id: string; name: string; version: number; matchedTerm: string }[];
+  correctionLineage?: { id: string; score: number }[];
+  confidenceSeal?: ConfidenceSeal;
   finalAnswer: string;
   error?: string;
 }
@@ -774,6 +778,12 @@ export interface BiConfig {
   categoryCol?: string | null;
   regionCol?: string | null;
   compareMode?: 'category' | 'region' | 'period';
+  dimensionCol?: string | null;
+  volumeCol?: string | null;
+  quantityCol?: string | null;
+  clientCol?: string | null;
+  agg?: BiAggType;
+  model?: 'trend' | 'moving_average';
 }
 
 export interface BiFilters {
@@ -894,6 +904,259 @@ export interface BiSavedDashboard {
 export interface BiAiRecommendation extends BiWidgetBase {
   rationale: string;
   warning?: string;
+}
+
+export interface BiDecompositionContribution {
+  label: string;
+  baseValue: number | null;
+  targetValue: number | null;
+  delta: number | null;
+  absSharePct: number | null;
+  deltaPctOfBase?: number | null;
+  baseRows?: number;
+  targetRows?: number;
+  baseMean?: number | null;
+  targetMean?: number | null;
+  mixEffect?: number | null;
+  rateEffect?: number | null;
+  interactionEffect?: number | null;
+  volumeEffect?: number | null;
+  priceEffect?: number | null;
+  baseVolume?: number | null;
+  targetVolume?: number | null;
+  baseUnitValue?: number | null;
+  targetUnitValue?: number | null;
+}
+
+export interface BiWaterfallStep {
+  label: string;
+  value: number | null;
+  start: number | null;
+  end: number | null;
+  type: 'increase' | 'decrease' | 'neutral' | 'total';
+  categories?: string[] | null;
+}
+
+export interface BiDecompositionResponse {
+  metric: string;
+  agg: string;
+  volumeColumn?: string | null;
+  dateColumn: string;
+  comparisonPeriod: string;
+  targetPeriod: string;
+  availablePeriods: string[];
+  dimension: string;
+  aggregationLabel: string;
+  baseTotal: number | null;
+  targetTotal: number | null;
+  delta: number | null;
+  deltaPct: number | null;
+  baseRows: number;
+  targetRows: number;
+  contributions: BiDecompositionContribution[];
+  otherContributionsCount: number;
+  closure: {
+    delta: number | null;
+    sumContributions: number | null;
+    residual: number | null;
+    tolerance: number;
+    closes: boolean;
+  };
+  waterfall: BiWaterfallStep[];
+  dimensionSummaries: {
+    dimension: string;
+    categories: number;
+    topContributor?: { label: string; delta: number | null; absSharePct: number | null } | null;
+    concentrationPct: number | null;
+    closes: boolean;
+  }[];
+  skippedDimensions: { dimension: string; reason: string }[];
+  table: { title: string; columns: string[]; rows: (string | number | null)[][] };
+  caveats: string[];
+}
+
+export interface BiInsight {
+  id: string;
+  category: string;
+  severity: 'positive' | 'attention' | 'info';
+  title: string;
+  statement: string;
+  facts: Record<string, unknown>;
+  evidence: { method: string; [key: string]: unknown };
+}
+
+export interface BiSuggestedQuestion {
+  question: string;
+  anchors: { columns: string[]; insightId?: string };
+}
+
+export interface BiInsightsResponse {
+  available: {
+    metricColumn: string | null;
+    dateColumn: string | null;
+    categoryColumn: string | null;
+    regionColumn: string | null;
+  };
+  rowsConsidered: number;
+  insights: BiInsight[];
+  suggestedQuestions: BiSuggestedQuestion[];
+  limitations: string[];
+  narrativeNote: string;
+}
+
+export interface BiScenarioAssumption {
+  name: string;
+  value: unknown;
+  source: 'user' | 'estimated' | 'user_premise';
+  method?: string;
+  sharePct?: number | null;
+  lostValue?: number | null;
+  rSquared?: number | null;
+}
+
+export interface BiScenarioResult {
+  id: string;
+  type: string;
+  available: boolean;
+  isEstimate: true;
+  reason?: string;
+  label?: string;
+  assumptions?: BiScenarioAssumption[];
+  multiplier?: number | null;
+  baseScenario?: {
+    value: number | null;
+    interval95Approx: [number | null, number | null];
+  };
+  simulatedScenario?: {
+    value: number | null;
+    interval95Approx: [number | null, number | null];
+    delta: number | null;
+    deltaPct: number | null;
+  };
+  warnings?: string[];
+}
+
+export interface BiScenarioResponse {
+  metric: string;
+  agg: string;
+  dateColumn: string;
+  model: {
+    name: string;
+    explanation: string;
+    slopePerPeriod: number | null;
+    rSquared: number | null;
+    residualSigma: number | null;
+    periodsUsed: number;
+  };
+  backtest: { method: string; mapePct?: number | null; maxErrorPct?: number | null; note?: string };
+  historicalDataUsed: {
+    rows: number;
+    periodsCount: number;
+    firstPeriod: string;
+    lastPeriod: string;
+    series: { period: string; value: number | null }[];
+  };
+  scenarios: BiScenarioResult[];
+  estimateNote: string;
+  caveats: string[];
+}
+
+/* ---------- Camada semântica de métricas ---------- */
+export type ConfidenceLevel = 'verified' | 'verified_with_caveats' | 'unverified';
+
+export interface ConfidenceFacts {
+  analystApproved?: boolean | null;
+  analystNeedsRetry?: boolean;
+  analystIssuesCount?: number;
+  retryCount?: number;
+  rowsUsed?: number | null;
+  officialMetricsUsed?: { name: string; version: number }[];
+  correctionExamplesUsed?: number;
+  caveats?: string[];
+  errorCount?: number;
+}
+
+export interface ConfidenceSeal {
+  level: ConfidenceLevel;
+  label: string;
+  reasons: string[];
+  facts: ConfidenceFacts;
+  computedBy: 'deterministic_rules';
+}
+
+export interface MetricValidationSnapshot {
+  datasetName: string;
+  tableName?: string;
+  columns: string[];
+  rowCount: number;
+  executedAt: string;
+}
+
+export interface MetricDefinitionVersion {
+  name: string;
+  description?: string;
+  formula: string;
+  aliases?: string[];
+  timeGranularity?: string;
+  defaultFilters?: string;
+  sourceDatasetName?: string;
+  version: number;
+  createdAt: string;
+  createdBy: string;
+  validation?: MetricValidationSnapshot;
+}
+
+export interface MetricDefinitionRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  aliases: string[];
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  currentVersion: number;
+  versions: MetricDefinitionVersion[];
+}
+
+export interface MetricMatch {
+  id: string;
+  name: string;
+  matchedTerm: string;
+  formula: string;
+  version: number;
+  timeGranularity?: string;
+  defaultFilters?: string;
+}
+
+export type CorrectionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface SqlCorrectionExample {
+  id: string;
+  workspaceId: string;
+  question: string;
+  correctedSql: string;
+  schemaColumns: string[];
+  datasetName?: string;
+  notes?: string;
+  status: CorrectionStatus;
+  createdBy: string;
+  createdAt: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  sourceChatId?: string;
+  sourceMessageId?: string;
+  validation?: MetricValidationSnapshot;
+}
+
+export interface MessageFeedback {
+  messageId: string;
+  chatSessionId: string;
+  rating: 'correct' | 'incorrect';
+  note?: string;
+  correctionId?: string;
+  createdAt: string;
+  createdBy: string;
 }
 
 /* ---------- Módulo Relatórios Executivos ---------- */

@@ -40,6 +40,7 @@ import { createAiRouter } from './server/ai/api/aiRoutes.ts';
 import { getAIService } from './server/ai/service/aiService.ts';
 import { AIProviderId, isAIProviderId } from './server/ai/schemas/providerConfig.ts';
 import { formatFriendlySqlError } from './src/utils/sqlErrorFormatter.ts';
+import type { ConfidenceSeal } from './src/types/platform.ts';
 import {
   isValidAdminApiToken,
   requireAuthenticatedAdmin,
@@ -50,6 +51,17 @@ import { getSanitizedPythonEnv, parsePythonStderr } from './server/pythonEnv.ts'
 import { createSlidingRateLimiter } from './server/rateLimiter.ts';
 import { createPersistenceFromEnv } from './server/persistence/index.ts';
 import { configureSessionMetadataCache } from './server/persistence/sessionCache.ts';
+import {
+  MetricStore,
+  currentMetricVersion,
+  sanitizeMetricInput,
+  type MetricValidationSnapshot,
+} from './server/semantic/metricStore.ts';
+import {
+  CorrectionMemory,
+  sanitizeCorrectionInput,
+  type SqlCorrectionExample,
+} from './server/semantic/correctionMemory.ts';
 import { migrateLegacySessionFiles } from './server/persistence/legacyMigration.ts';
 import { SessionFileSync } from './server/persistence/sessionFileSync.ts';
 import {
@@ -85,6 +97,8 @@ if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
 const DATA_ROOT = path.resolve(__dirname, 'data', 'sessions');
 const persistence = createPersistenceFromEnv();
 const sessionMetadataCache = configureSessionMetadataCache(persistence.metadata);
+const metricStore = new MetricStore(persistence.metadata);
+const correctionMemory = new CorrectionMemory(persistence.metadata);
 const sessionFileSync =
   persistence.mode === 'local' ? null : new SessionFileSync(persistence.objects, DATA_ROOT);
 const PYTHON_SCRIPT = path.resolve(__dirname, 'python', 'data_processor.py');
@@ -866,6 +880,7 @@ interface StoredChatMessage {
   provider?: string;
   model?: string;
   durationMs?: number;
+  confidenceSeal?: ConfidenceSeal;
 }
 
 interface StoredChatSession {
@@ -1297,6 +1312,8 @@ api.post('/agents/run', async (req: SessionRequest, res) => {
       ? chatSession.messages.slice(-8).map((m) => ({ role: m.role, content: m.content }))
       : [];
 
+    const officialMetrics = await metricStore.matches(question);
+    const sqlExamples = await correctionMemory.findSimilar(question);
     const trace = await executeMultiAgentAnalysis({
       question,
       history: historyForAgent,
@@ -1306,6 +1323,8 @@ api.post('/agents/run', async (req: SessionRequest, res) => {
       analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
       extraGuidance,
       provider: selectedProvider,
+      officialMetrics,
+      sqlExamples,
     });
 
     const traces = readSessionTraces(sessionId);
@@ -1360,6 +1379,7 @@ api.post('/agents/run', async (req: SessionRequest, res) => {
         provider: trace.provider,
         model: trace.model,
         durationMs: trace.totalDurationMs,
+        confidenceSeal: trace.confidenceSeal,
       };
 
       if (chatSession.messages.length === 0) {
@@ -1419,6 +1439,8 @@ api.post('/agents/traces/:id/retry', async (req: SessionRequest, res) => {
       original.datasetId || ''
     );
 
+    const officialMetrics = await metricStore.matches(original.question);
+    const sqlExamples = await correctionMemory.findSimilar(original.question);
     const trace = await executeMultiAgentAnalysis({
       question: original.question,
       history: [],
@@ -1427,6 +1449,8 @@ api.post('/agents/traces/:id/retry', async (req: SessionRequest, res) => {
       sqlScriptPath: SQL_ENGINE_SCRIPT,
       analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
       extraGuidance,
+      officialMetrics,
+      sqlExamples,
     });
 
     writeSessionTraces(sessionId, [trace, ...existingTraces.filter((t) => t.id !== trace.id)]);
@@ -2154,6 +2178,364 @@ api.delete('/db/sql/history/:id', (req: SessionRequest, res) => {
   }
 });
 
+/* ---------- Camada semântica de métricas (glossário versionado por workspace) ---------- */
+async function validateMetricFormula(
+  sessionId: string,
+  datasetId: string,
+  formula: string
+): Promise<{
+  snapshot: MetricValidationSnapshot;
+  preview: { columns: string[]; rows: unknown[][]; rowCount: number; truncated: boolean };
+}> {
+  const { csvMap, labelMap } = buildSessionDatasetCsvMap(
+    sessionId,
+    datasetId && SAFE_ID_RE.test(datasetId) ? datasetId : undefined
+  );
+  if (Object.keys(csvMap).length === 0) {
+    throw new Error('Nenhuma base importada na sessão para validar a fórmula da métrica.');
+  }
+  const out = await runDbEngine({
+    action: 'execute',
+    sourceMode: 'dataset',
+    datasetCsvMap: csvMap,
+    sql: formula,
+    params: {},
+    allowOnlySelect: true,
+    maxRows: 5,
+    timeoutSec: 8,
+  });
+  const tableName = Object.keys(csvMap)[0];
+  return {
+    snapshot: {
+      datasetName: datasetId ? labelMap[tableName] || tableName : 'Bases da sessão',
+      tableName,
+      columns: (out.columns as string[]) || [],
+      rowCount: Number(out.rowCount || 0),
+      executedAt: new Date().toISOString(),
+    },
+    preview: {
+      columns: (out.columns as string[]) || [],
+      rows: ((out.rows as unknown[][]) || []).slice(0, 5),
+      rowCount: Number(out.rowCount || 0),
+      truncated: Boolean(out.truncated),
+    },
+  };
+}
+
+function metricActor(req: SessionRequest): string {
+  return req.authUser ? `user:${req.authUser.uid}` : `session:${req.sessionId}`;
+}
+
+api.get('/metrics', async (req: SessionRequest, res) => {
+  try {
+    const includeArchived = req.query.includeArchived === 'true';
+    const metrics = await metricStore.list(includeArchived);
+    res.json({ ok: true, metrics });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao listar métricas.' });
+  }
+});
+
+api.post('/metrics/resolve', async (req: SessionRequest, res) => {
+  try {
+    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+    if (!question) {
+      res.status(400).json({ ok: false, error: 'Informe a pergunta para resolver métricas.' });
+      return;
+    }
+    res.json({ ok: true, matches: await metricStore.matches(question) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao resolver métricas.' });
+  }
+});
+
+api.get('/metrics/:id', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const metric = await metricStore.get(req.params.id);
+    if (!metric) {
+      res.status(404).json({ ok: false, error: 'Métrica não encontrada.' });
+      return;
+    }
+    res.json({ ok: true, metric, current: currentMetricVersion(metric) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao carregar métrica.' });
+  }
+});
+
+api.post('/metrics', async (req: SessionRequest, res) => {
+  try {
+    const input = sanitizeMetricInput(req.body);
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { snapshot } = await validateMetricFormula(req.sessionId!, datasetId, input.formula);
+    const metric = await metricStore.create(input, metricActor(req), snapshot);
+    res.status(201).json({ ok: true, metric, current: currentMetricVersion(metric) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao criar métrica.' });
+  }
+});
+
+api.put('/metrics/:id', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const input = sanitizeMetricInput(req.body);
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { snapshot } = await validateMetricFormula(req.sessionId!, datasetId, input.formula);
+    const metric = await metricStore.update(req.params.id, input, metricActor(req), snapshot);
+    res.json({ ok: true, metric, current: currentMetricVersion(metric) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Erro ao atualizar métrica.';
+    res.status(/não encontrada/i.test(message) ? 404 : 400).json({ ok: false, error: message });
+  }
+});
+
+api.post('/metrics/:id/archive', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const metric = await metricStore.archive(req.params.id);
+    res.json({ ok: true, metric });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Erro ao arquivar métrica.';
+    res.status(/não encontrada/i.test(message) ? 404 : 400).json({ ok: false, error: message });
+  }
+});
+
+api.post('/metrics/:id/validate', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const metric = await metricStore.get(req.params.id);
+    if (!metric) {
+      res.status(404).json({ ok: false, error: 'Métrica não encontrada.' });
+      return;
+    }
+    const version = currentMetricVersion(metric);
+    if (!version) {
+      res.status(400).json({ ok: false, error: 'Métrica sem versão vigente.' });
+      return;
+    }
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const result = await validateMetricFormula(req.sessionId!, datasetId, version.formula);
+    res.json({ ok: true, metricId: metric.id, version: version.version, ...result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Fórmula inválida.' });
+  }
+});
+
+/* ---------- Memória de correções SQL (exemplos aprovados por workspace) ---------- */
+function canReviewCorrection(req: SessionRequest, correction: SqlCorrectionExample): boolean {
+  if (req.authUser) return true;
+  return correction.createdBy === `session:${req.sessionId}`;
+}
+
+api.get('/corrections', async (req: SessionRequest, res) => {
+  try {
+    const raw = typeof req.query.status === 'string' ? req.query.status : '';
+    const status = ['pending', 'approved', 'rejected'].includes(raw)
+      ? (raw as 'pending' | 'approved' | 'rejected')
+      : undefined;
+    res.json({ ok: true, corrections: await correctionMemory.list(status) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao listar correções.' });
+  }
+});
+
+api.get('/corrections/export', async (_req: SessionRequest, res) => {
+  try {
+    const examples = await correctionMemory.exportApproved();
+    res.json({ ok: true, count: examples.length, examples });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao exportar correções.' });
+  }
+});
+
+api.post('/corrections', async (req: SessionRequest, res) => {
+  try {
+    const input = sanitizeCorrectionInput(req.body);
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { snapshot } = await validateMetricFormula(req.sessionId!, datasetId, input.correctedSql);
+    const correction = await correctionMemory.submit(
+      {
+        ...input,
+        schemaColumns: input.schemaColumns?.length ? input.schemaColumns : snapshot.columns,
+        datasetName: input.datasetName || snapshot.datasetName,
+      },
+      metricActor(req),
+      {
+        datasetName: snapshot.datasetName,
+        columns: snapshot.columns,
+        rowCount: snapshot.rowCount,
+        executedAt: snapshot.executedAt,
+      }
+    );
+    res.status(201).json({ ok: true, correction });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao registrar correção.' });
+  }
+});
+
+api.post('/corrections/:id/approve', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const existing = await correctionMemory.get(req.params.id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'Correção não encontrada.' });
+      return;
+    }
+    if (!canReviewCorrection(req, existing)) {
+      res.status(403).json({ ok: false, error: 'Apenas Analista/Administrador (ou o autor da sessão) podem aprovar correções.' });
+      return;
+    }
+    const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+    const correction = await correctionMemory.review(req.params.id, 'approved', metricActor(req), note);
+    res.json({ ok: true, correction });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao aprovar correção.' });
+  }
+});
+
+api.post('/corrections/:id/reject', async (req: SessionRequest, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: 'Identificador inválido.' });
+      return;
+    }
+    const existing = await correctionMemory.get(req.params.id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'Correção não encontrada.' });
+      return;
+    }
+    if (!canReviewCorrection(req, existing)) {
+      res.status(403).json({ ok: false, error: 'Apenas Analista/Administrador (ou o autor da sessão) podem rejeitar correções.' });
+      return;
+    }
+    const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+    const correction = await correctionMemory.review(req.params.id, 'rejected', metricActor(req), note);
+    res.json({ ok: true, correction });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao rejeitar correção.' });
+  }
+});
+
+interface StoredMessageFeedback {
+  messageId: string;
+  chatSessionId: string;
+  rating: 'correct' | 'incorrect';
+  note?: string;
+  correctionId?: string;
+  createdAt: string;
+  createdBy: string;
+  [key: string]: unknown;
+}
+
+api.get('/chat/feedback', (req: SessionRequest, res) => {
+  try {
+    const feedback = sessionMetadataCache.get<Record<string, StoredMessageFeedback>>(
+      req.sessionId!,
+      'feedback',
+      {}
+    );
+    res.json({ ok: true, feedback });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Erro ao ler feedback.' });
+  }
+});
+
+api.post('/chat/feedback', async (req: SessionRequest, res) => {
+  const sessionId = req.sessionId!;
+  const chatSessionId = typeof req.body?.chatSessionId === 'string' ? req.body.chatSessionId.trim() : '';
+  const messageId = typeof req.body?.messageId === 'string' ? req.body.messageId.trim() : '';
+  const rating = req.body?.rating === 'correct' ? 'correct' : req.body?.rating === 'incorrect' ? 'incorrect' : '';
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1000) : '';
+  const correctedSql = typeof req.body?.correctedSql === 'string' ? req.body.correctedSql.trim() : '';
+  const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+
+  if (!SAFE_ID_RE.test(chatSessionId) || !SAFE_ID_RE.test(messageId) || !rating) {
+    res.status(400).json({ ok: false, error: 'Informe conversa, mensagem e avaliação (correta/incorreta).' });
+    return;
+  }
+
+  try {
+    const chat = readSessionChats(sessionId).find((s) => s.id === chatSessionId);
+    if (!chat) {
+      res.status(404).json({ ok: false, error: 'Conversa não encontrada nesta sessão.' });
+      return;
+    }
+    const messageIndex = chat.messages.findIndex((m) => m.id === messageId && m.role === 'assistant');
+    if (messageIndex === -1) {
+      res.status(404).json({ ok: false, error: 'Resposta do agente não encontrada nesta conversa.' });
+      return;
+    }
+    const userQuestion =
+      [...chat.messages.slice(0, messageIndex)].reverse().find((m) => m.role === 'user')?.content || chat.title;
+
+    let correction: SqlCorrectionExample | null = null;
+    if (rating === 'incorrect' && correctedSql) {
+      const { snapshot } = await validateMetricFormula(sessionId, datasetId, correctedSql);
+      correction = await correctionMemory.submit(
+        {
+          question: userQuestion,
+          correctedSql,
+          schemaColumns: snapshot.columns,
+          datasetName: snapshot.datasetName,
+          notes: note,
+          sourceChatId: chatSessionId,
+          sourceMessageId: messageId,
+        },
+        metricActor(req),
+        {
+          datasetName: snapshot.datasetName,
+          columns: snapshot.columns,
+          rowCount: snapshot.rowCount,
+          executedAt: snapshot.executedAt,
+        }
+      );
+    }
+
+    const feedbackMap = sessionMetadataCache.get<Record<string, StoredMessageFeedback>>(
+      sessionId,
+      'feedback',
+      {}
+    );
+    const entry: StoredMessageFeedback = {
+      messageId,
+      chatSessionId,
+      rating,
+      note: note || undefined,
+      correctionId: correction?.id,
+      createdAt: new Date().toISOString(),
+      createdBy: metricActor(req),
+    };
+    feedbackMap[messageId] = entry;
+    const trimmed = Object.fromEntries(
+      Object.entries(feedbackMap)
+        .sort((a, b) => b[1].createdAt.localeCompare(a[1].createdAt))
+        .slice(0, 200)
+    );
+    sessionMetadataCache.set(sessionId, 'feedback', trimmed);
+    res.json({ ok: true, feedback: entry, correction });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao registrar feedback da resposta.',
+    });
+  }
+});
+
 /* ---------- Laboratório Python (Sandbox isolado Pandas + NumPy + SciPy) ---------- */
 interface StoredPythonRun {
   id: string;
@@ -2400,7 +2782,7 @@ api.delete('/python/history/:id', (req: SessionRequest, res) => {
 
 /* ---------- Módulo Business Intelligence (Dashboard Inteligente) ---------- */
 function runBiEngine(
-  action: 'overview' | 'chart',
+  action: 'overview' | 'chart' | 'decompose' | 'insights' | 'scenario',
   payload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -2492,6 +2874,127 @@ api.post('/bi/chart', async (req: SessionRequest, res) => {
     res.status(400).json({
       ok: false,
       error: err instanceof Error ? err.message : 'Erro ao gerar gráfico personalizado.',
+    });
+  }
+});
+
+api.post('/bi/decompose', async (req: SessionRequest, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId!, datasetId);
+    const config = req.body?.config && typeof req.body.config === 'object' ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === 'object' ? req.body.filters : {};
+    const targetPeriod = typeof req.body?.targetPeriod === 'string' ? req.body.targetPeriod.trim() : '';
+    const comparisonPeriod =
+      typeof req.body?.comparisonPeriod === 'string' ? req.body.comparisonPeriod.trim() : '';
+    if (!targetPeriod || !comparisonPeriod) {
+      res.status(400).json({ ok: false, error: 'Informe os períodos alvo e de comparação.' });
+      return;
+    }
+    const decomposition = await runBiEngine('decompose', {
+      currentCsv,
+      config,
+      filters,
+      targetPeriod,
+      comparisonPeriod,
+    });
+    res.json({ ok: true, datasetName: datasetMeta.name, datasetId: datasetMeta.id, decomposition });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao decompor a variação entre períodos.',
+    });
+  }
+});
+
+const INSIGHTS_CACHE_TTL_MS = 30 * 60 * 1000;
+const INSIGHTS_CACHE_MAX_ENTRIES = 8;
+
+interface InsightsCacheEntry {
+  key: string;
+  datasetId: string;
+  generatedAt: number;
+  result: Record<string, unknown>;
+}
+
+api.post('/bi/insights', async (req: SessionRequest, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId!, datasetId);
+    const config = req.body?.config && typeof req.body.config === 'object' ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === 'object' ? req.body.filters : {};
+
+    const cacheKey = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(currentCsv))
+      .update(JSON.stringify({ config, filters }))
+      .digest('hex');
+
+    const cache = sessionMetadataCache.get<Record<string, InsightsCacheEntry>>(
+      req.sessionId!,
+      'insights',
+      {}
+    );
+    const hit = cache[cacheKey];
+    if (hit && Date.now() - hit.generatedAt < INSIGHTS_CACHE_TTL_MS) {
+      res.json({
+        ok: true,
+        datasetName: datasetMeta.name,
+        datasetId: datasetMeta.id,
+        cached: true,
+        generatedAt: new Date(hit.generatedAt).toISOString(),
+        insights: hit.result,
+      });
+      return;
+    }
+
+    const result = await runBiEngine('insights', { currentCsv, config, filters });
+    const entries = Object.entries(cache)
+      .filter(([key]) => key !== cacheKey)
+      .sort((a, b) => b[1].generatedAt - a[1].generatedAt)
+      .slice(0, INSIGHTS_CACHE_MAX_ENTRIES - 1);
+    const nextCache: Record<string, InsightsCacheEntry> = Object.fromEntries(entries);
+    nextCache[cacheKey] = {
+      key: cacheKey,
+      datasetId: datasetMeta.id,
+      generatedAt: Date.now(),
+      result,
+    };
+    sessionMetadataCache.set(req.sessionId!, 'insights', nextCache);
+
+    res.json({
+      ok: true,
+      datasetName: datasetMeta.name,
+      datasetId: datasetMeta.id,
+      cached: false,
+      generatedAt: new Date(nextCache[cacheKey].generatedAt).toISOString(),
+      insights: result,
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao gerar insights da base.',
+    });
+  }
+});
+
+api.post('/bi/scenario', async (req: SessionRequest, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === 'string' ? req.body.datasetId.trim() : '';
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId!, datasetId);
+    const config = req.body?.config && typeof req.body.config === 'object' ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === 'object' ? req.body.filters : {};
+    const scenarios = Array.isArray(req.body?.scenarios) ? req.body.scenarios.slice(0, 5) : [];
+    if (scenarios.length === 0) {
+      res.status(400).json({ ok: false, error: 'Informe ao menos um cenário para simular.' });
+      return;
+    }
+    const scenario = await runBiEngine('scenario', { currentCsv, config, filters, scenarios });
+    res.json({ ok: true, datasetName: datasetMeta.name, datasetId: datasetMeta.id, scenario });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao simular cenários sobre a base.',
     });
   }
 });

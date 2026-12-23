@@ -7,6 +7,9 @@ Ações:
             comparações, tendências, distribuições (histograma / dispersão) e mapa de calor.
 - chart:    gera dados reais agregados/transformados para qualquer um dos 8 tipos de gráficos:
             bar | line | pie | scatter | histogram | area | heatmap | comparison
+- decompose: decomposição aritmética da variação entre dois períodos por dimensão
+            (contribuição por categoria, efeito volume vs. preço/mix, mix vs. taxa para médias),
+            com fechamento exato (soma das contribuições = variação total).
 Sem dados fictícios: tudo é calculado sobre o current.csv efetivamente processado.
 """
 
@@ -21,7 +24,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats as scipy_stats
 
-from data_processor import clean_json_value, normalize_numeric_series, read_current_csv
+from data_processor import clean_json_value, compute_profile, normalize_numeric_series, read_current_csv
 
 warnings.filterwarnings("ignore")
 
@@ -96,7 +99,7 @@ def _classify_columns(df: pd.DataFrame) -> Dict[str, Any]:
 
         # Checa data em texto
         sample = non_null.astype(str).head(150)
-        parsed = pd.to_datetime(sample, errors="coerce", dayfirst=True)
+        parsed = _parse_dates(sample)
         dt_ratio = float(parsed.notna().sum()) / max(1, len(sample))
         if pd.api.types.is_datetime64_any_dtype(s) or dt_ratio >= 0.72:
             date_cols.append(col)
@@ -149,10 +152,20 @@ def _classify_columns(df: pd.DataFrame) -> Dict[str, Any]:
     }
 
 
+def _parse_dates(series: pd.Series) -> pd.Series:
+    """Interpreta ISO (aaaa-mm-dd) sem dayfirst e formatos BR (dd/mm/aaaa) com dayfirst."""
+    sample = series.dropna().astype(str).head(200)
+    if len(sample) == 0:
+        return pd.to_datetime(series, errors="coerce")
+    iso_ratio = float(sample.str.match(r"^\d{4}-\d{2}(-\d{2})?([ T].*)?$").mean())
+    dayfirst = iso_ratio < 0.7
+    return pd.to_datetime(series, errors="coerce", dayfirst=dayfirst)
+
+
 def _extract_periods(df: pd.DataFrame, date_col: Optional[str]) -> Tuple[pd.Series, List[str]]:
     if not date_col or date_col not in df.columns:
         return pd.Series([None] * len(df), index=df.index), []
-    parsed = pd.to_datetime(df[date_col], errors="coerce", dayfirst=True)
+    parsed = _parse_dates(df[date_col])
     if parsed.notna().sum() == 0:
         # fallback texto (ex: "2024-01", "Jan/2025")
         raw = df[date_col].astype(str).where(df[date_col].notna(), None)
@@ -542,6 +555,1081 @@ def _detect_anomalies(df: pd.DataFrame, metric_col: Optional[str], category_col:
     }
 
 
+MAX_DIMENSION_UNIQUE = 50
+MAX_DIMENSIONS_ANALYZED = 6
+MAX_CONTRIBUTIONS_SHOWN = 12
+
+
+def _category_stats(df: pd.DataFrame, dim: str, metric: Optional[str], agg: str) -> pd.DataFrame:
+    """Agrega a métrica por categoria de uma dimensão, usando apenas linhas válidas."""
+    work = pd.DataFrame(index=df.index)
+    src = df
+    if metric and metric in df.columns and agg != "count":
+        num_s, _ = normalize_numeric_series(df[metric])
+        work["_v"] = num_s
+        work = work.dropna(subset=["_v"])
+        src = df.loc[work.index]
+    else:
+        work["_v"] = 1.0
+    work["_g"] = src[dim].astype(str).where(src[dim].notna(), "(Não informado)")
+
+    grouped = work.groupby("_g")["_v"]
+    if agg == "mean":
+        stats = grouped.agg(["mean", "size", "sum"])
+        stats.columns = ["mean", "n", "sum"]
+        return stats
+    stats = grouped.agg(["sum", "size"])
+    stats.columns = ["sum", "n"]
+    stats["mean"] = stats.apply(lambda r: (r["sum"] / r["n"]) if r["n"] else None, axis=1)
+    return stats
+
+
+def _volume_by_category(df: pd.DataFrame, dim: str, volume_col: Optional[str]) -> pd.Series:
+    if not volume_col or volume_col not in df.columns:
+        return pd.Series(dtype=float)
+    num_s, _ = normalize_numeric_series(df[volume_col])
+    work = pd.DataFrame({"_g": df[dim].astype(str).where(df[dim].notna(), "(Não informado)"), "_v": num_s})
+    work = work.dropna(subset=["_v"])
+    return work.groupby("_g")["_v"].sum()
+
+
+def _decompose_dimension(
+    base_df: pd.DataFrame,
+    target_df: pd.DataFrame,
+    dim: str,
+    metric: Optional[str],
+    agg: str,
+    volume_col: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Contribuição por categoria; fecha exatamente com a variação total da agregação."""
+    b = _category_stats(base_df, dim, metric, agg)
+    t = _category_stats(target_df, dim, metric, agg)
+
+    base_n = float(b["n"].sum())
+    target_n = float(t["n"].sum())
+    if agg == "mean":
+        base_total = float(b["sum"].sum() / base_n) if base_n else 0.0
+        target_total = float(t["sum"].sum() / target_n) if target_n else 0.0
+    else:
+        base_total = float(b["sum"].sum())
+        target_total = float(t["sum"].sum())
+
+    labels = sorted({str(x) for x in b.index} | {str(x) for x in t.index})
+    volume_base = _volume_by_category(base_df, dim, volume_col) if agg == "sum" else pd.Series(dtype=float)
+    volume_target = _volume_by_category(target_df, dim, volume_col) if agg == "sum" else pd.Series(dtype=float)
+    base_volume_total = float(volume_base.sum()) if len(volume_base) else 0.0
+    target_volume_total = float(volume_target.sum()) if len(volume_target) else 0.0
+    ref_price_base = (base_total / base_volume_total) if base_volume_total else 0.0
+    ref_price_target = (target_total / target_volume_total) if target_volume_total else 0.0
+
+    items: List[Dict[str, Any]] = []
+    for label in labels:
+        b_row = b.loc[label] if label in b.index else None
+        t_row = t.loc[label] if label in t.index else None
+        b_sum = float(b_row["sum"]) if b_row is not None else 0.0
+        t_sum = float(t_row["sum"]) if t_row is not None else 0.0
+        b_n = float(b_row["n"]) if b_row is not None else 0.0
+        t_n = float(t_row["n"]) if t_row is not None else 0.0
+        b_mean = float(b_row["mean"]) if b_row is not None and pd.notna(b_row["mean"]) else None
+        t_mean = float(t_row["mean"]) if t_row is not None and pd.notna(t_row["mean"]) else None
+
+        item: Dict[str, Any] = {
+            "label": label[:48],
+            "baseValue": safe_num(b_sum),
+            "targetValue": safe_num(t_sum),
+            "baseRows": int(b_n),
+            "targetRows": int(t_n),
+            "baseMean": safe_num(b_mean) if b_mean is not None else None,
+            "targetMean": safe_num(t_mean) if t_mean is not None else None,
+            "_raw": 0.0,
+        }
+
+        if agg == "mean":
+            w_b = (b_n / base_n) if base_n else 0.0
+            w_t = (t_n / target_n) if target_n else 0.0
+            m_b_ref = b_mean if b_mean is not None else base_total
+            m_t_ref = t_mean if t_mean is not None else target_total
+            mix = (w_t - w_b) * m_b_ref
+            rate = w_b * (m_t_ref - m_b_ref)
+            interaction = (w_t - w_b) * (m_t_ref - m_b_ref)
+            delta = w_t * (t_mean or 0.0) - w_b * (b_mean or 0.0)
+            item.update({
+                "baseSharePct": safe_num(w_b * 100.0),
+                "targetSharePct": safe_num(w_t * 100.0),
+                "mixEffect": safe_num(mix),
+                "rateEffect": safe_num(rate),
+                "interactionEffect": safe_num(interaction),
+            })
+            item["_raw"] = delta
+        else:
+            delta = t_sum - b_sum
+            item["_raw"] = delta
+            if agg == "sum" and volume_col and len(volume_base) + len(volume_target) > 0:
+                v_b = float(volume_base.get(label, 0.0))
+                v_t = float(volume_target.get(label, 0.0))
+                p_b = (b_sum / v_b) if v_b else ref_price_base
+                p_t = (t_sum / v_t) if v_t else ref_price_target
+                volume_effect = (v_t - v_b) * p_b
+                price_effect = v_t * (p_t - p_b)
+                item.update({
+                    "baseVolume": safe_num(v_b),
+                    "targetVolume": safe_num(v_t),
+                    "baseUnitValue": safe_num(p_b),
+                    "targetUnitValue": safe_num(p_t),
+                    "volumeEffect": safe_num(volume_effect),
+                    "priceEffect": safe_num(price_effect),
+                })
+
+        item["delta"] = safe_num(delta)
+        if base_total != 0:
+            item["deltaPctOfBase"] = safe_num(delta / abs(base_total) * 100.0)
+        items.append(item)
+
+    items.sort(key=lambda x: abs(x["_raw"]), reverse=True)
+    raw_sum = float(sum(x["_raw"] for x in items))
+    raw_delta = target_total - base_total
+    abs_total = float(sum(abs(x["_raw"]) for x in items))
+    for x in items:
+        x["absSharePct"] = safe_num((abs(x["_raw"]) / abs_total * 100.0) if abs_total else 0.0)
+        x.pop("_raw", None)
+
+    tolerance = max(1e-6, abs(raw_delta) * 1e-9)
+    return {
+        "dimension": dim,
+        "aggregationLabel": f"{agg}({metric or 'registros'})",
+        "baseTotal": safe_num(base_total),
+        "targetTotal": safe_num(target_total),
+        "delta": safe_num(raw_delta),
+        "deltaPct": safe_num((raw_delta / abs(base_total) * 100.0) if base_total else None),
+        "baseRows": int(base_n),
+        "targetRows": int(target_n),
+        "contributions": items,
+        "closure": {
+            "delta": safe_num(raw_delta),
+            "sumContributions": safe_num(raw_sum),
+            "residual": safe_num(raw_delta - raw_sum),
+            "tolerance": tolerance,
+            "closes": abs(raw_delta - raw_sum) <= tolerance,
+        },
+        "_rawDelta": raw_delta,
+        "_rawItems": [{"label": x["label"], "value": x["delta"] or 0.0} for x in items],
+    }
+
+
+def _waterfall_from_items(
+    items: List[Dict[str, Any]],
+    base_total: float,
+    target_total: float,
+    shown: int = 8,
+) -> List[Dict[str, Any]]:
+    ordered = sorted(items, key=lambda x: abs(x["value"]), reverse=True)
+    head = [{"label": x["label"], "value": float(x["value"]), "categories": None} for x in ordered[:shown]]
+    rest = ordered[shown:]
+    if rest:
+        head.append({
+            "label": f"Outros ({len(rest)})",
+            "value": float(sum(x["value"] for x in rest)),
+            "categories": [x["label"] for x in rest],
+        })
+    if head:
+        residual = target_total - (base_total + sum(x["value"] for x in head))
+        head[-1]["value"] += residual
+        head[-1]["value"] = round(head[-1]["value"], 4)
+
+    data: List[Dict[str, Any]] = []
+    cumulative = base_total
+    for entry in head:
+        start = cumulative
+        cumulative = round(cumulative + entry["value"], 4)
+        data.append({
+            "label": entry["label"],
+            "value": round(entry["value"], 4),
+            "start": safe_num(start),
+            "end": safe_num(cumulative),
+            "type": "increase" if entry["value"] > 0 else ("decrease" if entry["value"] < 0 else "neutral"),
+            "categories": entry["categories"],
+        })
+    data.append({
+        "label": "Resultado",
+        "value": safe_num(target_total),
+        "start": 0,
+        "end": safe_num(target_total),
+        "type": "total",
+        "categories": None,
+    })
+    return data
+
+
+def action_decompose(df: pd.DataFrame, payload: Dict[str, Any]) -> Dict[str, Any]:
+    config = payload.get("config") or {}
+    filters = payload.get("filters") or {}
+    target_period = payload.get("targetPeriod")
+    comparison_period = payload.get("comparisonPeriod")
+
+    schema = _classify_columns(df)
+    metric_col = config.get("metricCol") if config.get("metricCol") in df.columns else schema["suggestedMetric"]
+    date_col = config.get("dateCol") if config.get("dateCol") in df.columns else schema["suggestedDate"]
+    if not date_col or date_col not in df.columns:
+        return {"error": "A decomposição da variação exige uma coluna de data/período na base."}
+
+    agg = str(config.get("agg") or ("sum" if metric_col else "count")).lower()
+    if agg not in ("sum", "count", "mean"):
+        return {"error": f"Agregação '{agg}' não suportada na decomposição. Use sum, count ou mean."}
+    volume_col = config.get("volumeCol") if config.get("volumeCol") in df.columns else None
+
+    periods, all_periods = _extract_periods(df, date_col)
+    if len(all_periods) < 2:
+        return {"error": "É necessário pelo menos dois períodos distintos para comparar a variação."}
+    if not target_period or not comparison_period:
+        return {"error": "Informe os períodos alvo e de comparação.", "availablePeriods": all_periods}
+    target_period = str(target_period)
+    comparison_period = str(comparison_period)
+    if target_period == comparison_period:
+        return {"error": "Os períodos alvo e de comparação precisam ser diferentes.", "availablePeriods": all_periods}
+
+    category_col = config.get("categoryCol") if config.get("categoryCol") in df.columns else schema["suggestedCategory"]
+    region_col = config.get("regionCol") if config.get("regionCol") in df.columns else schema["suggestedRegion"]
+    filtered, filtered_periods = _apply_filters(
+        df,
+        date_col,
+        category_col,
+        region_col,
+        {k: v for k, v in filters.items() if k not in ("periodFrom", "periodTo")},
+    )
+
+    period_text = filtered_periods.astype(str)
+
+    def period_mask(label: str) -> pd.Series:
+        exact = period_text == label
+        if bool(exact.any()):
+            return exact
+        return period_text.str.startswith(label + "-")
+
+    for label in (target_period, comparison_period):
+        if not bool(period_mask(label).any()):
+            return {"error": f"Período '{label}' não encontrado na base.", "availablePeriods": all_periods}
+    target_mask = period_mask(target_period)
+    base_mask = period_mask(comparison_period)
+    if bool((target_mask & base_mask).any()):
+        return {
+            "error": "Os períodos informados se sobrepõem (um é prefixo do outro). Use períodos distintos.",
+            "availablePeriods": all_periods,
+        }
+    target_df = filtered[target_mask]
+    base_df = filtered[base_mask]
+    if len(target_df) == 0 or len(base_df) == 0:
+        return {
+            "error": "Um dos períodos ficou sem registros após os filtros ativos.",
+            "availablePeriods": all_periods,
+        }
+
+    requested_dim = config.get("dimensionCol") if config.get("dimensionCol") in df.columns else None
+    candidates: List[str] = []
+    for col in ([requested_dim] if requested_dim else []) + [category_col, region_col] + schema["categoricalColumns"]:
+        if col and col in df.columns and col not in candidates:
+            candidates.append(col)
+
+    analyzed: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+    best: Optional[Dict[str, Any]] = None
+    locked = False
+    for dim in candidates[:MAX_DIMENSIONS_ANALYZED]:
+        uniq = int(filtered[dim].astype(str).nunique(dropna=True))
+        if uniq < 2:
+            skipped.append({"dimension": dim, "reason": "sem variação (0 ou 1 valor distinto)"})
+            continue
+        if uniq > MAX_DIMENSION_UNIQUE:
+            skipped.append({
+                "dimension": dim,
+                "reason": f"muitos valores únicos ({uniq} > {MAX_DIMENSION_UNIQUE}); decompor por registro não agregaria",
+            })
+            continue
+        result = _decompose_dimension(base_df, target_df, dim, metric_col, agg, volume_col)
+        top = result["contributions"][0] if result["contributions"] else None
+        abs_total = sum(abs(c["delta"] or 0.0) for c in result["contributions"])
+        concentration = (
+            safe_num(abs(top["delta"] or 0.0) / abs_total * 100.0) if top and abs_total else None
+        )
+        summary = {
+            "dimension": dim,
+            "categories": len(result["contributions"]),
+            "topContributor": {
+                "label": top["label"],
+                "delta": top["delta"],
+                "absSharePct": top["absSharePct"],
+            } if top else None,
+            "concentrationPct": concentration,
+            "closes": result["closure"]["closes"],
+        }
+        analyzed.append(summary)
+        if requested_dim and dim == requested_dim:
+            best = result
+            locked = True
+        elif not locked and (
+            best is None
+            or (
+                concentration is not None
+                and (best.get("_concentration") is None or concentration > best["_concentration"])
+            )
+        ):
+            result["_concentration"] = concentration
+            best = result
+    analyzed.sort(key=lambda x: (x["concentrationPct"] or 0.0), reverse=True)
+
+    if best is None:
+        return {
+            "error": "Nenhuma dimensão categórica adequada foi encontrada para decompor a variação.",
+            "skippedDimensions": skipped,
+        }
+
+    raw_items = best["_rawItems"]
+    waterfall = _waterfall_from_items(raw_items, best["baseTotal"] or 0.0, best["targetTotal"] or 0.0)
+    shown = best["contributions"][:MAX_CONTRIBUTIONS_SHOWN]
+    table_rows = []
+    for c in shown:
+        row: List[Any] = [c["label"], c["baseValue"], c["targetValue"], c["delta"], c["absSharePct"]]
+        if agg == "mean":
+            row.extend([c["mixEffect"], c["rateEffect"], c["interactionEffect"]])
+        elif volume_col:
+            row.extend([c["volumeEffect"], c["priceEffect"]])
+        table_rows.append(row)
+    table_columns = ["Categoria", "Período base", "Período alvo", "Contribuição", "% |contribuição|"]
+    if agg == "mean":
+        table_columns.extend(["Efeito mix", "Efeito taxa", "Interação"])
+    elif volume_col:
+        table_columns.extend([f"Efeito volume ({volume_col})", "Efeito preço/mix"])
+
+    caveats = [
+        "A decomposição mede contribuição aritmética/associação entre categorias e a variação observada; não é prova de causalidade.",
+        "As contribuições fecham com a variação total por construção; categorias ausentes em um período entram como zero.",
+    ]
+    if agg == "mean":
+        caveats.append(
+            "Para médias, o efeito mix vem da mudança no peso de cada categoria, o efeito taxa da mudança na média interna, e a interação do produto entre ambos. Categorias que aparecem/desaparecem usam a média do período como referência."
+        )
+    if volume_col and agg == "sum":
+        caveats.append(
+            f"O efeito volume usa a variação de '{volume_col}' e o efeito preço/mix usa o valor unitário médio implícito; o segundo ainda absorve mudanças de composição interna da categoria."
+        )
+    if skipped:
+        caveats.append("Dimensões listadas em skippedDimensions não foram analisadas por falta de variação, excesso de valores únicos ou ausência de dados.")
+
+    dimension_result = {k: v for k, v in best.items() if not k.startswith("_")}
+    return {
+        "metric": metric_col or "registros",
+        "agg": agg,
+        "volumeColumn": volume_col,
+        "dateColumn": date_col,
+        "comparisonPeriod": comparison_period,
+        "targetPeriod": target_period,
+        "availablePeriods": all_periods,
+        "filtersApplied": {k: v for k, v in filters.items() if k not in ("periodFrom", "periodTo")},
+        "dimensionSummaries": analyzed,
+        "skippedDimensions": skipped,
+        "dimension": dimension_result["dimension"],
+        "aggregationLabel": dimension_result["aggregationLabel"],
+        "baseTotal": dimension_result["baseTotal"],
+        "targetTotal": dimension_result["targetTotal"],
+        "delta": dimension_result["delta"],
+        "deltaPct": dimension_result["deltaPct"],
+        "baseRows": dimension_result["baseRows"],
+        "targetRows": dimension_result["targetRows"],
+        "contributions": shown,
+        "otherContributionsCount": max(0, len(best["contributions"]) - len(shown)),
+        "closure": dimension_result["closure"],
+        "waterfall": waterfall,
+        "chart": {
+            "title": f"Por que variou? {metric_col or 'registros'} ({comparison_period} → {target_period})",
+            "chartType": "waterfall",
+            "primaryLabel": metric_col or "registros",
+            "data": waterfall,
+        },
+        "table": {
+            "title": f"Contribuição por {dimension_result['dimension']}",
+            "columns": table_columns,
+            "rows": table_rows,
+        },
+        "caveats": caveats,
+    }
+
+
+def _fmt_num(v: Any) -> str:
+    n = safe_num(v)
+    if n is None:
+        return "—"
+    if abs(n - round(n)) < 1e-9:
+        return f"{int(round(n)):,}".replace(",", ".")
+    return f"{n:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def action_insights(df: pd.DataFrame, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Bateria determinística de fatos; a narrativa só usa números calculados aqui."""
+    config = payload.get("config") or {}
+    filters = payload.get("filters") or {}
+    schema = _classify_columns(df)
+
+    metric_col = config.get("metricCol") if config.get("metricCol") in df.columns else schema["suggestedMetric"]
+    date_col = config.get("dateCol") if config.get("dateCol") in df.columns else schema["suggestedDate"]
+    category_col = config.get("categoryCol") if config.get("categoryCol") in df.columns else schema["suggestedCategory"]
+    region_col = config.get("regionCol") if config.get("regionCol") in df.columns else schema["suggestedRegion"]
+
+    filtered, periods = _apply_filters(df, date_col, category_col, region_col, filters)
+    metric_label = metric_col or "registros"
+
+    insights: List[Dict[str, Any]] = []
+    limitations: List[str] = []
+
+    def add_insight(insight_id: str, category: str, severity: str, title: str, statement: str,
+                    facts: Dict[str, Any], evidence: Dict[str, Any]) -> None:
+        insights.append({
+            "id": insight_id,
+            "category": category,
+            "severity": severity,
+            "title": title,
+            "statement": statement,
+            "facts": facts,
+            "evidence": evidence,
+        })
+
+    # 1. Qualidade dos dados
+    profile = compute_profile(filtered)
+    null_pct = float(profile.get("nullPercent") or 0.0)
+    dup_count = int(profile.get("duplicateRowCount") or 0)
+    quality_severity = "attention" if (null_pct > 5.0 or dup_count > 0) else "positive"
+    add_insight(
+        "quality",
+        "qualidade",
+        quality_severity,
+        "Qualidade da base",
+        f"A base filtrada tem {_fmt_num(profile['rowCount'])} registros, {_fmt_num(null_pct)}% de nulos "
+        f"e {_fmt_num(dup_count)} linha(s) duplicada(s); score de qualidade {_fmt_num(profile.get('qualityScore'))}.",
+        {
+            "rowCount": profile["rowCount"],
+            "columnCount": profile["columnCount"],
+            "nullPercent": safe_num(null_pct),
+            "duplicateRowCount": dup_count,
+            "qualityScore": safe_num(profile.get("qualityScore")),
+        },
+        {
+            "method": "compute_profile(df) do data_processor",
+            "columns": list(df.columns),
+            "rowsConsidered": int(len(filtered)),
+        },
+    )
+
+    # 2. Variação temporal relevante
+    trend_series: Optional[pd.Series] = None
+    if date_col and len(filtered) > 0 and periods.notna().sum() >= 2:
+        work = pd.DataFrame({"_p": periods})
+        if metric_col and metric_col in filtered.columns:
+            num_s, _ = normalize_numeric_series(filtered[metric_col])
+            work["_v"] = num_s
+            work = work.dropna(subset=["_v"])
+            trend_series = work.groupby("_p")["_v"].sum().sort_index()
+        else:
+            trend_series = work.groupby("_p").size().sort_index()
+    if trend_series is not None and len(trend_series) >= 2:
+        vals = trend_series.astype(float)
+        first_p, last_p = str(vals.index[0]), str(vals.index[-1])
+        first_v, last_v = float(vals.iloc[0]), float(vals.iloc[-1])
+        delta = last_v - first_v
+        delta_pct = (delta / abs(first_v) * 100.0) if first_v else None
+        prev_v = float(vals.iloc[-2])
+        last_delta = last_v - prev_v
+        last_delta_pct = (last_delta / abs(prev_v) * 100.0) if prev_v else None
+        peak_p = str(vals.idxmax())
+        low_p = str(vals.idxmin())
+        severity = "attention" if delta < 0 else "positive"
+        statement = (
+            f"{metric_label} foi de {_fmt_num(first_v)} em {first_p} para {_fmt_num(last_v)} em {last_p}"
+            f" ({'+' if delta >= 0 else ''}{_fmt_num(delta)}"
+            + (f", {_fmt_num(delta_pct)}%" if delta_pct is not None else "")
+            + f"). Pico em {peak_p} ({_fmt_num(vals.max())}), vale em {low_p} ({_fmt_num(vals.min())})."
+        )
+        add_insight(
+            "variation",
+            "variação",
+            severity,
+            "Variação do período",
+            statement,
+            {
+                "firstPeriod": first_p,
+                "firstValue": safe_num(first_v),
+                "lastPeriod": last_p,
+                "lastValue": safe_num(last_v),
+                "delta": safe_num(delta),
+                "deltaPct": safe_num(delta_pct),
+                "lastPeriodDelta": safe_num(last_delta),
+                "lastPeriodDeltaPct": safe_num(last_delta_pct),
+                "peakPeriod": peak_p,
+                "peakValue": safe_num(vals.max()),
+                "lowPeriod": low_p,
+                "lowValue": safe_num(vals.min()),
+                "periodsCount": int(len(vals)),
+            },
+            {
+                "method": "soma (ou contagem) da métrica por período e diferenças de primeira/última observação",
+                "metric": metric_col,
+                "dateColumn": date_col,
+                "periods": [str(p) for p in vals.index.tolist()],
+            },
+        )
+    elif date_col:
+        limitations.append("Há menos de dois períodos válidos: não foi possível avaliar variação temporal.")
+    else:
+        limitations.append("Sem coluna de data detectada: variação, sazonalidade e série temporal não foram avaliadas.")
+
+    # 3. Outliers (IQR / Z-score)
+    anomalies = _detect_anomalies(filtered, metric_col, category_col, date_col)
+    if anomalies.get("available") and (anomalies["iqrCount"] > 0 or anomalies["zScoreCount"] > 0):
+        samples = anomalies.get("samples") or []
+        top_sample = samples[0] if samples else None
+        add_insight(
+            "outliers",
+            "anomalias",
+            "attention" if anomalies["iqrCount"] > 0 else "info",
+            "Valores fora do padrão",
+            f"{_fmt_num(anomalies['iqrCount'])} registro(s) fora dos limites IQR "
+            f"[{_fmt_num(anomalies['bounds'][0])}; {_fmt_num(anomalies['bounds'][1])}] e "
+            f"{_fmt_num(anomalies['zScoreCount'])} com |Z-score| > 3 em {metric_label}."
+            + (f" Maior desvio: {top_sample['label']} = {_fmt_num(top_sample['value'])}." if top_sample else ""),
+            {
+                "iqrCount": anomalies["iqrCount"],
+                "zScoreCount": anomalies["zScoreCount"],
+                "bounds": anomalies["bounds"],
+                "median": anomalies.get("median"),
+                "mean": anomalies.get("mean"),
+                "std": anomalies.get("std"),
+                "samples": samples[:5],
+            },
+            {
+                "method": "regra IQR (1.5x) e Z-score absoluto > 3 sobre a métrica",
+                "metric": metric_col,
+                "rowsConsidered": int(len(filtered)),
+            },
+        )
+    elif metric_col:
+        limitations.append("Nenhuma anomalia estatística relevante foi encontrada (IQR/Z-score).")
+
+    # 4. Concentração (top categoria / região)
+    conc_col = category_col or region_col
+    if conc_col and len(filtered) >= 2 and filtered[conc_col].astype(str).nunique(dropna=True) >= 2:
+        stats = _category_stats(filtered, conc_col, metric_col, "sum" if metric_col else "count")
+        total = float(stats["sum"].sum())
+        if total != 0:
+            shares = (stats["sum"] / total).sort_values(ascending=False)
+            top_label = str(shares.index[0])
+            top_share = float(shares.iloc[0])
+            hhi = float((shares ** 2).sum())
+            concentration = "alta" if hhi >= 0.25 else ("moderada" if hhi >= 0.15 else "baixa")
+            add_insight(
+                "concentration",
+                "concentração",
+                "attention" if hhi >= 0.25 else "info",
+                "Concentração do resultado",
+                f"{top_label} responde por {_fmt_num(top_share * 100.0)}% de {metric_label}; "
+                f"índice HHI = {_fmt_num(hhi)} (concentração {concentration}) em {conc_col}.",
+                {
+                    "dimension": conc_col,
+                    "topLabel": top_label,
+                    "topSharePct": safe_num(top_share * 100.0),
+                    "hhi": safe_num(hhi),
+                    "concentrationLevel": concentration,
+                    "categories": [
+                        {"label": str(k), "value": safe_num(v), "sharePct": safe_num(v / total * 100.0)}
+                        for k, v in stats["sum"].sort_values(ascending=False).head(8).items()
+                    ],
+                },
+                {
+                    "method": "participação por categoria e HHI (soma dos quadrados das participações)",
+                    "dimension": conc_col,
+                    "metric": metric_col,
+                },
+            )
+    else:
+        limitations.append("Sem dimensão categórica com variação: concentração não foi avaliada.")
+
+    # 5. Correlação mais forte entre colunas numéricas
+    corr_numeric: List[str] = []
+    corr_frame = pd.DataFrame()
+    for col in schema["numericColumns"][:8]:
+        num_s, _ = normalize_numeric_series(filtered[col])
+        if num_s.notna().sum() >= 10 and num_s.nunique() > 1:
+            corr_frame[col] = num_s
+            corr_numeric.append(col)
+    if len(corr_numeric) >= 2:
+        corr = corr_frame.corr(method="pearson")
+        best_pair: Optional[Tuple[str, str, float]] = None
+        for i in range(len(corr_numeric)):
+            for j in range(i + 1, len(corr_numeric)):
+                a, b = corr_numeric[i], corr_numeric[j]
+                r = corr.loc[a, b]
+                if pd.isna(r):
+                    continue
+                if best_pair is None or abs(float(r)) > abs(best_pair[2]):
+                    best_pair = (a, b, float(r))
+        if best_pair and abs(best_pair[2]) >= 0.5:
+            a, b, r = best_pair
+            add_insight(
+                "correlation",
+                "correlação",
+                "info",
+                "Associação entre variáveis",
+                f"Correlação de Pearson entre {a} e {b}: r = {_fmt_num(r)} "
+                f"({ 'positiva' if r > 0 else 'negativa'}, |r| = {_fmt_num(abs(r))}). "
+                "Associação não implica causalidade.",
+                {"columnA": a, "columnB": b, "pearsonR": safe_num(r), "absR": safe_num(abs(r))},
+                {
+                    "method": "coeficiente de Pearson pareado (linhas com ambos os valores)",
+                    "columns": [a, b],
+                    "pairsConsidered": len(corr_numeric),
+                },
+            )
+        elif best_pair:
+            limitations.append(
+                f"A maior correlação encontrada foi |r| = {_fmt_num(abs(best_pair[2]))} ({best_pair[0]} × {best_pair[1]}), abaixo do limiar de relevância 0,5."
+            )
+    else:
+        limitations.append("Menos de duas colunas numéricas com dados suficientes: correlação não foi avaliada.")
+
+    # 6. Sazonalidade (mês do ano) só com histórico suficiente
+    if date_col and metric_col and len(filtered) > 0:
+        parsed = _parse_dates(filtered[date_col])
+        valid = parsed.notna()
+        if valid.sum() > 0:
+            work = pd.DataFrame({"_dt": parsed[valid]})
+            num_s, _ = normalize_numeric_series(filtered.loc[valid, metric_col])
+            work["_v"] = num_s
+            work = work.dropna(subset=["_v"])
+            monthly = work.groupby(work["_dt"].dt.to_period("M"))["_v"].sum()
+            if len(monthly) >= 18:
+                by_month = monthly.groupby(monthly.index.month).agg(["mean", "count"])
+                overall = float(monthly.mean())
+                ss_total = float(((monthly - overall) ** 2).sum())
+                ss_between = float(
+                    sum(int(row["count"]) * (float(row["mean"]) - overall) ** 2 for _, row in by_month.iterrows())
+                )
+                strength = (ss_between / ss_total) if ss_total > 0 else 0.0
+                best_month = int(by_month["mean"].idxmax())
+                worst_month = int(by_month["mean"].idxmin())
+                if strength >= 0.3:
+                    add_insight(
+                        "seasonality",
+                        "sazonalidade",
+                        "info",
+                        "Padrão sazonal",
+                        f"O mês do ano explica {_fmt_num(strength * 100.0)}% da variação mensal de {metric_label} "
+                        f"(média histórica). Melhor mês: {best_month:02d} ({_fmt_num(by_month.loc[best_month, 'mean'])}); "
+                        f"pior mês: {worst_month:02d} ({_fmt_num(by_month.loc[worst_month, 'mean'])}).",
+                        {
+                            "monthsAnalyzed": int(len(monthly)),
+                            "strength": safe_num(strength),
+                            "bestMonth": best_month,
+                            "bestMonthMean": safe_num(by_month.loc[best_month, "mean"]),
+                            "worstMonth": worst_month,
+                            "worstMonthMean": safe_num(by_month.loc[worst_month, "mean"]),
+                            "monthlyMeans": [
+                                {"month": int(m), "mean": safe_num(by_month.loc[m, "mean"]), "years": int(by_month.loc[m, "count"])}
+                                for m in sorted(by_month.index.tolist())
+                            ],
+                        },
+                        {
+                            "method": "agregação mensal e decomposição da variância pela média de cada mês do ano",
+                            "metric": metric_col,
+                            "dateColumn": date_col,
+                            "monthsAnalyzed": int(len(monthly)),
+                        },
+                    )
+                else:
+                    limitations.append(
+                        f"Há {len(monthly)} meses de histórico, mas o padrão sazonal é fraco (força {_fmt_num(strength * 100.0)}% < 30%)."
+                    )
+            else:
+                limitations.append(
+                    f"Sazonalidade exige pelo menos 18 meses de histórico mensal; há {len(monthly)}."
+                )
+
+    # 5 perguntas sugeridas ancoradas no schema real e nos insights encontrados
+    found = {i["id"] for i in insights}
+    candidates: List[Dict[str, Any]] = []
+    if "variation" in found:
+        v = next(i for i in insights if i["id"] == "variation")["facts"]
+        candidates.append({
+            "question": f"O que mais contribuiu para a variação de {metric_label} entre {v['firstPeriod']} e {v['lastPeriod']}?",
+            "anchors": {"columns": [c for c in [metric_col, date_col] if c], "insightId": "variation"},
+        })
+    if "concentration" in found:
+        c = next(i for i in insights if i["id"] == "concentration")["facts"]
+        candidates.append({
+            "question": f"{c['topLabel']} concentra {_fmt_num(c['topSharePct'])}% de {metric_label}. Como ela evoluiu no período?",
+            "anchors": {"columns": [c["dimension"], metric_col] if metric_col else [c["dimension"]], "insightId": "concentration"},
+        })
+    if "outliers" in found:
+        candidates.append({
+            "question": f"Quais registros estão fora do padrão em {metric_label} e o que eles têm em comum?",
+            "anchors": {"columns": [c for c in [metric_col, category_col, date_col] if c], "insightId": "outliers"},
+        })
+    if "correlation" in found:
+        c = next(i for i in insights if i["id"] == "correlation")["facts"]
+        candidates.append({
+            "question": f"Existe relação entre {c['columnA']} e {c['columnB']}? Mostre a dispersão.",
+            "anchors": {"columns": [c["columnA"], c["columnB"]], "insightId": "correlation"},
+        })
+    if "seasonality" in found:
+        candidates.append({
+            "question": f"{metric_label} tem sazonalidade? Compare o mesmo mês entre anos.",
+            "anchors": {"columns": [c for c in [metric_col, date_col] if c], "insightId": "seasonality"},
+        })
+    if category_col:
+        candidates.append({
+            "question": f"Como {metric_label} se distribui por {category_col}?",
+            "anchors": {"columns": [category_col] + ([metric_col] if metric_col else [])},
+        })
+    if region_col:
+        candidates.append({
+            "question": f"Qual é o desempenho de {metric_label} por {region_col}?",
+            "anchors": {"columns": [region_col] + ([metric_col] if metric_col else [])},
+        })
+    if "quality" in found:
+        candidates.append({
+            "question": "Quais colunas têm mais nulos ou inconsistências e como tratá-las?",
+            "anchors": {"columns": list(df.columns)[:8], "insightId": "quality"},
+        })
+    seen_q: set = set()
+    suggested: List[Dict[str, Any]] = []
+    for cand in candidates:
+        if cand["question"] in seen_q:
+            continue
+        seen_q.add(cand["question"])
+        suggested.append(cand)
+        if len(suggested) == 5:
+            break
+
+    return {
+        "available": {
+            "metricColumn": metric_col,
+            "dateColumn": date_col,
+            "categoryColumn": category_col,
+            "regionColumn": region_col,
+        },
+        "rowsConsidered": int(len(filtered)),
+        "insights": insights,
+        "suggestedQuestions": suggested,
+        "limitations": limitations,
+        "narrativeNote": "Os textos acima são montados exclusivamente a partir dos números calculados; nenhum fato foi inferido pela IA.",
+    }
+
+
+MIN_PERIODS_TREND = 6
+MIN_PERIODS_ELASTICITY = 8
+
+
+def _period_metric_series(
+    df: pd.DataFrame,
+    date_col: str,
+    metric_col: Optional[str],
+    agg: str,
+) -> pd.Series:
+    periods, _ = _extract_periods(df, date_col)
+    work = pd.DataFrame({"_p": periods})
+    if metric_col and metric_col in df.columns:
+        num_s, _ = normalize_numeric_series(df[metric_col])
+        work["_v"] = num_s
+        work = work.dropna(subset=["_p", "_v"])
+        series = work.groupby("_p")["_v"].agg("mean" if agg == "mean" else "sum")
+    else:
+        work = work.dropna(subset=["_p"])
+        series = work.groupby("_p").size().astype(float)
+    return series.sort_index()
+
+
+def _fit_base_model(series: pd.Series, model: str) -> Dict[str, Any]:
+    y = series.to_numpy(dtype=float)
+    n = len(y)
+    if model == "moving_average":
+        k = min(3, n)
+        fitted = float(np.mean(y[-k:]))
+        residuals = y[-k:] - fitted
+        sigma = float(np.std(residuals, ddof=1)) if k > 1 else 0.0
+        explanation = f"média móvel dos últimos {k} períodos"
+        slope = None
+        r2 = None
+    else:
+        if n < MIN_PERIODS_TREND:
+            return {"error": f"Tendência exige pelo menos {MIN_PERIODS_TREND} períodos; há {n}."}
+        x = np.arange(n, dtype=float)
+        reg = scipy_stats.linregress(x, y)
+        fitted = float(reg.intercept + reg.slope * n)
+        residuals = y - (reg.intercept + reg.slope * x)
+        sigma = float(np.std(residuals, ddof=2)) if n > 2 else 0.0
+        explanation = "regressão linear do valor por período, projetada para o próximo período"
+        slope = reg.slope
+        r2 = reg.rvalue ** 2
+    return {
+        "value": fitted,
+        "sigma": sigma,
+        "slope": safe_num(slope) if slope is not None else None,
+        "rSquared": safe_num(r2) if r2 is not None else None,
+        "explanation": explanation,
+        "periodsUsed": n,
+    }
+
+
+def _backtest_trend(series: pd.Series, max_folds: int = 6) -> Optional[Dict[str, Any]]:
+    y = series.to_numpy(dtype=float)
+    n = len(y)
+    folds = min(max_folds, n - 4)
+    if folds < 2:
+        return None
+    errors: List[float] = []
+    for i in range(n - folds, n):
+        train = y[:i]
+        if len(train) < 4:
+            continue
+        reg = scipy_stats.linregress(np.arange(len(train), dtype=float), train)
+        pred = float(reg.intercept + reg.slope * len(train))
+        actual = float(y[i])
+        if actual != 0:
+            errors.append(abs(pred - actual) / abs(actual) * 100.0)
+    if not errors:
+        return None
+    return {
+        "method": f"validação walk-forward de 1 passo em {len(errors)} período(s)",
+        "mapePct": safe_num(float(np.mean(errors))),
+        "maxErrorPct": safe_num(float(np.max(errors))),
+    }
+
+
+def _estimate_elasticity(
+    df: pd.DataFrame,
+    date_col: str,
+    metric_col: str,
+    quantity_col: str,
+) -> Dict[str, Any]:
+    periods, _ = _extract_periods(df, date_col)
+    work = pd.DataFrame({"_p": periods})
+    m_num, _ = normalize_numeric_series(df[metric_col])
+    q_num, _ = normalize_numeric_series(df[quantity_col])
+    work["_m"] = m_num
+    work["_q"] = q_num
+    work = work.dropna(subset=["_p", "_m", "_q"])
+    work = work[(work["_q"] > 0) & (work["_m"] > 0)]
+    if len(work) == 0:
+        return {"available": False, "reason": f"'{quantity_col}' não tem valores positivos pareados com a métrica."}
+    grouped = work.groupby("_p").agg(revenue=("_m", "sum"), quantity=("_q", "sum"))
+    grouped = grouped[(grouped["quantity"] > 0) & (grouped["revenue"] > 0)]
+    if len(grouped) < MIN_PERIODS_ELASTICITY:
+        return {
+            "available": False,
+            "reason": f"A estimativa de elasticidade exige {MIN_PERIODS_ELASTICITY} períodos com preço e quantidade; há {len(grouped)}.",
+        }
+    price = grouped["revenue"] / grouped["quantity"]
+    log_p = np.log(price.to_numpy(dtype=float))
+    log_q = np.log(grouped["quantity"].to_numpy(dtype=float))
+    if float(np.std(log_p)) < 0.01:
+        return {"available": False, "reason": "O preço unitário não variou no histórico; elasticidade não identificável."}
+    reg = scipy_stats.linregress(log_p, log_q)
+    return {
+        "available": True,
+        "value": safe_num(float(reg.slope)),
+        "rSquared": safe_num(float(reg.rvalue ** 2)),
+        "pValue": safe_num(float(reg.pvalue)),
+        "periodsUsed": int(len(grouped)),
+        "method": f"regressão log-log de quantidade sobre preço unitário implícito ({metric_col}/{quantity_col})",
+    }
+
+
+def action_scenario(df: pd.DataFrame, payload: Dict[str, Any]) -> Dict[str, Any]:
+    config = payload.get("config") or {}
+    filters = payload.get("filters") or {}
+    scenarios_req = payload.get("scenarios")
+    if not isinstance(scenarios_req, list) or len(scenarios_req) == 0:
+        return {"error": "Informe ao menos um cenário em 'scenarios'."}
+
+    schema = _classify_columns(df)
+    metric_col = config.get("metricCol") if config.get("metricCol") in df.columns else schema["suggestedMetric"]
+    date_col = config.get("dateCol") if config.get("dateCol") in df.columns else schema["suggestedDate"]
+    category_col = config.get("categoryCol") if config.get("categoryCol") in df.columns else schema["suggestedCategory"]
+    region_col = config.get("regionCol") if config.get("regionCol") in df.columns else schema["suggestedRegion"]
+    if not date_col or date_col not in df.columns:
+        return {"error": "Cenários exigem uma coluna de data/período na base."}
+
+    agg = str(config.get("agg") or ("sum" if metric_col else "count")).lower()
+    if agg not in ("sum", "mean"):
+        return {"error": "Cenários suportam agregação sum ou mean."}
+    model = str(config.get("model") or "trend").lower()
+    if model not in ("trend", "moving_average"):
+        model = "trend"
+
+    filtered, _ = _apply_filters(df, date_col, category_col, region_col, filters)
+    series = _period_metric_series(filtered, date_col, metric_col, agg)
+    if len(series) < 2:
+        return {"error": "Dados insuficientes: são necessários pelo menos dois períodos com valores."}
+
+    fitted = _fit_base_model(series, model)
+    if fitted.get("error"):
+        return {"error": fitted["error"], "periodsAvailable": int(len(series))}
+    base_value = float(fitted["value"])
+    if base_value <= 0:
+        return {
+            "error": "O modelo base projeta valor não positivo para o próximo período; escolha outro modelo ou período.",
+            "baseProjection": safe_num(base_value),
+        }
+    sigma = float(fitted["sigma"])
+    backtest = _backtest_trend(series)
+
+    quantity_col = config.get("quantityCol") if config.get("quantityCol") in df.columns else None
+    client_col = config.get("clientCol") if config.get("clientCol") in df.columns else None
+    if not client_col:
+        client_candidates = [
+            c for c in schema["categoricalColumns"]
+            if any(h in c.lower() for h in ("cliente", "customer", "comprador", "buyer", "account", "conta"))
+        ]
+        client_col = client_candidates[0] if client_candidates else None
+
+    elasticity_cache: Optional[Dict[str, Any]] = None
+    results: List[Dict[str, Any]] = []
+    for idx, req in enumerate(scenarios_req[:5]):
+        if not isinstance(req, dict):
+            continue
+        stype = str(req.get("type") or "").lower()
+        assumptions: List[Dict[str, Any]] = []
+        warnings: List[str] = []
+        multiplier = 1.0
+        available = True
+        reason = None
+
+        if stype == "price_change":
+            pct = req.get("pct")
+            if not isinstance(pct, (int, float)):
+                available, reason = False, "Informe a variação percentual de preço em 'pct'."
+            elif not quantity_col:
+                available, reason = False, "Não há coluna de quantidade configurada para estimar o efeito de preço."
+            else:
+                if elasticity_cache is None:
+                    elasticity_cache = _estimate_elasticity(filtered, date_col, metric_col or "", quantity_col)
+                user_elasticity = req.get("elasticity")
+                if elasticity_cache.get("available"):
+                    elasticity = float(elasticity_cache["value"])
+                    assumptions.append({
+                        "name": "elasticidade-preço estimada dos dados",
+                        "value": safe_num(elasticity),
+                        "source": "estimated",
+                        "method": elasticity_cache["method"],
+                        "rSquared": elasticity_cache.get("rSquared"),
+                    })
+                elif isinstance(user_elasticity, (int, float)):
+                    elasticity = float(user_elasticity)
+                    assumptions.append({
+                        "name": "elasticidade-preço informada pelo usuário",
+                        "value": safe_num(elasticity),
+                        "source": "user_premise",
+                        "method": "premissa explícita; não estimável com os dados atuais",
+                    })
+                    warnings.append(elasticity_cache.get("reason", "Elasticidade não estimável dos dados."))
+                else:
+                    available, reason = False, elasticity_cache.get("reason", "Elasticidade não estimável dos dados.") + " Informe 'elasticity' como premissa se quiser simular."
+                if available:
+                    assumptions.append({"name": "variação de preço", "value": pct, "source": "user"})
+                    multiplier = (1.0 + float(pct) / 100.0) ** (1.0 + elasticity)
+                    warnings.append("Modelo log-log simplificado: receita ∝ preço^(1+elasticidade); não captura concorrência nem saturação.")
+
+        elif stype == "top_clients_loss":
+            count = req.get("count")
+            if not client_col:
+                available, reason = False, "Nenhuma coluna de cliente foi identificada; informe 'clientCol' na configuração."
+            elif not isinstance(count, (int, float)) or int(count) < 1:
+                available, reason = False, "Informe quantos clientes serão perdidos em 'count'."
+            else:
+                stats = _category_stats(filtered, client_col, metric_col, agg)
+                total = float(stats["sum"].sum()) if agg != "mean" else float(stats["sum"].sum())
+                if agg == "mean":
+                    total = float(series.mean() * len(series))
+                ranked = stats["sum"].sort_values(ascending=False)
+                top = ranked.head(int(count))
+                lost = float(top.sum())
+                share = (lost / total) if total else 0.0
+                multiplier = max(0.0, 1.0 - share)
+                assumptions.append({
+                    "name": f"perda dos {int(count)} maiores clientes",
+                    "value": [str(k) for k in top.index.tolist()],
+                    "lostValue": safe_num(lost),
+                    "sharePct": safe_num(share * 100.0),
+                    "source": "user",
+                })
+                warnings.append("Simulação proporcional ao histórico: assume que os demais clientes mantêm o comportamento observado.")
+
+        else:
+            available, reason = False, f"Tipo de cenário desconhecido: '{stype}'. Use price_change ou top_clients_loss."
+
+        if not available:
+            results.append({"id": f"scn_{idx}", "type": stype, "available": False, "reason": reason, "isEstimate": True})
+            continue
+
+        simulated = base_value * multiplier
+        sigma_scaled = sigma * abs(multiplier)
+        interval_base = [max(0.0, base_value - 1.96 * sigma), base_value + 1.96 * sigma]
+        interval_sim = [max(0.0, simulated - 1.96 * sigma_scaled), simulated + 1.96 * sigma_scaled]
+        results.append({
+            "id": f"scn_{idx}",
+            "type": stype,
+            "available": True,
+            "isEstimate": True,
+            "label": req.get("label") or ("Preço " + f"{req.get('pct'):+g}%" if stype == "price_change" else f"Perda de {req.get('count')} clientes"),
+            "assumptions": assumptions,
+            "multiplier": safe_num(multiplier),
+            "baseScenario": {
+                "value": safe_num(base_value),
+                "interval95Approx": [safe_num(interval_base[0]), safe_num(interval_base[1])],
+            },
+            "simulatedScenario": {
+                "value": safe_num(simulated),
+                "interval95Approx": [safe_num(interval_sim[0]), safe_num(interval_sim[1])],
+                "delta": safe_num(simulated - base_value),
+                "deltaPct": safe_num(((simulated - base_value) / base_value * 100.0) if base_value else None),
+            },
+            "warnings": warnings,
+        })
+
+    if not any(r.get("available") for r in results):
+        return {
+            "error": "Nenhum cenário pôde ser simulado com os dados disponíveis.",
+            "scenarios": results,
+        }
+
+    return {
+        "metric": metric_col or "registros",
+        "agg": agg,
+        "dateColumn": date_col,
+        "model": {
+            "name": model,
+            "explanation": fitted["explanation"],
+            "slopePerPeriod": fitted.get("slope"),
+            "rSquared": fitted.get("rSquared"),
+            "residualSigma": safe_num(sigma),
+            "periodsUsed": fitted["periodsUsed"],
+        },
+        "backtest": backtest or {
+            "method": "não aplicável",
+            "mapePct": None,
+            "note": "Histórico curto demais para validação walk-forward.",
+        },
+        "historicalDataUsed": {
+            "rows": int(len(filtered)),
+            "periodsCount": int(len(series)),
+            "firstPeriod": str(series.index[0]),
+            "lastPeriod": str(series.index[-1]),
+            "series": [{"period": str(p), "value": safe_num(v)} for p, v in series.items()],
+        },
+        "scenarios": results,
+        "estimateNote": "Valores simulados são estimativas de modelo com incerteza; não são fatos nem garantias.",
+        "caveats": [
+            "O intervalo de 95% é aproximado a partir do desvio dos resíduos do modelo, não de uma distribuição validada.",
+            "Cenários what-if não provam causalidade nem antecipam reação de mercado.",
+        ],
+    }
+
+
 def action_overview(df: pd.DataFrame, payload: Dict[str, Any]) -> Dict[str, Any]:
     schema = _classify_columns(df)
     config = payload.get("config") or {}
@@ -863,7 +1951,7 @@ def action_chart(df: pd.DataFrame, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--action", required=True, choices=["overview", "chart"])
+    parser.add_argument("--action", required=True, choices=["overview", "chart", "decompose", "insights", "scenario"])
     args = parser.parse_args()
 
     payload = json.loads(sys.stdin.read() or "{}")
@@ -874,6 +1962,12 @@ def main() -> None:
     df = read_current_csv(current_csv)
     if args.action == "overview":
         result = action_overview(df, payload)
+    elif args.action == "decompose":
+        result = action_decompose(df, payload)
+    elif args.action == "insights":
+        result = action_insights(df, payload)
+    elif args.action == "scenario":
+        result = action_scenario(df, payload)
     else:
         result = action_chart(df, payload)
 

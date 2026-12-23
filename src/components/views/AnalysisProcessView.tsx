@@ -681,22 +681,38 @@ export const AnalysisProcessView: React.FC = () => {
                       Síntese validada pelo Agente Analista
                     </h3>
                   </div>
-                  {activeTrace.analyst && (
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                        activeTrace.analyst.approved ? 'text-status-success' : 'text-status-warning'
-                      }`}
-                    >
-                      {activeTrace.analyst.approved ? (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5" />
-                      )}
-                      {activeTrace.analyst.approved
-                        ? 'Consistência aprovada'
-                        : 'Revisão com ressalvas'}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {activeTrace.analyst && (
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                          activeTrace.analyst.approved ? 'text-status-success' : 'text-status-warning'
+                        }`}
+                      >
+                        {activeTrace.analyst.approved ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <XCircle className="w-3.5 h-3.5" />
+                        )}
+                        {activeTrace.analyst.approved
+                          ? 'Consistência aprovada'
+                          : 'Revisão com ressalvas'}
+                      </span>
+                    )}
+                    {activeTrace.confidenceSeal && (
+                      <span
+                        title={activeTrace.confidenceSeal.reasons.join('\n')}
+                        className={`text-[11px] px-2 py-0.5 rounded-full border cursor-help ${
+                          activeTrace.confidenceSeal.level === 'verified'
+                            ? 'border-status-success/40 text-status-success'
+                            : activeTrace.confidenceSeal.level === 'verified_with_caveats'
+                              ? 'border-status-warning/40 text-status-warning'
+                              : 'border-brand-purple/40 text-brand-purple'
+                        }`}
+                      >
+                        Selo: {activeTrace.confidenceSeal.label}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {activeTrace.metrics.length > 0 && (

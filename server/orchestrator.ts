@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { generateJsonWithAI } from './ai/service/aiService.ts';
+import { computeConfidenceSeal } from './semantic/confidenceSeal.ts';
 import { AIProviderId, AITaskCategory, AITaskType } from './ai/schemas/providerConfig.ts';
 import { getSanitizedPythonEnv, parsePythonStderr } from './pythonEnv.ts';
 import type {
@@ -247,6 +248,23 @@ function buildChartFromRealOutputs(
   return undefined;
 }
 
+function deriveRowsUsed(
+  sqlResult?: SqlAgentOutput,
+  pythonResult?: PythonAgentOutput
+): number | null {
+  if (sqlResult && !sqlResult.error) return sqlResult.rowCount;
+  const result = pythonResult?.result as Record<string, unknown> | undefined;
+  if (result) {
+    for (const key of ['rowCount', 'filteredRows', 'validRows', 'count', 'matchedRowCount']) {
+      const value = result[key];
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+    }
+    const table = result.table as { rows?: unknown[] } | undefined;
+    if (Array.isArray(table?.rows)) return table.rows.length;
+  }
+  return null;
+}
+
 function buildTableFromOutputs(
   sqlResult?: SqlAgentOutput,
   pythonResult?: PythonAgentOutput
@@ -282,6 +300,20 @@ export async function executeMultiAgentAnalysis(params: {
   analyticsScriptPath: string;
   extraGuidance?: string;
   provider?: AIProviderId;
+  officialMetrics?: {
+    id: string;
+    name: string;
+    matchedTerm: string;
+    formula: string;
+    version: number;
+    defaultFilters?: string;
+  }[];
+  sqlExamples?: {
+    id: string;
+    question: string;
+    correctedSql: string;
+    score: number;
+  }[];
 }): Promise<AnalysisTrace> {
   const overallStart = performance.now();
   const traceId = `trc_${crypto.randomBytes(8).toString('hex')}`;
@@ -289,12 +321,28 @@ export async function executeMultiAgentAnalysis(params: {
   const steps: AgentStepRecord[] = [];
   const log = makeLogger(logs);
   const recordStep = makeStepRecorder(steps);
+  const officialMetrics = params.officialMetrics || [];
+  const sqlExamples = params.sqlExamples || [];
 
   const hasDataset = Boolean(
     params.datasetMeta && params.currentCsvPath && fs.existsSync(params.currentCsvPath)
   );
 
   log('orchestrator', 'info', `Pergunta recebida: "${params.question.slice(0, 120)}"`);
+  for (const metric of officialMetrics) {
+    log(
+      'orchestrator',
+      'info',
+      `Métrica oficial do glossário citada: ${metric.name} v${metric.version} (${metric.id}) via "${metric.matchedTerm}".`
+    );
+  }
+  for (const example of sqlExamples) {
+    log(
+      'orchestrator',
+      'info',
+      `Exemplo de correção aprovada recuperado: ${example.id} (similaridade ${example.score}).`
+    );
+  }
 
   if (!hasDataset) {
     log('orchestrator', 'warn', 'Nenhuma base real carregada na sessão. Solicitando importação antes de executar agentes.');
@@ -319,6 +367,11 @@ export async function executeMultiAgentAnalysis(params: {
       steps,
       logs,
       metrics: [],
+      confidenceSeal: computeConfidenceSeal({
+        analystApproved: null,
+        rowsUsed: 0,
+        caveats: ['Nenhuma base real carregada na sessão.'],
+      }),
       finalAnswer: noDataMsg,
     };
   }
@@ -470,6 +523,24 @@ export async function executeMultiAgentAnalysis(params: {
             `PERGUNTA ORIGINAL: ${params.question}`,
             extraHint ? `ORIENTAÇÃO DE REEXECUÇÃO: ${extraHint}` : '',
             lastError ? `ERRO DA TENTATIVA ANTERIOR: ${lastError}\nSQL ANTERIOR: ${lastSql}` : '',
+            officialMetrics.length > 0
+              ? `MÉTRICAS OFICIAIS DO GLOSSÁRIO (a pergunta cita estas métricas; use a fórmula oficial, adaptando apenas o nome da tabela para "dados" e colunas inexistentes):\n${officialMetrics
+                  .map(
+                    (m) =>
+                      `- ${m.name} (v${m.version}, termo citado: "${m.matchedTerm}"): ${m.formula}${
+                        m.defaultFilters ? ` | filtros padrão: ${m.defaultFilters}` : ''
+                      }`
+                  )
+                  .join('\n')}`
+              : '',
+            sqlExamples.length > 0
+              ? `EXEMPLOS DE CORREÇÕES APROVADAS (pergunta → SQL correto; use como referência de lógica e estilo, adaptando a tabela real para "dados"):\n${sqlExamples
+                  .map(
+                    (e) =>
+                      `- PERGUNTA: ${e.question}\n  SQL CORRETO: ${e.correctedSql}\n  SIMILARIDADE: ${e.score}`
+                  )
+                  .join('\n')}`
+              : '',
             `SCHEMA REAL DA TABELA "dados":\n${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`,
           ]
             .filter(Boolean)
@@ -822,6 +893,21 @@ export async function executeMultiAgentAnalysis(params: {
 
   log('orchestrator', 'success', `Fluxo multiagente finalizado em ${totalDurationMs} ms (status: ${status}, reexecuções: ${retryCount}).`);
 
+  const confidenceSeal = computeConfidenceSeal({
+    analystApproved: analyst ? analyst.approved : null,
+    analystNeedsRetry: analyst?.needsRetry,
+    analystIssuesCount: analyst?.issuesFound?.length ?? 0,
+    retryCount,
+    rowsUsed: deriveRowsUsed(sqlResult, pythonResult),
+    officialMetricsUsed: officialMetrics.map((m) => ({ name: m.name, version: m.version })),
+    correctionExamplesUsed: sqlExamples.length,
+    caveats: [
+      sqlResult?.error ? `Erro do agente SQL: ${sqlResult.error}` : '',
+      pythonResult?.error ? `Erro do agente Python: ${pythonResult.error}` : '',
+    ].filter(Boolean),
+    errorCount: steps.filter((s) => s.status === 'failed').length,
+  });
+
   return {
     id: traceId,
     question: params.question,
@@ -842,6 +928,14 @@ export async function executeMultiAgentAnalysis(params: {
     table,
     metrics: analyst?.metrics?.slice(0, 4) || [],
     analyst,
+    metricLineage: officialMetrics.map((m) => ({
+      id: m.id,
+      name: m.name,
+      version: m.version,
+      matchedTerm: m.matchedTerm,
+    })),
+    correctionLineage: sqlExamples.map((e) => ({ id: e.id, score: e.score })),
+    confidenceSeal,
     finalAnswer: analyst?.finalAnswer || 'Não foi possível concluir a síntese dos resultados.',
   };
 }

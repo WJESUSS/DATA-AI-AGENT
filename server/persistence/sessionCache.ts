@@ -8,6 +8,8 @@ export const SESSION_NAMESPACES = [
   'reports',
   'connections',
   'sql_history',
+  'insights',
+  'feedback',
 ] as const;
 
 export type SessionNamespace = (typeof SESSION_NAMESPACES)[number];

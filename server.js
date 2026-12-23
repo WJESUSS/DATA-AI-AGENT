@@ -1,6 +1,6 @@
 // server.ts
 import "dotenv/config";
-import crypto5 from "node:crypto";
+import crypto7 from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
 import fs12 from "node:fs";
 import os from "node:os";
@@ -2361,6 +2361,80 @@ async function generateJsonWithAI(params) {
   return { data, provider: response.provider, model: response.model, response };
 }
 
+// server/semantic/confidenceSeal.ts
+var LEVEL_LABEL = {
+  verified: "Verificada",
+  verified_with_caveats: "Verificada com ressalvas",
+  unverified: "N\xE3o verificada"
+};
+var LEVEL_ORDER = {
+  verified: 0,
+  verified_with_caveats: 1,
+  unverified: 2
+};
+function computeConfidenceSeal(facts) {
+  const reasons = [];
+  let level = "verified";
+  const raise = (next) => {
+    if (LEVEL_ORDER[next] > LEVEL_ORDER[level]) level = next;
+  };
+  const errorCount = facts.errorCount ?? 0;
+  if (errorCount > 0) {
+    raise("unverified");
+    reasons.push(`${errorCount} etapa(s) do fluxo falharam.`);
+  }
+  if (facts.analystApproved === false) {
+    raise("unverified");
+    reasons.push("O Agente Analista n\xE3o aprovou o resultado.");
+  } else if (facts.analystApproved === true) {
+    reasons.push("O Agente Analista aprovou o resultado.");
+  } else {
+    raise("unverified");
+    reasons.push("N\xE3o houve auditoria do Agente Analista para esta resposta.");
+  }
+  if (facts.analystNeedsRetry) {
+    raise("unverified");
+    reasons.push("O Agente Analista solicitou reexecu\xE7\xE3o.");
+  }
+  if (typeof facts.rowsUsed === "number") {
+    if (facts.rowsUsed > 0) {
+      reasons.push(`${facts.rowsUsed} linha(s) de dados reais usadas na resposta.`);
+    } else {
+      raise("unverified");
+      reasons.push("Nenhuma linha de dados real foi usada.");
+    }
+  } else {
+    raise("verified_with_caveats");
+    reasons.push("Quantidade de linhas usadas n\xE3o informada.");
+  }
+  const issues = facts.analystIssuesCount ?? 0;
+  if (issues > 0) {
+    raise("verified_with_caveats");
+    reasons.push(`O Auditor apontou ${issues} ressalva(s).`);
+  }
+  if ((facts.retryCount ?? 0) > 0) {
+    raise("verified_with_caveats");
+    reasons.push(`Houve ${facts.retryCount} reexecu\xE7\xE3o(\xF5es) durante a an\xE1lise.`);
+  }
+  for (const metric of facts.officialMetricsUsed ?? []) {
+    reasons.push(`M\xE9trica oficial do gloss\xE1rio usada: ${metric.name} (v${metric.version}).`);
+  }
+  if ((facts.correctionExamplesUsed ?? 0) > 0) {
+    reasons.push(`${facts.correctionExamplesUsed} exemplo(s) de corre\xE7\xF5es aprovadas recuperados.`);
+  }
+  for (const caveat of facts.caveats ?? []) {
+    raise("verified_with_caveats");
+    reasons.push(caveat);
+  }
+  return {
+    level,
+    label: LEVEL_LABEL[level],
+    reasons,
+    facts,
+    computedBy: "deterministic_rules"
+  };
+}
+
 // server/pythonEnv.ts
 function getSanitizedPythonEnv() {
   return {
@@ -2560,6 +2634,19 @@ function buildChartFromRealOutputs(plan, sqlResult, pythonResult) {
   }
   return void 0;
 }
+function deriveRowsUsed(sqlResult, pythonResult) {
+  if (sqlResult && !sqlResult.error) return sqlResult.rowCount;
+  const result = pythonResult?.result;
+  if (result) {
+    for (const key of ["rowCount", "filteredRows", "validRows", "count", "matchedRowCount"]) {
+      const value = result[key];
+      if (typeof value === "number" && Number.isFinite(value)) return value;
+    }
+    const table = result.table;
+    if (Array.isArray(table?.rows)) return table.rows.length;
+  }
+  return null;
+}
 function buildTableFromOutputs(sqlResult, pythonResult) {
   if (pythonResult && !pythonResult.error) {
     const t = pythonResult.result.table;
@@ -2583,10 +2670,26 @@ async function executeMultiAgentAnalysis(params) {
   const steps = [];
   const log = makeLogger(logs);
   const recordStep = makeStepRecorder(steps);
+  const officialMetrics = params.officialMetrics || [];
+  const sqlExamples = params.sqlExamples || [];
   const hasDataset = Boolean(
     params.datasetMeta && params.currentCsvPath && fs4.existsSync(params.currentCsvPath)
   );
   log("orchestrator", "info", `Pergunta recebida: "${params.question.slice(0, 120)}"`);
+  for (const metric of officialMetrics) {
+    log(
+      "orchestrator",
+      "info",
+      `M\xE9trica oficial do gloss\xE1rio citada: ${metric.name} v${metric.version} (${metric.id}) via "${metric.matchedTerm}".`
+    );
+  }
+  for (const example of sqlExamples) {
+    log(
+      "orchestrator",
+      "info",
+      `Exemplo de corre\xE7\xE3o aprovada recuperado: ${example.id} (similaridade ${example.score}).`
+    );
+  }
   if (!hasDataset) {
     log("orchestrator", "warn", "Nenhuma base real carregada na sess\xE3o. Solicitando importa\xE7\xE3o antes de executar agentes.");
     const noDataMsg = "N\xE3o h\xE1 nenhuma base de dados real carregada nesta sess\xE3o. Importe um arquivo CSV, XLSX ou XLS na p\xE1gina **Importar dados** para que o Orquestrador possa acionar os agentes SQL, Python, Visualiza\xE7\xE3o e Analista sobre seus registros reais.";
@@ -2609,6 +2712,11 @@ async function executeMultiAgentAnalysis(params) {
       steps,
       logs,
       metrics: [],
+      confidenceSeal: computeConfidenceSeal({
+        analystApproved: null,
+        rowsUsed: 0,
+        caveats: ["Nenhuma base real carregada na sess\xE3o."]
+      }),
       finalAnswer: noDataMsg
     };
   }
@@ -2744,6 +2852,16 @@ ${JSON.stringify({ geminiContext: dsMeta.geminiContext, sqliteSchema })}`
           extraHint ? `ORIENTA\xC7\xC3O DE REEXECU\xC7\xC3O: ${extraHint}` : "",
           lastError ? `ERRO DA TENTATIVA ANTERIOR: ${lastError}
 SQL ANTERIOR: ${lastSql}` : "",
+          officialMetrics.length > 0 ? `M\xC9TRICAS OFICIAIS DO GLOSS\xC1RIO (a pergunta cita estas m\xE9tricas; use a f\xF3rmula oficial, adaptando apenas o nome da tabela para "dados" e colunas inexistentes):
+${officialMetrics.map(
+            (m) => `- ${m.name} (v${m.version}, termo citado: "${m.matchedTerm}"): ${m.formula}${m.defaultFilters ? ` | filtros padr\xE3o: ${m.defaultFilters}` : ""}`
+          ).join("\n")}` : "",
+          sqlExamples.length > 0 ? `EXEMPLOS DE CORRE\xC7\xD5ES APROVADAS (pergunta \u2192 SQL correto; use como refer\xEAncia de l\xF3gica e estilo, adaptando a tabela real para "dados"):
+${sqlExamples.map(
+            (e) => `- PERGUNTA: ${e.question}
+  SQL CORRETO: ${e.correctedSql}
+  SIMILARIDADE: ${e.score}`
+          ).join("\n")}` : "",
           `SCHEMA REAL DA TABELA "dados":
 ${JSON.stringify(sqliteSchema || dsMeta.geminiContext)}`
         ].filter(Boolean).join("\n\n"),
@@ -3054,6 +3172,20 @@ ${JSON.stringify(dsMeta.geminiContext)}`
   const hasAnyError = Boolean(sqlResult?.error && pythonResult?.error);
   const status = hasAnyError ? "failed" : sqlResult?.error || pythonResult?.error ? "partial" : "completed";
   log("orchestrator", "success", `Fluxo multiagente finalizado em ${totalDurationMs} ms (status: ${status}, reexecu\xE7\xF5es: ${retryCount}).`);
+  const confidenceSeal = computeConfidenceSeal({
+    analystApproved: analyst ? analyst.approved : null,
+    analystNeedsRetry: analyst?.needsRetry,
+    analystIssuesCount: analyst?.issuesFound?.length ?? 0,
+    retryCount,
+    rowsUsed: deriveRowsUsed(sqlResult, pythonResult),
+    officialMetricsUsed: officialMetrics.map((m) => ({ name: m.name, version: m.version })),
+    correctionExamplesUsed: sqlExamples.length,
+    caveats: [
+      sqlResult?.error ? `Erro do agente SQL: ${sqlResult.error}` : "",
+      pythonResult?.error ? `Erro do agente Python: ${pythonResult.error}` : ""
+    ].filter(Boolean),
+    errorCount: steps.filter((s) => s.status === "failed").length
+  });
   return {
     id: traceId,
     question: params.question,
@@ -3074,6 +3206,14 @@ ${JSON.stringify(dsMeta.geminiContext)}`
     table,
     metrics: analyst?.metrics?.slice(0, 4) || [],
     analyst,
+    metricLineage: officialMetrics.map((m) => ({
+      id: m.id,
+      name: m.name,
+      version: m.version,
+      matchedTerm: m.matchedTerm
+    })),
+    correctionLineage: sqlExamples.map((e) => ({ id: e.id, score: e.score })),
+    confidenceSeal,
     finalAnswer: analyst?.finalAnswer || "N\xE3o foi poss\xEDvel concluir a s\xEDntese dos resultados."
   };
 }
@@ -3108,7 +3248,9 @@ var SESSION_NAMESPACES = [
   "bi_dashboards",
   "reports",
   "connections",
-  "sql_history"
+  "sql_history",
+  "insights",
+  "feedback"
 ];
 var SessionMetadataCache = class {
   constructor(store, workspaceId = DEFAULT_WORKSPACE_ID) {
@@ -4580,6 +4722,365 @@ function createPersistenceFromEnv(env = process.env) {
   };
 }
 
+// server/semantic/metricStore.ts
+import crypto4 from "node:crypto";
+var NAMESPACE = "metric_definitions";
+var MAX_VERSIONS = 50;
+var MAX_NAME = 120;
+var MAX_FORMULA = 4e3;
+function normalize(value) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function sanitizeTextList(values, max, maxLen) {
+  if (!Array.isArray(values)) return [];
+  return values.filter((v) => typeof v === "string").map((v) => v.trim()).filter((v) => v.length > 0 && v.length <= maxLen).slice(0, max);
+}
+function currentMetricVersion(record) {
+  return record.versions.find((v) => v.version === record.currentVersion) ?? record.versions.at(-1) ?? null;
+}
+function sanitizeMetricInput(raw) {
+  const body = raw && typeof raw === "object" ? raw : {};
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, MAX_NAME) : "";
+  const formula = typeof body.formula === "string" ? body.formula.trim().slice(0, MAX_FORMULA) : "";
+  if (!name) throw new Error("Informe o nome da m\xE9trica.");
+  if (!formula) throw new Error("Informe a f\xF3rmula SQL da m\xE9trica.");
+  return {
+    name,
+    formula,
+    description: typeof body.description === "string" ? body.description.trim().slice(0, 1e3) : void 0,
+    aliases: sanitizeTextList(body.aliases, 20, MAX_NAME),
+    timeGranularity: typeof body.timeGranularity === "string" ? body.timeGranularity.trim().slice(0, 40) : void 0,
+    defaultFilters: typeof body.defaultFilters === "string" ? body.defaultFilters.trim().slice(0, 1e3) : void 0,
+    sourceDatasetName: typeof body.sourceDatasetName === "string" ? body.sourceDatasetName.trim().slice(0, 200) : void 0
+  };
+}
+var MetricStore = class {
+  constructor(store, workspaceId = DEFAULT_WORKSPACE_ID) {
+    this.store = store;
+    this.workspaceId = workspaceId;
+  }
+  async list(includeArchived = false) {
+    const records = await this.store.list(NAMESPACE, this.workspaceId);
+    return records.map((r) => r.payload).filter((r) => r && r.workspaceId === this.workspaceId && (includeArchived || !r.archived)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+  async get(id) {
+    const record = await this.store.get(NAMESPACE, id, this.workspaceId);
+    return record?.payload && record.payload.workspaceId === this.workspaceId ? record.payload : null;
+  }
+  async ensureUnique(input, ignoreId) {
+    const existing = await this.list(true);
+    const terms = [input.name, ...input.aliases || []].map(normalize);
+    for (const record of existing) {
+      if (record.id === ignoreId) continue;
+      const version = currentMetricVersion(record);
+      const otherTerms = [record.name, ...record.aliases || [], ...version?.aliases || []].map(normalize);
+      if (terms.some((t) => otherTerms.includes(t))) {
+        throw new Error(`J\xE1 existe uma m\xE9trica com o nome/alias "${input.name}" neste workspace.`);
+      }
+    }
+  }
+  async create(input, actor, validation) {
+    await this.ensureUnique(input);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const record = {
+      id: `met_${crypto4.randomBytes(8).toString("hex")}`,
+      workspaceId: this.workspaceId,
+      name: input.name,
+      aliases: input.aliases || [],
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+      currentVersion: 1,
+      versions: [
+        {
+          ...input,
+          version: 1,
+          createdAt: now,
+          createdBy: actor,
+          validation
+        }
+      ]
+    };
+    await this.store.set(NAMESPACE, record.id, record, this.workspaceId);
+    return record;
+  }
+  async update(id, input, actor, validation) {
+    const record = await this.get(id);
+    if (!record) throw new Error("M\xE9trica n\xE3o encontrada.");
+    if (record.archived) throw new Error("M\xE9trica arquivada n\xE3o pode ser editada; crie uma nova.");
+    await this.ensureUnique(input, id);
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const version = record.currentVersion + 1;
+    record.versions = [
+      ...record.versions,
+      { ...input, version, createdAt: now, createdBy: actor, validation }
+    ].slice(-MAX_VERSIONS);
+    record.currentVersion = version;
+    record.name = input.name;
+    record.aliases = input.aliases || [];
+    record.updatedAt = now;
+    await this.store.set(NAMESPACE, record.id, record, this.workspaceId);
+    return record;
+  }
+  async archive(id) {
+    const record = await this.get(id);
+    if (!record) throw new Error("M\xE9trica n\xE3o encontrada.");
+    record.archived = true;
+    record.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    await this.store.set(NAMESPACE, record.id, record, this.workspaceId);
+    return record;
+  }
+  /**
+   * Métricas citadas no texto (nome ou alias, respeitando limites de palavra),
+   * ordenadas pelo termo mais longo para evitar casamentos parciais.
+   */
+  async matches(text) {
+    const normalizedText = normalize(text);
+    if (!normalizedText) return [];
+    const records = await this.list(false);
+    const found = [];
+    for (const record of records) {
+      const version = currentMetricVersion(record);
+      if (!version) continue;
+      const terms = [record.name, ...record.aliases || [], ...version.aliases || []];
+      let matchedTerm = null;
+      for (const term of terms) {
+        const normalizedTerm = normalize(term);
+        if (normalizedTerm.length < 2) continue;
+        const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(normalizedTerm)}(?![\\p{L}\\p{N}])`, "u");
+        if (re.test(normalizedText)) {
+          matchedTerm = term;
+          break;
+        }
+      }
+      if (matchedTerm) {
+        found.push({
+          id: record.id,
+          name: record.name,
+          matchedTerm,
+          formula: version.formula,
+          version: version.version,
+          timeGranularity: version.timeGranularity,
+          defaultFilters: version.defaultFilters
+        });
+      }
+    }
+    return found.sort((a, b) => b.matchedTerm.length - a.matchedTerm.length);
+  }
+};
+
+// server/semantic/correctionMemory.ts
+import crypto5 from "node:crypto";
+var NAMESPACE2 = "sql_corrections";
+var MAX_STORED = 200;
+var MIN_SIMILARITY = 0.15;
+var MAX_QUESTION = 2e3;
+var MAX_SQL = 4e3;
+var MAX_NOTES = 1e3;
+var STOPWORDS = /* @__PURE__ */ new Set([
+  "a",
+  "o",
+  "as",
+  "os",
+  "de",
+  "da",
+  "do",
+  "das",
+  "dos",
+  "em",
+  "no",
+  "na",
+  "nos",
+  "nas",
+  "por",
+  "para",
+  "com",
+  "sem",
+  "que",
+  "qual",
+  "quais",
+  "quanto",
+  "quantos",
+  "quanta",
+  "quantas",
+  "e",
+  "ou",
+  "um",
+  "uma",
+  "uns",
+  "umas",
+  "foi",
+  "foram",
+  "ser",
+  "sao",
+  "seja",
+  "como",
+  "onde",
+  "quando",
+  "mostre",
+  "mostrar",
+  "exiba",
+  "exibir",
+  "lista",
+  "listar",
+  "me",
+  "minha",
+  "meu",
+  "favor",
+  "sobre",
+  "total",
+  "dados",
+  "the",
+  "of",
+  "and",
+  "por",
+  "cada",
+  "entre",
+  "mais"
+]);
+function normalizeText(value) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+function tokenize(value) {
+  return normalizeText(value).split(/[^a-z0-9_]+/).filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+}
+function termFrequencyVector(tokens, idf) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
+  const out = /* @__PURE__ */ new Map();
+  const len = tokens.length || 1;
+  for (const [term, count] of counts) out.set(term, count / len * idf(term));
+  return out;
+}
+function cosine(a, b) {
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (const [term, value] of a) {
+    dot += value * (b.get(term) ?? 0);
+    normA += value * value;
+  }
+  for (const value of b.values()) normB += value * value;
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+function questionSimilarities(query, documents) {
+  if (documents.length === 0) return [];
+  const queryTokens = tokenize(query);
+  if (queryTokens.length === 0) return documents.map(() => 0);
+  const docTokens = documents.map(tokenize);
+  const vocabulary = /* @__PURE__ */ new Set([...queryTokens, ...docTokens.flat()]);
+  const total = documents.length + 1;
+  const documentFrequency = /* @__PURE__ */ new Map();
+  for (const term of vocabulary) {
+    let count = queryTokens.includes(term) ? 1 : 0;
+    for (const tokens of docTokens) if (tokens.includes(term)) count++;
+    documentFrequency.set(term, count);
+  }
+  const idf = (term) => Math.log((1 + total) / (1 + (documentFrequency.get(term) ?? 0))) + 1;
+  const queryVector = termFrequencyVector(queryTokens, idf);
+  return docTokens.map((tokens) => cosine(queryVector, termFrequencyVector(tokens, idf)));
+}
+function sanitizeCorrectionInput(raw) {
+  const body = raw && typeof raw === "object" ? raw : {};
+  const question = typeof body.question === "string" ? body.question.trim().slice(0, MAX_QUESTION) : "";
+  const correctedSql = typeof body.correctedSql === "string" ? body.correctedSql.trim().slice(0, MAX_SQL) : "";
+  if (!question) throw new Error("Informe a pergunta original da corre\xE7\xE3o.");
+  if (!correctedSql) throw new Error("Informe o SQL corrigido.");
+  return {
+    question,
+    correctedSql,
+    schemaColumns: Array.isArray(body.schemaColumns) ? body.schemaColumns.filter((c) => typeof c === "string").map((c) => c.slice(0, 120)).slice(0, 200) : [],
+    datasetName: typeof body.datasetName === "string" ? body.datasetName.trim().slice(0, 200) : void 0,
+    notes: typeof body.notes === "string" ? body.notes.trim().slice(0, MAX_NOTES) : void 0,
+    sourceChatId: typeof body.sourceChatId === "string" ? body.sourceChatId.slice(0, 120) : void 0,
+    sourceMessageId: typeof body.sourceMessageId === "string" ? body.sourceMessageId.slice(0, 120) : void 0,
+    sourceTraceId: typeof body.sourceTraceId === "string" ? body.sourceTraceId.slice(0, 120) : void 0
+  };
+}
+var CorrectionMemory = class {
+  constructor(store, workspaceId = DEFAULT_WORKSPACE_ID) {
+    this.store = store;
+    this.workspaceId = workspaceId;
+  }
+  async list(status) {
+    const records = await this.store.list(NAMESPACE2, this.workspaceId);
+    return records.map((r) => r.payload).filter((c) => c && c.workspaceId === this.workspaceId && (!status || c.status === status)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  async get(id) {
+    const record = await this.store.get(NAMESPACE2, id, this.workspaceId);
+    return record?.payload && record.payload.workspaceId === this.workspaceId ? record.payload : null;
+  }
+  async submit(input, actor, validation) {
+    const existing = await this.list();
+    const duplicate = existing.find(
+      (c) => c.status !== "rejected" && c.question.trim().toLowerCase() === input.question.trim().toLowerCase() && c.correctedSql.trim() === input.correctedSql.trim()
+    );
+    if (duplicate) return duplicate;
+    const example = {
+      id: `cor_${crypto5.randomBytes(8).toString("hex")}`,
+      workspaceId: this.workspaceId,
+      question: input.question,
+      correctedSql: input.correctedSql,
+      schemaColumns: input.schemaColumns || [],
+      datasetName: input.datasetName,
+      notes: input.notes,
+      status: "pending",
+      createdBy: actor,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      sourceChatId: input.sourceChatId,
+      sourceMessageId: input.sourceMessageId,
+      sourceTraceId: input.sourceTraceId,
+      validation
+    };
+    await this.store.set(NAMESPACE2, example.id, example, this.workspaceId);
+    const all = await this.list();
+    if (all.length > MAX_STORED) {
+      const oldestReviewed = all.filter((c) => c.status === "rejected").sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, all.length - MAX_STORED);
+      for (const stale of oldestReviewed) {
+        await this.store.delete(NAMESPACE2, stale.id, this.workspaceId);
+      }
+    }
+    return example;
+  }
+  async review(id, decision, actor, note) {
+    const example = await this.get(id);
+    if (!example) throw new Error("Corre\xE7\xE3o n\xE3o encontrada.");
+    if (example.status === decision) return example;
+    example.status = decision;
+    example.reviewedBy = actor;
+    example.reviewedAt = (/* @__PURE__ */ new Date()).toISOString();
+    example.reviewNote = note?.slice(0, MAX_NOTES);
+    await this.store.set(NAMESPACE2, example.id, example, this.workspaceId);
+    return example;
+  }
+  async findSimilar(question, limit = 3) {
+    const approved = await this.list("approved");
+    if (approved.length === 0) return [];
+    const scores = questionSimilarities(question, approved.map((c) => c.question));
+    return approved.map((c, i) => ({
+      id: c.id,
+      question: c.question,
+      correctedSql: c.correctedSql,
+      score: Math.round(scores[i] * 1e3) / 1e3,
+      schemaColumns: c.schemaColumns
+    })).filter((m) => m.score >= MIN_SIMILARITY).sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+  async exportApproved() {
+    const approved = await this.list("approved");
+    return approved.map((c) => ({
+      question: c.question,
+      correctedSql: c.correctedSql,
+      schemaColumns: c.schemaColumns,
+      datasetName: c.datasetName,
+      validated: Boolean(c.validation)
+    }));
+  }
+};
+
 // server/persistence/legacyMigration.ts
 import fs10 from "node:fs/promises";
 import path9 from "node:path";
@@ -4626,7 +5127,7 @@ async function migrateLegacySessionFiles(store, sessionsRoot) {
 }
 
 // server/persistence/sessionFileSync.ts
-import crypto4 from "node:crypto";
+import crypto6 from "node:crypto";
 import fsp from "node:fs/promises";
 import path10 from "node:path";
 var CONTENT_TYPES = {
@@ -4649,7 +5150,7 @@ async function writeFileAtomic(target, data) {
   await fsp.mkdir(dir, { recursive: true });
   const tempPath = path10.join(
     dir,
-    `.${path10.basename(target)}${TEMP_FILE_MARKER}${crypto4.randomBytes(6).toString("hex")}`
+    `.${path10.basename(target)}${TEMP_FILE_MARKER}${crypto6.randomBytes(6).toString("hex")}`
   );
   try {
     await fsp.writeFile(tempPath, data);
@@ -4854,7 +5355,7 @@ if (IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
     "Em produ\xE7\xE3o (NODE_ENV=production), defina SESSION_SECRET e DB_ENCRYPTION_KEY persistentes nas vari\xE1veis de ambiente."
   );
 }
-var SESSION_SECRET = envSessionSecret || crypto5.randomBytes(32).toString("hex");
+var SESSION_SECRET = envSessionSecret || crypto7.randomBytes(32).toString("hex");
 var DB_VAULT_SECRET = envDbEncryptionKey || SESSION_SECRET;
 var DB_VAULT_PREVIOUS_SECRET = process.env.DB_ENCRYPTION_KEY_PREVIOUS?.trim() || "";
 if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
@@ -4865,6 +5366,8 @@ if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
 var DATA_ROOT = path12.resolve(__dirname, "data", "sessions");
 var persistence = createPersistenceFromEnv();
 var sessionMetadataCache = configureSessionMetadataCache(persistence.metadata);
+var metricStore = new MetricStore(persistence.metadata);
+var correctionMemory = new CorrectionMemory(persistence.metadata);
 var sessionFileSync = persistence.mode === "local" ? null : new SessionFileSync(persistence.objects, DATA_ROOT);
 var PYTHON_SCRIPT = path12.resolve(__dirname, "python", "data_processor.py");
 var ANALYTICS_TOOLS_SCRIPT = path12.resolve(__dirname, "python", "analytics_tools.py");
@@ -4889,7 +5392,7 @@ var chatRateBuckets = /* @__PURE__ */ new Map();
 var chatActiveRequests = /* @__PURE__ */ new Set();
 fs12.mkdirSync(DATA_ROOT, { recursive: true });
 function signSessionId(sid) {
-  const sig = crypto5.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
+  const sig = crypto7.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   return `${sid}.${sig}`;
 }
 function verifySessionToken(token) {
@@ -4898,19 +5401,19 @@ function verifySessionToken(token) {
   if (parts.length !== 2) return null;
   const [sid, sig] = parts;
   if (!SAFE_ID_RE.test(sid)) return null;
-  const expected = crypto5.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
+  const expected = crypto7.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto5.timingSafeEqual(a, b)) return null;
+  if (a.length !== b.length || !crypto7.timingSafeEqual(a, b)) return null;
   return sid;
 }
 function csrfTokenFor(sessionId) {
-  return crypto5.createHmac("sha256", SESSION_SECRET).update(`csrf:${sessionId}`).digest("base64url");
+  return crypto7.createHmac("sha256", SESSION_SECRET).update(`csrf:${sessionId}`).digest("base64url");
 }
 function timingSafeEqualStrings(a, b) {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
-  return bufA.length === bufB.length && crypto5.timingSafeEqual(bufA, bufB);
+  return bufA.length === bufB.length && crypto7.timingSafeEqual(bufA, bufB);
 }
 function appendSetCookie(res, cookie) {
   const existing = res.getHeader("Set-Cookie");
@@ -4931,7 +5434,7 @@ function setSessionCookie(res, sid) {
   setCsrfCookie(res, sid);
 }
 function authSessionId(uid) {
-  const digest = crypto5.createHash("sha256").update(`uid:${uid}`).digest("hex").slice(0, 32);
+  const digest = crypto7.createHash("sha256").update(`uid:${uid}`).digest("hex").slice(0, 32);
   return `uid_${digest}`;
 }
 async function getOrCreateSession(req, res, next) {
@@ -4968,7 +5471,7 @@ async function getOrCreateSession(req, res, next) {
     next();
     return;
   }
-  const newSid = `sess_${crypto5.randomBytes(16).toString("hex")}`;
+  const newSid = `sess_${crypto7.randomBytes(16).toString("hex")}`;
   setSessionCookie(res, newSid);
   req.sessionId = newSid;
   next();
@@ -5243,7 +5746,7 @@ api.post("/datasets/upload", (req, res) => {
         return;
       }
     }
-    const datasetId = `ds_${crypto5.randomBytes(10).toString("hex")}`;
+    const datasetId = `ds_${crypto7.randomBytes(10).toString("hex")}`;
     let datasetDir = "";
     try {
       datasetDir = resolveDatasetDir(req.sessionId, datasetId);
@@ -5402,7 +5905,7 @@ api.post("/datasets/:id/transform/apply", async (req, res) => {
     meta.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     meta.treatmentHistory = [
       {
-        id: `tr_${crypto5.randomBytes(6).toString("hex")}`,
+        id: `tr_${crypto7.randomBytes(6).toString("hex")}`,
         appliedAt: meta.updatedAt,
         changes,
         warnings,
@@ -5547,7 +6050,7 @@ api.post("/chat/sessions", (req, res) => {
     const sessions = readSessionChats(req.sessionId);
     const datasetId = typeof req.body?.datasetId === "string" && SAFE_ID_RE.test(req.body.datasetId) ? req.body.datasetId : void 0;
     const newSession = {
-      id: `chat_${crypto5.randomBytes(8).toString("hex")}`,
+      id: `chat_${crypto7.randomBytes(8).toString("hex")}`,
       title: "Nova conversa",
       datasetId,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5622,7 +6125,7 @@ api.post("/chat", async (req, res) => {
     let session = requestedChatId ? sessions.find((s) => s.id === requestedChatId) : void 0;
     if (!session) {
       session = {
-        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto5.randomBytes(8).toString("hex")}`,
+        id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto7.randomBytes(8).toString("hex")}`,
         title: message.length > 46 ? `${message.slice(0, 46)}...` : message,
         datasetId: datasetMeta?.id,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5643,7 +6146,7 @@ api.post("/chat", async (req, res) => {
     });
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const userMessage = {
-      id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
+      id: `msg_${crypto7.randomBytes(6).toString("hex")}`,
       role: "user",
       content: message,
       timestamp: now,
@@ -5651,7 +6154,7 @@ api.post("/chat", async (req, res) => {
       datasetName: datasetMeta?.name
     };
     const assistantMessage = {
-      id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
+      id: `msg_${crypto7.randomBytes(6).toString("hex")}`,
       role: "assistant",
       content: agentResult.reply,
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5850,6 +6353,8 @@ api.post("/agents/run", async (req, res) => {
     const sessions = readSessionChats(sessionId);
     let chatSession = requestedChatId ? sessions.find((s) => s.id === requestedChatId) : void 0;
     const historyForAgent = chatSession ? chatSession.messages.slice(-8).map((m) => ({ role: m.role, content: m.content })) : [];
+    const officialMetrics = await metricStore.matches(question);
+    const sqlExamples = await correctionMemory.findSimilar(question);
     const trace = await executeMultiAgentAnalysis({
       question,
       history: historyForAgent,
@@ -5858,14 +6363,16 @@ api.post("/agents/run", async (req, res) => {
       sqlScriptPath: SQL_ENGINE_SCRIPT,
       analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
       extraGuidance,
-      provider: selectedProvider
+      provider: selectedProvider,
+      officialMetrics,
+      sqlExamples
     });
     const traces = readSessionTraces(sessionId);
     writeSessionTraces(sessionId, [trace, ...traces.filter((t) => t.id !== trace.id)]);
     if (syncChat) {
       if (!chatSession) {
         chatSession = {
-          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto5.randomBytes(8).toString("hex")}`,
+          id: SAFE_ID_RE.test(requestedChatId) ? requestedChatId : `chat_${crypto7.randomBytes(8).toString("hex")}`,
           title: question.length > 46 ? `${question.slice(0, 46)}...` : question,
           datasetId: datasetMeta?.id,
           updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5884,7 +6391,7 @@ api.post("/agents/run", async (req, res) => {
         summary: `${s.agentName}: ${s.summary}`
       }));
       const userMessage = {
-        id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
+        id: `msg_${crypto7.randomBytes(6).toString("hex")}`,
         role: "user",
         content: question,
         timestamp: (/* @__PURE__ */ new Date()).toISOString(),
@@ -5892,7 +6399,7 @@ api.post("/agents/run", async (req, res) => {
         datasetName: datasetMeta?.name
       };
       const assistantMessage = {
-        id: `msg_${crypto5.randomBytes(6).toString("hex")}`,
+        id: `msg_${crypto7.randomBytes(6).toString("hex")}`,
         role: "assistant",
         content: trace.finalAnswer,
         timestamp: trace.createdAt,
@@ -5904,7 +6411,8 @@ api.post("/agents/run", async (req, res) => {
         agentsUsed,
         provider: trace.provider,
         model: trace.model,
-        durationMs: trace.totalDurationMs
+        durationMs: trace.totalDurationMs,
+        confidenceSeal: trace.confidenceSeal
       };
       if (chatSession.messages.length === 0) {
         chatSession.title = question.length > 46 ? `${question.slice(0, 46)}...` : question;
@@ -5952,6 +6460,8 @@ api.post("/agents/traces/:id/retry", async (req, res) => {
       sessionId,
       original.datasetId || ""
     );
+    const officialMetrics = await metricStore.matches(original.question);
+    const sqlExamples = await correctionMemory.findSimilar(original.question);
     const trace = await executeMultiAgentAnalysis({
       question: original.question,
       history: [],
@@ -5959,7 +6469,9 @@ api.post("/agents/traces/:id/retry", async (req, res) => {
       currentCsvPath,
       sqlScriptPath: SQL_ENGINE_SCRIPT,
       analyticsScriptPath: ANALYTICS_TOOLS_SCRIPT,
-      extraGuidance
+      extraGuidance,
+      officialMetrics,
+      sqlExamples
     });
     writeSessionTraces(sessionId, [trace, ...existingTraces.filter((t) => t.id !== trace.id)]);
     res.json({ ok: true, trace });
@@ -6146,7 +6658,7 @@ api.post("/db/connections", requireAdminForPrivilegedDbPermissions, async (req, 
     const allowedTables = Array.isArray(req.body?.allowedTables) ? req.body.allowedTables.filter((t) => typeof t === "string" && t.trim().length > 0).slice(0, 200) : [];
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
-      id: `dbc_${crypto5.randomBytes(8).toString("hex")}`,
+      id: `dbc_${crypto7.randomBytes(8).toString("hex")}`,
       sessionId,
       name,
       engine,
@@ -6423,7 +6935,7 @@ api.post("/db/sql/execute", async (req, res) => {
     }
     const out = await runDbEngine(payload);
     const entry = {
-      id: `sql_${crypto5.randomBytes(6).toString("hex")}`,
+      id: `sql_${crypto7.randomBytes(6).toString("hex")}`,
       title: sql.replace(/\s+/g, " ").slice(0, 56),
       sourceType,
       sourceId: sourceId || "session",
@@ -6445,7 +6957,7 @@ api.post("/db/sql/execute", async (req, res) => {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : "Erro ao executar consulta SQL.";
     const failedEntry = {
-      id: `sql_${crypto5.randomBytes(6).toString("hex")}`,
+      id: `sql_${crypto7.randomBytes(6).toString("hex")}`,
       title: sql.replace(/\s+/g, " ").slice(0, 56),
       sourceType,
       sourceId: sourceId || "session",
@@ -6610,6 +7122,318 @@ api.delete("/db/sql/history/:id", (req, res) => {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao excluir item." });
   }
 });
+async function validateMetricFormula(sessionId, datasetId, formula) {
+  const { csvMap, labelMap } = buildSessionDatasetCsvMap(
+    sessionId,
+    datasetId && SAFE_ID_RE.test(datasetId) ? datasetId : void 0
+  );
+  if (Object.keys(csvMap).length === 0) {
+    throw new Error("Nenhuma base importada na sess\xE3o para validar a f\xF3rmula da m\xE9trica.");
+  }
+  const out = await runDbEngine({
+    action: "execute",
+    sourceMode: "dataset",
+    datasetCsvMap: csvMap,
+    sql: formula,
+    params: {},
+    allowOnlySelect: true,
+    maxRows: 5,
+    timeoutSec: 8
+  });
+  const tableName = Object.keys(csvMap)[0];
+  return {
+    snapshot: {
+      datasetName: datasetId ? labelMap[tableName] || tableName : "Bases da sess\xE3o",
+      tableName,
+      columns: out.columns || [],
+      rowCount: Number(out.rowCount || 0),
+      executedAt: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    preview: {
+      columns: out.columns || [],
+      rows: (out.rows || []).slice(0, 5),
+      rowCount: Number(out.rowCount || 0),
+      truncated: Boolean(out.truncated)
+    }
+  };
+}
+function metricActor(req) {
+  return req.authUser ? `user:${req.authUser.uid}` : `session:${req.sessionId}`;
+}
+api.get("/metrics", async (req, res) => {
+  try {
+    const includeArchived = req.query.includeArchived === "true";
+    const metrics = await metricStore.list(includeArchived);
+    res.json({ ok: true, metrics });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao listar m\xE9tricas." });
+  }
+});
+api.post("/metrics/resolve", async (req, res) => {
+  try {
+    const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
+    if (!question) {
+      res.status(400).json({ ok: false, error: "Informe a pergunta para resolver m\xE9tricas." });
+      return;
+    }
+    res.json({ ok: true, matches: await metricStore.matches(question) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao resolver m\xE9tricas." });
+  }
+});
+api.get("/metrics/:id", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const metric = await metricStore.get(req.params.id);
+    if (!metric) {
+      res.status(404).json({ ok: false, error: "M\xE9trica n\xE3o encontrada." });
+      return;
+    }
+    res.json({ ok: true, metric, current: currentMetricVersion(metric) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao carregar m\xE9trica." });
+  }
+});
+api.post("/metrics", async (req, res) => {
+  try {
+    const input = sanitizeMetricInput(req.body);
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { snapshot } = await validateMetricFormula(req.sessionId, datasetId, input.formula);
+    const metric = await metricStore.create(input, metricActor(req), snapshot);
+    res.status(201).json({ ok: true, metric, current: currentMetricVersion(metric) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao criar m\xE9trica." });
+  }
+});
+api.put("/metrics/:id", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const input = sanitizeMetricInput(req.body);
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { snapshot } = await validateMetricFormula(req.sessionId, datasetId, input.formula);
+    const metric = await metricStore.update(req.params.id, input, metricActor(req), snapshot);
+    res.json({ ok: true, metric, current: currentMetricVersion(metric) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Erro ao atualizar m\xE9trica.";
+    res.status(/não encontrada/i.test(message) ? 404 : 400).json({ ok: false, error: message });
+  }
+});
+api.post("/metrics/:id/archive", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const metric = await metricStore.archive(req.params.id);
+    res.json({ ok: true, metric });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Erro ao arquivar m\xE9trica.";
+    res.status(/não encontrada/i.test(message) ? 404 : 400).json({ ok: false, error: message });
+  }
+});
+api.post("/metrics/:id/validate", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const metric = await metricStore.get(req.params.id);
+    if (!metric) {
+      res.status(404).json({ ok: false, error: "M\xE9trica n\xE3o encontrada." });
+      return;
+    }
+    const version = currentMetricVersion(metric);
+    if (!version) {
+      res.status(400).json({ ok: false, error: "M\xE9trica sem vers\xE3o vigente." });
+      return;
+    }
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const result = await validateMetricFormula(req.sessionId, datasetId, version.formula);
+    res.json({ ok: true, metricId: metric.id, version: version.version, ...result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "F\xF3rmula inv\xE1lida." });
+  }
+});
+function canReviewCorrection(req, correction) {
+  if (req.authUser) return true;
+  return correction.createdBy === `session:${req.sessionId}`;
+}
+api.get("/corrections", async (req, res) => {
+  try {
+    const raw = typeof req.query.status === "string" ? req.query.status : "";
+    const status = ["pending", "approved", "rejected"].includes(raw) ? raw : void 0;
+    res.json({ ok: true, corrections: await correctionMemory.list(status) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao listar corre\xE7\xF5es." });
+  }
+});
+api.get("/corrections/export", async (_req, res) => {
+  try {
+    const examples = await correctionMemory.exportApproved();
+    res.json({ ok: true, count: examples.length, examples });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao exportar corre\xE7\xF5es." });
+  }
+});
+api.post("/corrections", async (req, res) => {
+  try {
+    const input = sanitizeCorrectionInput(req.body);
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { snapshot } = await validateMetricFormula(req.sessionId, datasetId, input.correctedSql);
+    const correction = await correctionMemory.submit(
+      {
+        ...input,
+        schemaColumns: input.schemaColumns?.length ? input.schemaColumns : snapshot.columns,
+        datasetName: input.datasetName || snapshot.datasetName
+      },
+      metricActor(req),
+      {
+        datasetName: snapshot.datasetName,
+        columns: snapshot.columns,
+        rowCount: snapshot.rowCount,
+        executedAt: snapshot.executedAt
+      }
+    );
+    res.status(201).json({ ok: true, correction });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao registrar corre\xE7\xE3o." });
+  }
+});
+api.post("/corrections/:id/approve", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const existing = await correctionMemory.get(req.params.id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: "Corre\xE7\xE3o n\xE3o encontrada." });
+      return;
+    }
+    if (!canReviewCorrection(req, existing)) {
+      res.status(403).json({ ok: false, error: "Apenas Analista/Administrador (ou o autor da sess\xE3o) podem aprovar corre\xE7\xF5es." });
+      return;
+    }
+    const note = typeof req.body?.note === "string" ? req.body.note : void 0;
+    const correction = await correctionMemory.review(req.params.id, "approved", metricActor(req), note);
+    res.json({ ok: true, correction });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao aprovar corre\xE7\xE3o." });
+  }
+});
+api.post("/corrections/:id/reject", async (req, res) => {
+  try {
+    if (!SAFE_ID_RE.test(req.params.id)) {
+      res.status(400).json({ ok: false, error: "Identificador inv\xE1lido." });
+      return;
+    }
+    const existing = await correctionMemory.get(req.params.id);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: "Corre\xE7\xE3o n\xE3o encontrada." });
+      return;
+    }
+    if (!canReviewCorrection(req, existing)) {
+      res.status(403).json({ ok: false, error: "Apenas Analista/Administrador (ou o autor da sess\xE3o) podem rejeitar corre\xE7\xF5es." });
+      return;
+    }
+    const note = typeof req.body?.note === "string" ? req.body.note : void 0;
+    const correction = await correctionMemory.review(req.params.id, "rejected", metricActor(req), note);
+    res.json({ ok: true, correction });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao rejeitar corre\xE7\xE3o." });
+  }
+});
+api.get("/chat/feedback", (req, res) => {
+  try {
+    const feedback = sessionMetadataCache.get(
+      req.sessionId,
+      "feedback",
+      {}
+    );
+    res.json({ ok: true, feedback });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao ler feedback." });
+  }
+});
+api.post("/chat/feedback", async (req, res) => {
+  const sessionId = req.sessionId;
+  const chatSessionId = typeof req.body?.chatSessionId === "string" ? req.body.chatSessionId.trim() : "";
+  const messageId = typeof req.body?.messageId === "string" ? req.body.messageId.trim() : "";
+  const rating = req.body?.rating === "correct" ? "correct" : req.body?.rating === "incorrect" ? "incorrect" : "";
+  const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 1e3) : "";
+  const correctedSql = typeof req.body?.correctedSql === "string" ? req.body.correctedSql.trim() : "";
+  const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+  if (!SAFE_ID_RE.test(chatSessionId) || !SAFE_ID_RE.test(messageId) || !rating) {
+    res.status(400).json({ ok: false, error: "Informe conversa, mensagem e avalia\xE7\xE3o (correta/incorreta)." });
+    return;
+  }
+  try {
+    const chat = readSessionChats(sessionId).find((s) => s.id === chatSessionId);
+    if (!chat) {
+      res.status(404).json({ ok: false, error: "Conversa n\xE3o encontrada nesta sess\xE3o." });
+      return;
+    }
+    const messageIndex = chat.messages.findIndex((m) => m.id === messageId && m.role === "assistant");
+    if (messageIndex === -1) {
+      res.status(404).json({ ok: false, error: "Resposta do agente n\xE3o encontrada nesta conversa." });
+      return;
+    }
+    const userQuestion = [...chat.messages.slice(0, messageIndex)].reverse().find((m) => m.role === "user")?.content || chat.title;
+    let correction = null;
+    if (rating === "incorrect" && correctedSql) {
+      const { snapshot } = await validateMetricFormula(sessionId, datasetId, correctedSql);
+      correction = await correctionMemory.submit(
+        {
+          question: userQuestion,
+          correctedSql,
+          schemaColumns: snapshot.columns,
+          datasetName: snapshot.datasetName,
+          notes: note,
+          sourceChatId: chatSessionId,
+          sourceMessageId: messageId
+        },
+        metricActor(req),
+        {
+          datasetName: snapshot.datasetName,
+          columns: snapshot.columns,
+          rowCount: snapshot.rowCount,
+          executedAt: snapshot.executedAt
+        }
+      );
+    }
+    const feedbackMap = sessionMetadataCache.get(
+      sessionId,
+      "feedback",
+      {}
+    );
+    const entry = {
+      messageId,
+      chatSessionId,
+      rating,
+      note: note || void 0,
+      correctionId: correction?.id,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      createdBy: metricActor(req)
+    };
+    feedbackMap[messageId] = entry;
+    const trimmed = Object.fromEntries(
+      Object.entries(feedbackMap).sort((a, b) => b[1].createdAt.localeCompare(a[1].createdAt)).slice(0, 200)
+    );
+    sessionMetadataCache.set(sessionId, "feedback", trimmed);
+    res.json({ ok: true, feedback: entry, correction });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao registrar feedback da resposta."
+    });
+  }
+});
 function readPythonHistory(sessionId) {
   return sessionMetadataCache.get(sessionId, "python_history", []);
 }
@@ -6724,7 +7548,7 @@ api.post("/python/execute", async (req, res) => {
       timeoutSec * 1e3 + 45e3
     );
     const runRecord = {
-      id: `py_${crypto5.randomBytes(6).toString("hex")}`,
+      id: `py_${crypto7.randomBytes(6).toString("hex")}`,
       title,
       datasetId: datasetId || void 0,
       datasetName,
@@ -6886,6 +7710,104 @@ api.post("/bi/chart", async (req, res) => {
     });
   }
 });
+api.post("/bi/decompose", async (req, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId, datasetId);
+    const config = req.body?.config && typeof req.body.config === "object" ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
+    const targetPeriod = typeof req.body?.targetPeriod === "string" ? req.body.targetPeriod.trim() : "";
+    const comparisonPeriod = typeof req.body?.comparisonPeriod === "string" ? req.body.comparisonPeriod.trim() : "";
+    if (!targetPeriod || !comparisonPeriod) {
+      res.status(400).json({ ok: false, error: "Informe os per\xEDodos alvo e de compara\xE7\xE3o." });
+      return;
+    }
+    const decomposition = await runBiEngine("decompose", {
+      currentCsv,
+      config,
+      filters,
+      targetPeriod,
+      comparisonPeriod
+    });
+    res.json({ ok: true, datasetName: datasetMeta.name, datasetId: datasetMeta.id, decomposition });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao decompor a varia\xE7\xE3o entre per\xEDodos."
+    });
+  }
+});
+var INSIGHTS_CACHE_TTL_MS = 30 * 60 * 1e3;
+var INSIGHTS_CACHE_MAX_ENTRIES = 8;
+api.post("/bi/insights", async (req, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId, datasetId);
+    const config = req.body?.config && typeof req.body.config === "object" ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
+    const cacheKey = crypto7.createHash("sha256").update(fs12.readFileSync(currentCsv)).update(JSON.stringify({ config, filters })).digest("hex");
+    const cache = sessionMetadataCache.get(
+      req.sessionId,
+      "insights",
+      {}
+    );
+    const hit = cache[cacheKey];
+    if (hit && Date.now() - hit.generatedAt < INSIGHTS_CACHE_TTL_MS) {
+      res.json({
+        ok: true,
+        datasetName: datasetMeta.name,
+        datasetId: datasetMeta.id,
+        cached: true,
+        generatedAt: new Date(hit.generatedAt).toISOString(),
+        insights: hit.result
+      });
+      return;
+    }
+    const result = await runBiEngine("insights", { currentCsv, config, filters });
+    const entries = Object.entries(cache).filter(([key]) => key !== cacheKey).sort((a, b) => b[1].generatedAt - a[1].generatedAt).slice(0, INSIGHTS_CACHE_MAX_ENTRIES - 1);
+    const nextCache = Object.fromEntries(entries);
+    nextCache[cacheKey] = {
+      key: cacheKey,
+      datasetId: datasetMeta.id,
+      generatedAt: Date.now(),
+      result
+    };
+    sessionMetadataCache.set(req.sessionId, "insights", nextCache);
+    res.json({
+      ok: true,
+      datasetName: datasetMeta.name,
+      datasetId: datasetMeta.id,
+      cached: false,
+      generatedAt: new Date(nextCache[cacheKey].generatedAt).toISOString(),
+      insights: result
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao gerar insights da base."
+    });
+  }
+});
+api.post("/bi/scenario", async (req, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
+    const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId, datasetId);
+    const config = req.body?.config && typeof req.body.config === "object" ? req.body.config : {};
+    const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
+    const scenarios = Array.isArray(req.body?.scenarios) ? req.body.scenarios.slice(0, 5) : [];
+    if (scenarios.length === 0) {
+      res.status(400).json({ ok: false, error: "Informe ao menos um cen\xE1rio para simular." });
+      return;
+    }
+    const scenario = await runBiEngine("scenario", { currentCsv, config, filters, scenarios });
+    res.json({ ok: true, datasetName: datasetMeta.name, datasetId: datasetMeta.id, scenario });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao simular cen\xE1rios sobre a base."
+    });
+  }
+});
 api.post("/bi/ai-chart", async (req, res) => {
   const sessionId = req.sessionId;
   const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId.trim() : "";
@@ -6947,7 +7869,7 @@ api.post("/bi/dashboards", (req, res) => {
     const allowedTypes = /* @__PURE__ */ new Set(["bar", "line", "pie", "scatter", "histogram", "area", "heatmap", "comparison"]);
     const allowedAggs = /* @__PURE__ */ new Set(["sum", "mean", "median", "max", "min", "count"]);
     const widgets = rawWidgets.filter((w) => Boolean(w && typeof w === "object")).map((w) => ({
-      id: typeof w.id === "string" && SAFE_ID_RE.test(w.id) ? w.id : `wdg_${crypto5.randomBytes(6).toString("hex")}`,
+      id: typeof w.id === "string" && SAFE_ID_RE.test(w.id) ? w.id : `wdg_${crypto7.randomBytes(6).toString("hex")}`,
       title: typeof w.title === "string" ? w.title.trim().slice(0, 120) : "Gr\xE1fico",
       chartType: typeof w.chartType === "string" && allowedTypes.has(w.chartType) ? w.chartType : "bar",
       xCol: typeof w.xCol === "string" ? w.xCol.slice(0, 120) : void 0,
@@ -6961,7 +7883,7 @@ api.post("/bi/dashboards", (req, res) => {
     const existingId = typeof body?.id === "string" && SAFE_ID_RE.test(body.id) ? body.id : "";
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
-      id: existingId || `bid_${crypto5.randomBytes(6).toString("hex")}`,
+      id: existingId || `bid_${crypto7.randomBytes(6).toString("hex")}`,
       title,
       description: typeof body?.description === "string" ? body.description.trim().slice(0, 300) : "",
       datasetId: datasetMeta.id,
@@ -7247,7 +8169,7 @@ api.post("/reports/generate", async (req, res) => {
       minute: "2-digit"
     });
     const record = {
-      id: `rep_${crypto5.randomBytes(6).toString("hex")}`,
+      id: `rep_${crypto7.randomBytes(6).toString("hex")}`,
       title,
       category,
       author,

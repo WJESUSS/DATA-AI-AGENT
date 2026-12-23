@@ -215,6 +215,48 @@ async function main() {
     assert.equal(chRes.status, 200);
     const chData = await chRes.json();
     assert.equal(chData.ok, true);
+
+    const decRes = await req('/api/bi/decompose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        datasetId,
+        config: {},
+        filters: {},
+        targetPeriod: '2026-06',
+        comparisonPeriod: '2026-01',
+      }),
+    });
+    assert.equal(decRes.status, 200);
+    const decData = await decRes.json();
+    assert.equal(decData.ok, true);
+    assert.equal(decData.decomposition.closure.closes, true);
+
+    const insRes = await req('/api/bi/insights', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ datasetId, config: {}, filters: {} }),
+    });
+    assert.equal(insRes.status, 200);
+    const insData = await insRes.json();
+    assert.equal(insData.ok, true);
+    assert.ok(Array.isArray(insData.insights.insights));
+    assert.ok(insData.insights.insights.length > 0);
+
+    const scnRes = await req('/api/bi/scenario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        datasetId,
+        config: { quantityCol: 'quantidade' },
+        filters: {},
+        scenarios: [{ type: 'price_change', pct: 10, elasticity: -1 }],
+      }),
+    });
+    assert.equal(scnRes.status, 200);
+    const scnData = await scnRes.json();
+    assert.equal(scnData.ok, true);
+    assert.ok(scnData.scenario.scenarios.some((s) => s.available));
   });
 
   let reportId = '';

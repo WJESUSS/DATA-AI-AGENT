@@ -13,13 +13,14 @@ function extractSessionCookie(res: Response): string {
   return match ? match[0] : '';
 }
 
-async function createIsolatedSessionCookie(): Promise<{ cookie: string; rawSetCookie: string }> {
+async function createIsolatedSessionCookie(): Promise<{ cookie: string; csrfToken: string }> {
   const res = await fetch(`${BASE_URL}/api/health`);
   const setCookies = res.headers.getSetCookie?.() || [];
-  const rawSetCookie = setCookies.find((c) => c.startsWith('data_ai_sid=')) || res.headers.get('set-cookie') || '';
+  const csrfCookie = setCookies.find((c) => c.startsWith('data_ai_csrf=')) || '';
+  const csrfToken = csrfCookie.split(';')[0].slice('data_ai_csrf='.length);
   return {
     cookie: extractSessionCookie(res),
-    rawSetCookie,
+    csrfToken,
   };
 }
 
@@ -32,9 +33,11 @@ test('health, headers de segurança e emissão de cookie de sessão', async () =
   const setCookies = res.headers.getSetCookie?.() || [];
   const sidCookie = setCookies.find((c) => c.startsWith('data_ai_sid=')) || '';
   assert.ok(sidCookie.includes('HttpOnly'), 'cookie deve ter HttpOnly');
-  assert.ok(sidCookie.includes('Secure'), 'cookie deve ter Secure');
-  assert.ok(sidCookie.includes('SameSite=None'), 'cookie deve ter SameSite=None');
-  assert.ok(sidCookie.includes('Partitioned'), 'cookie deve ter Partitioned');
+  assert.ok(sidCookie.includes('SameSite=Lax'), 'cookie deve ter SameSite=Lax');
+  assert.ok(
+    setCookies.some((c) => c.startsWith('data_ai_csrf=')),
+    'cookie CSRF deve ser emitido'
+  );
 
   const body = (await res.json()) as Record<string, unknown>;
   assert.equal(body.ok, true);
@@ -51,12 +54,12 @@ test('CSRF bloqueia requisições mutantes sem X-Requested-With ou Origin corres
   assert.equal(res.status, 403);
   const body = (await res.json()) as { ok?: boolean; error?: string };
   assert.equal(body.ok, false);
-  assert.match(String(body.error || ''), /não autorizada/i);
+  assert.match(String(body.error || ''), /CSRF/i);
 });
 
 test('upload: valida arquivo ausente, extensão inválida, magic bytes falsos e path traversal', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
-  const baseHeaders = { ...CSRF_HEADERS, ...(cookie ? { Cookie: cookie } : {}) };
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
+  const baseHeaders = { ...CSRF_HEADERS, ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}), ...(cookie ? { Cookie: cookie } : {}) };
 
   // Listagem inicial vazia
   const listRes = await fetch(`${BASE_URL}/api/datasets`, { headers: baseHeaders });
@@ -108,8 +111,8 @@ test('upload: valida arquivo ausente, extensão inválida, magic bytes falsos e 
 });
 
 test('perfil e configuração de provedores de IA: lista 4 provedores sem vazar segredos e bloqueia apiKey via PATCH', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
-  const baseHeaders = { ...CSRF_HEADERS, ...(cookie ? { Cookie: cookie } : {}) };
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
+  const baseHeaders = { ...CSRF_HEADERS, ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}), ...(cookie ? { Cookie: cookie } : {}) };
 
   const provRes = await fetch(`${BASE_URL}/api/ai/providers`, { headers: baseHeaders });
   assert.equal(provRes.status, 200);
@@ -141,9 +144,10 @@ test('perfil e configuração de provedores de IA: lista 4 provedores sem vazar 
 });
 
 test('chat e orquestrador multiagente: ciclo de sessão, validações e seleção de provedor inválido', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
   const baseHeaders = {
     ...CSRF_HEADERS,
+    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     'Content-Type': 'application/json',
     ...(cookie ? { Cookie: cookie } : {}),
   };
@@ -203,9 +207,10 @@ test('chat e orquestrador multiagente: ciclo de sessão, validações e seleçã
 });
 
 test('SQL e conexões de banco: listagem, histórico e validações de entrada', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
   const baseHeaders = {
     ...CSRF_HEADERS,
+    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     'Content-Type': 'application/json',
     ...(cookie ? { Cookie: cookie } : {}),
   };
@@ -239,9 +244,10 @@ test('SQL e conexões de banco: listagem, histórico e validações de entrada',
 });
 
 test('Python sandbox: valida código vazio e lista histórico', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
   const baseHeaders = {
     ...CSRF_HEADERS,
+    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     'Content-Type': 'application/json',
     ...(cookie ? { Cookie: cookie } : {}),
   };
@@ -258,9 +264,10 @@ test('Python sandbox: valida código vazio e lista histórico', async () => {
 });
 
 test('BI: lista dashboards e valida dataset ausente em overview/chart', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
   const baseHeaders = {
     ...CSRF_HEADERS,
+    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     'Content-Type': 'application/json',
     ...(cookie ? { Cookie: cookie } : {}),
   };
@@ -284,9 +291,10 @@ test('BI: lista dashboards e valida dataset ausente em overview/chart', async ()
 });
 
 test('relatórios executivos: listagem, geração sem dataset e exportação inválida/inexistente', async () => {
-  const { cookie } = await createIsolatedSessionCookie();
+  const { cookie, csrfToken } = await createIsolatedSessionCookie();
   const baseHeaders = {
     ...CSRF_HEADERS,
+    ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
     'Content-Type': 'application/json',
     ...(cookie ? { Cookie: cookie } : {}),
   };

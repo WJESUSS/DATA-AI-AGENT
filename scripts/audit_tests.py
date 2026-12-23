@@ -7,6 +7,7 @@ e exportação de relatórios executivos (PDF vetorial + Excel com gráficos nat
 """
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -315,7 +316,168 @@ class TestDataAiAgentEngines(unittest.TestCase):
             data = json.loads(out)
             self.assertTrue(data["ok"], f"BI {chart_type} returned ok=False: {data}")
 
-    def test_09_report_exporter_pdf_and_xlsx(self):
+    def test_09_bi_decompose_root_cause_closure(self):
+        csv_path = os.path.join(self.td, "causa_raiz.csv")
+        rows = [
+            "data,categoria,regiao,receita,quantidade",
+            "2026-01-15,A,Sudeste,100,10",
+            "2026-01-16,B,Sudeste,200,20",
+            "2026-01-17,C,Sul,300,30",
+            "2026-02-15,A,Sudeste,100,10",
+            "2026-02-16,B,Sudeste,50,5",
+            "2026-02-17,C,Sul,300,30",
+        ]
+        with open(csv_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(rows))
+
+        payload = {
+            "currentCsv": csv_path,
+            "comparisonPeriod": "2026-01",
+            "targetPeriod": "2026-02",
+            "config": {"metricCol": "receita", "dateCol": "data", "dimensionCol": "categoria", "agg": "sum"},
+            "filters": {},
+        }
+        rc, out, err = run_py("bi_engine.py", ["--action", "decompose"], payload)
+        self.assertEqual(rc, 0, err or out)
+        res = json.loads(out)["result"]
+
+        self.assertEqual(res["dimension"], "categoria")
+        self.assertAlmostEqual(res["baseTotal"], 600.0)
+        self.assertAlmostEqual(res["targetTotal"], 450.0)
+        self.assertAlmostEqual(res["delta"], -150.0)
+        self.assertTrue(res["closure"]["closes"])
+        self.assertLessEqual(abs(res["closure"]["residual"]), 1e-6)
+        self.assertEqual(res["contributions"][0]["label"], "B")
+        self.assertAlmostEqual(res["contributions"][0]["delta"], -150.0)
+        self.assertEqual(res["waterfall"][-1]["type"], "total")
+        self.assertAlmostEqual(res["waterfall"][-1]["end"], 450.0)
+
+        # Efeito volume plantado: a queda de B vem da quantidade, com preço constante
+        vol_payload = {
+            **payload,
+            "config": {**payload["config"], "volumeCol": "quantidade"},
+        }
+        rc, out, err = run_py("bi_engine.py", ["--action", "decompose"], vol_payload)
+        self.assertEqual(rc, 0, err or out)
+        vol_res = json.loads(out)["result"]
+        top = vol_res["contributions"][0]
+        self.assertEqual(top["label"], "B")
+        self.assertAlmostEqual(top["volumeEffect"], -150.0)
+        self.assertAlmostEqual(top["priceEffect"], 0.0)
+
+        # Média: efeito taxa fecha com a variação da média (600/3 -> 450/3)
+        mean_payload = {**payload, "config": {**payload["config"], "agg": "mean"}}
+        rc, out, err = run_py("bi_engine.py", ["--action", "decompose"], mean_payload)
+        self.assertEqual(rc, 0, err or out)
+        mean_res = json.loads(out)["result"]
+        self.assertAlmostEqual(mean_res["baseTotal"], 200.0)
+        self.assertAlmostEqual(mean_res["targetTotal"], 150.0)
+        self.assertAlmostEqual(mean_res["delta"], -50.0)
+        self.assertTrue(mean_res["closure"]["closes"])
+        b_item = next(c for c in mean_res["contributions"] if c["label"] == "B")
+        self.assertAlmostEqual(b_item["rateEffect"], -50.0)
+        self.assertAlmostEqual(b_item["mixEffect"], 0.0)
+
+        # Período inexistente deve falhar explicitamente
+        rc, out, err = run_py(
+            "bi_engine.py",
+            ["--action", "decompose"],
+            {**payload, "comparisonPeriod": "2025-12"},
+        )
+        self.assertNotEqual(rc, 0)
+        self.assertIn("não encontrado", err)
+
+    def test_10_bi_insights_deterministic_evidence(self):
+        payload = {"currentCsv": self.current_csv, "config": {}, "filters": {}}
+        rc, out, err = run_py("bi_engine.py", ["--action", "insights"], payload)
+        self.assertEqual(rc, 0, err or out)
+        res = json.loads(out)["result"]
+
+        ids = [i["id"] for i in res["insights"]]
+        for expected in ("quality", "variation", "outliers", "concentration"):
+            self.assertIn(expected, ids)
+        for insight in res["insights"]:
+            self.assertTrue(insight["facts"])
+            self.assertIn("method", insight["evidence"])
+            self.assertTrue(insight["statement"])
+        self.assertEqual(len(res["suggestedQuestions"]), 5)
+        for q in res["suggestedQuestions"]:
+            self.assertTrue(q["question"])
+            self.assertTrue(q["anchors"]["columns"])
+        self.assertTrue(any("Sazonalidade exige" in l for l in res["limitations"]))
+
+        # Determinístico: mesma base, mesma saída
+        rc, out2, err = run_py("bi_engine.py", ["--action", "insights"], payload)
+        self.assertEqual(rc, 0, err or out2)
+        self.assertEqual(res, json.loads(out2)["result"])
+
+    def test_11_bi_scenario_what_if_estimates_and_refusals(self):
+        csv_path = os.path.join(self.td, "cenarios.csv")
+        rows = ["data,categoria,regiao,receita,quantidade,cliente"]
+        for m in range(24):
+            price = 100 + 15 * math.sin(m / 2.0)
+            qty = 1000 * (price / 100.0) ** -0.5
+            revenue = price * qty
+            rows.append(
+                f"{2024 + m // 12}-{m % 12 + 1:02d}-15,Soft,Sudeste,{revenue:.4f},{qty:.4f},C{m % 5 + 1}"
+            )
+        with open(csv_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(rows))
+
+        payload = {
+            "currentCsv": csv_path,
+            "config": {"metricCol": "receita", "dateCol": "data", "quantityCol": "quantidade", "model": "trend"},
+            "filters": {},
+            "scenarios": [
+                {"type": "price_change", "pct": 10},
+                {"type": "top_clients_loss", "count": 2},
+            ],
+        }
+        rc, out, err = run_py("bi_engine.py", ["--action", "scenario"], payload)
+        self.assertEqual(rc, 0, err or out)
+        res = json.loads(out)["result"]
+
+        self.assertEqual(res["model"]["periodsUsed"], 24)
+        self.assertIsNotNone(res["backtest"]["mapePct"])
+        self.assertEqual(len(res["historicalDataUsed"]["series"]), 24)
+
+        price_scn = next(s for s in res["scenarios"] if s["type"] == "price_change")
+        self.assertTrue(price_scn["available"])
+        self.assertTrue(price_scn["isEstimate"])
+        est = next(a for a in price_scn["assumptions"] if a["source"] == "estimated")
+        self.assertAlmostEqual(est["value"], -0.5, delta=0.05)
+        self.assertAlmostEqual(price_scn["multiplier"], 1.1 ** 0.5, delta=0.01)
+        lo, hi = price_scn["simulatedScenario"]["interval95Approx"]
+        self.assertLessEqual(lo, price_scn["simulatedScenario"]["value"])
+        self.assertGreaterEqual(hi, price_scn["simulatedScenario"]["value"])
+
+        client_scn = next(s for s in res["scenarios"] if s["type"] == "top_clients_loss")
+        self.assertTrue(client_scn["available"])
+        self.assertLess(client_scn["multiplier"], 1.0)
+        self.assertGreater(client_scn["assumptions"][0]["sharePct"], 0)
+
+        # Sem coluna de quantidade: preço recusado com motivo, perda de clientes ainda disponível
+        no_qty = {**payload, "config": {k: v for k, v in payload["config"].items() if k != "quantityCol"}}
+        rc, out, err = run_py("bi_engine.py", ["--action", "scenario"], no_qty)
+        self.assertEqual(rc, 0, err or out)
+        res2 = json.loads(out)["result"]
+        price2 = next(s for s in res2["scenarios"] if s["type"] == "price_change")
+        self.assertFalse(price2["available"])
+        self.assertIn("quantidade", price2["reason"])
+
+        # Histórico curto: recusa honesta
+        short_csv = os.path.join(self.td, "curto.csv")
+        with open(short_csv, "w", encoding="utf-8") as f:
+            f.write("data,receita\n2026-01-15,10\n2026-02-15,12\n2026-03-15,11\n")
+        rc, out, err = run_py(
+            "bi_engine.py",
+            ["--action", "scenario"],
+            {"currentCsv": short_csv, "config": {"metricCol": "receita", "dateCol": "data"}, "scenarios": [{"type": "top_clients_loss", "count": 1}]},
+        )
+        self.assertNotEqual(rc, 0)
+        self.assertIn("pelo menos", err)
+
+    def test_12_report_exporter_pdf_and_xlsx(self):
         sample_report = {
             "id": "rep_audit",
             "title": "Relatório de Auditoria — Vendas",

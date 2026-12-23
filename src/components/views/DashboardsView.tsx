@@ -42,6 +42,7 @@ import {
 } from '../charts/BiChartRenderer';
 import { formatCompactNumber, formatNumber, formatRelativeTime, uid } from '../../utils/formatters';
 import { Button, ErrorBanner, Modal, Panel, SectionHeader } from '../ui/Primitives';
+import { InsightsLab } from './InsightsLab';
 
 type BiTab = 'overview' | 'ai' | 'custom';
 
@@ -1060,6 +1061,18 @@ export const DashboardsView: React.FC = () => {
                   )}
                 </Panel>
               )}
+
+              {/* Insights proativos, causa raiz e cenários what-if (Skill 2) */}
+              <InsightsLab
+                datasetId={selectedDatasetId}
+                overview={overview}
+                filters={activeFilters}
+                config={config}
+                onAskQuestion={(question) => {
+                  setAiQuestion(question);
+                  setTab('ai');
+                }}
+              />
             </>
           ) : null}
         </div>
