@@ -1,4 +1,5 @@
 import { ChatMessage, ChatSession } from '../types/platform';
+import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -18,7 +19,10 @@ export async function fetchChatStatus(): Promise<ChatStatusResponse> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as ChatStatusResponse & { error?: string };
+  const data = await parseApiJson<ChatStatusResponse>(
+    res,
+    'Falha ao consultar status do assistente.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao consultar status do assistente.');
   }
@@ -31,11 +35,10 @@ export async function fetchChatSessions(): Promise<ChatSession[]> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     sessions?: ChatSession[];
-    error?: string;
-  };
+  }>(res, 'Falha ao carregar histórico de conversas.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao carregar histórico de conversas.');
   }
@@ -49,11 +52,10 @@ export async function createServerChatSession(datasetId?: string): Promise<ChatS
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ datasetId }),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     session?: ChatSession;
-    error?: string;
-  };
+  }>(res, 'Falha ao criar nova conversa.');
   if (!res.ok || !data.ok || !data.session) {
     throw new Error(data.error || 'Falha ao criar nova conversa.');
   }
@@ -66,7 +68,7 @@ export async function deleteServerChatSession(sessionId: string): Promise<void> 
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; error?: string };
+  const data = await parseApiJson<{ ok: boolean }>(res, 'Falha ao excluir conversa.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao excluir conversa.');
   }
@@ -87,13 +89,12 @@ export async function sendChatMessageToGemini(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     session?: ChatSession;
     userMessage?: ChatMessage;
     assistantMessage?: ChatMessage;
-    error?: string;
-  };
+  }>(res, 'Não foi possível obter resposta da IA.');
   if (!res.ok || !data.ok || !data.session || !data.userMessage || !data.assistantMessage) {
     throw new Error(data.error || 'Não foi possível obter resposta da IA.');
   }

@@ -1,5 +1,6 @@
 import { AnalysisTrace, ChatMessage, ChatSession } from '../types/platform';
 import { AIProviderId } from '../types/ai';
+import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -18,7 +19,10 @@ export async function fetchAgentsStatus(): Promise<AgentsStatusResponse> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as AgentsStatusResponse & { error?: string };
+  const data = await parseApiJson<AgentsStatusResponse>(
+    res,
+    'Falha ao consultar status dos agentes.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao consultar status dos agentes.');
   }
@@ -31,11 +35,10 @@ export async function fetchAgentTraces(): Promise<AnalysisTrace[]> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     traces?: AnalysisTrace[];
-    error?: string;
-  };
+  }>(res, 'Falha ao carregar o histórico de processos.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao carregar o histórico de processos.');
   }
@@ -48,11 +51,10 @@ export async function fetchAgentTrace(traceId: string): Promise<AnalysisTrace> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     trace?: AnalysisTrace;
-    error?: string;
-  };
+  }>(res, 'Execução não encontrada.');
   if (!res.ok || !data.ok || !data.trace) {
     throw new Error(data.error || 'Execução não encontrada.');
   }
@@ -81,14 +83,13 @@ export async function runMultiAgentAnalysis(params: {
       provider: params.provider && params.provider !== 'auto' ? params.provider : undefined,
     }),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     trace?: AnalysisTrace;
     session?: ChatSession;
     userMessage?: ChatMessage;
     assistantMessage?: ChatMessage;
-    error?: string;
-  };
+  }>(res, 'Falha ao executar análise com a IA.');
   if (!res.ok || !data.ok || !data.trace) {
     throw new Error(data.error || 'Falha ao executar análise multiagente.');
   }
@@ -110,11 +111,10 @@ export async function retryAgentTrace(
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ extraGuidance }),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     trace?: AnalysisTrace;
-    error?: string;
-  };
+  }>(res, 'Falha ao solicitar nova execução.');
   if (!res.ok || !data.ok || !data.trace) {
     throw new Error(data.error || 'Falha ao solicitar nova execução.');
   }
@@ -127,7 +127,10 @@ export async function deleteAgentTrace(traceId: string): Promise<void> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; error?: string };
+  const data = await parseApiJson<{ ok: boolean }>(
+    res,
+    'Falha ao excluir registro de análise.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao excluir registro de análise.');
   }

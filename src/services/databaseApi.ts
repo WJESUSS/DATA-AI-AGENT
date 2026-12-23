@@ -11,6 +11,7 @@ import {
 } from '../types/platform';
 
 import { auth } from './firebase';
+import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -49,11 +50,10 @@ export async function listDbConnections(): Promise<PublicDbConnection[]> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     connections?: PublicDbConnection[];
-    error?: string;
-  };
+  }>(res, 'Erro ao carregar conexões de banco de dados.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao carregar conexões de banco de dados.');
   }
@@ -70,11 +70,10 @@ export async function createDbConnection(
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     connection?: PublicDbConnection;
-    error?: string;
-  };
+  }>(res, 'Erro ao cadastrar conexão.');
   if (!res.ok || !data.ok || !data.connection) {
     throw new Error(data.error || 'Erro ao cadastrar conexão.');
   }
@@ -92,14 +91,13 @@ export async function testDbConnection(id: string): Promise<{
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     connection?: PublicDbConnection;
     latencyMs?: number;
     tableCount?: number;
     version?: string;
-    error?: string;
-  };
+  }>(res, 'Falha ao testar conexão com o banco.');
   if (!res.ok || !data.ok || !data.connection) {
     throw new Error(data.error || 'Falha ao testar conexão com o banco.');
   }
@@ -125,11 +123,10 @@ export async function updateDbConnectionPermissions(
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     connection?: PublicDbConnection;
-    error?: string;
-  };
+  }>(res, 'Erro ao salvar permissões.');
   if (!res.ok || !data.ok || !data.connection) {
     throw new Error(data.error || 'Erro ao salvar permissões.');
   }
@@ -142,7 +139,7 @@ export async function deleteDbConnection(id: string): Promise<void> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; error?: string };
+  const data = await parseApiJson<{ ok: boolean }>(res, 'Erro ao remover conexão.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao remover conexão.');
   }
@@ -163,12 +160,11 @@ export async function inspectDbSchema(params: {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     schemaInfo?: DatabaseSchemaInfo;
     connection?: PublicDbConnection;
-    error?: string;
-  };
+  }>(res, 'Erro ao inspecionar estrutura das tabelas.');
   if (!res.ok || !data.ok || !data.schemaInfo) {
     throw new Error(data.error || 'Erro ao inspecionar estrutura das tabelas.');
   }
@@ -186,11 +182,10 @@ export async function validateSqlQuery(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     validation?: SqlValidationResult;
-    error?: string;
-  };
+  }>(res, 'Erro ao validar consulta SQL.');
   if (!res.ok || !data.ok || !data.validation) {
     throw new Error(data.error || 'Erro ao validar consulta SQL.');
   }
@@ -210,13 +205,12 @@ export async function executeSqlQuery(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     result?: SqlHistoryRecord;
     warnings?: string[];
-    error?: string;
     validation?: SqlValidationResult;
-  };
+  }>(res, 'Falha ao executar consulta SQL.');
   if (!res.ok || !data.ok || !data.result) {
     const err = new Error(data.error || 'Falha ao executar consulta SQL.') as Error & {
       validation?: SqlValidationResult;
@@ -240,11 +234,10 @@ export async function generateSqlWithAiApi(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     generated?: GeneratedSqlResult;
-    error?: string;
-  };
+  }>(res, 'Erro ao gerar SQL com IA.');
   if (!res.ok || !data.ok || !data.generated) {
     throw new Error(data.error || 'Erro ao gerar SQL com IA.');
   }
@@ -262,12 +255,11 @@ export async function explainSqlWithAiApi(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     explanation?: ExplainedSqlResult;
     validation?: SqlValidationResult;
-    error?: string;
-  };
+  }>(res, 'Erro ao explicar consulta SQL.');
   if (!res.ok || !data.ok || !data.explanation) {
     throw new Error(data.error || 'Erro ao explicar consulta SQL.');
   }
@@ -280,11 +272,10 @@ export async function fetchSqlHistory(): Promise<SqlHistoryRecord[]> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     history?: SqlHistoryRecord[];
-    error?: string;
-  };
+  }>(res, 'Erro ao carregar histórico SQL.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao carregar histórico SQL.');
   }
@@ -297,7 +288,7 @@ export async function deleteSqlHistoryItem(id: string): Promise<void> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; error?: string };
+  const data = await parseApiJson<{ ok: boolean }>(res, 'Erro ao excluir consulta do histórico.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao excluir consulta do histórico.');
   }

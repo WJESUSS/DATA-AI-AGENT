@@ -8,6 +8,7 @@ import {
 } from '../types/platform';
 import { getIdTokenHeader } from './firebase';
 import { ensureCsrfToken } from './httpClient';
+import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -63,13 +64,10 @@ export async function listBackendDatasets(): Promise<BackendDatasetRecord[]> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const text = await res.text();
-  let data: { ok: boolean; datasets?: BackendDatasetRecord[]; error?: string };
-  try {
-    data = JSON.parse(text || '{}');
-  } catch {
-    throw new Error(parseNonJsonError(res.status, text));
-  }
+  const data = await parseApiJson<{ ok: boolean; datasets?: BackendDatasetRecord[] }>(
+    res,
+    'Falha ao carregar bases da sessão.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao carregar bases da sessão.');
   }
@@ -151,7 +149,10 @@ export async function switchDatasetSheet(
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ sheetName }),
   });
-  const data = (await res.json()) as { ok: boolean; dataset?: BackendDatasetRecord; error?: string };
+  const data = await parseApiJson<{ ok: boolean; dataset?: BackendDatasetRecord }>(
+    res,
+    'Falha ao alternar aba da planilha.'
+  );
   if (!res.ok || !data.ok || !data.dataset) {
     throw new Error(data.error || 'Falha ao alternar aba da planilha.');
   }
@@ -168,7 +169,10 @@ export async function previewDatasetTransform(
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ plan }),
   });
-  const data = (await res.json()) as TransformPreviewResult & { error?: string };
+  const data = await parseApiJson<TransformPreviewResult>(
+    res,
+    'Falha ao simular alterações.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao simular alterações.');
   }
@@ -185,10 +189,10 @@ export async function applyDatasetTransform(
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ plan }),
   });
-  const data = (await res.json()) as TransformPreviewResult & {
-    dataset?: BackendDatasetRecord;
-    error?: string;
-  };
+  const data = await parseApiJson<TransformPreviewResult & { dataset?: BackendDatasetRecord }>(
+    res,
+    'Falha ao aplicar tratamento.'
+  );
   if (!res.ok || !data.ok || !data.dataset) {
     throw new Error(data.error || 'Falha ao aplicar tratamento.');
   }
@@ -201,7 +205,10 @@ export async function resetDatasetOriginal(datasetId: string): Promise<BackendDa
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; dataset?: BackendDatasetRecord; error?: string };
+  const data = await parseApiJson<{ ok: boolean; dataset?: BackendDatasetRecord }>(
+    res,
+    'Falha ao restaurar dados originais.'
+  );
   if (!res.ok || !data.ok || !data.dataset) {
     throw new Error(data.error || 'Falha ao restaurar dados originais.');
   }
@@ -214,7 +221,10 @@ export async function deleteBackendDataset(datasetId: string): Promise<void> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; error?: string };
+  const data = await parseApiJson<{ ok: boolean }>(
+    res,
+    'Falha ao remover base do servidor.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao remover base do servidor.');
   }
@@ -233,7 +243,7 @@ export async function fetchGeminiDatasetContext(datasetId: string): Promise<{
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     context?: {
       datasetId: string;
@@ -243,8 +253,7 @@ export async function fetchGeminiDatasetContext(datasetId: string): Promise<{
       updatedAt: string;
       geminiContext: GeminiDatasetContext;
     };
-    error?: string;
-  };
+  }>(res, 'Falha ao obter metadados para o Gemini.');
   if (!res.ok || !data.ok || !data.context) {
     throw new Error(data.error || 'Falha ao obter metadados para o Gemini.');
   }

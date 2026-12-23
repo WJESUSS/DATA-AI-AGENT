@@ -1,4 +1,5 @@
 import { ExecutiveReportRecord } from '../types/platform';
+import { parseApiJson } from './apiResponse';
 
 const HEADERS = {
   'Content-Type': 'application/json',
@@ -11,7 +12,10 @@ export async function listExecutiveReports(): Promise<ExecutiveReportRecord[]> {
     credentials: 'include',
     headers: { 'X-Requested-With': 'XMLHttpRequest' },
   });
-  const data = (await res.json()) as { ok: boolean; reports?: ExecutiveReportRecord[]; error?: string };
+  const data = await parseApiJson<{ ok: boolean; reports?: ExecutiveReportRecord[] }>(
+    res,
+    'Falha ao carregar histórico de relatórios.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao carregar histórico de relatórios.');
   }
@@ -32,12 +36,11 @@ export async function generateExecutiveReport(payload: {
     headers: HEADERS,
     body: JSON.stringify(payload),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     report?: ExecutiveReportRecord;
     reports?: ExecutiveReportRecord[];
-    error?: string;
-  };
+  }>(res, 'Falha ao gerar relatório executivo.');
   if (!res.ok || !data.ok || !data.report) {
     throw new Error(data.error || 'Falha ao gerar relatório executivo.');
   }
@@ -50,7 +53,10 @@ export async function deleteExecutiveReport(id: string): Promise<ExecutiveReport
     credentials: 'include',
     headers: { 'X-Requested-With': 'XMLHttpRequest' },
   });
-  const data = (await res.json()) as { ok: boolean; reports?: ExecutiveReportRecord[]; error?: string };
+  const data = await parseApiJson<{ ok: boolean; reports?: ExecutiveReportRecord[] }>(
+    res,
+    'Falha ao excluir relatório.'
+  );
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao excluir relatório.');
   }
@@ -67,14 +73,9 @@ export async function downloadExecutiveReport(
     headers: { 'X-Requested-With': 'XMLHttpRequest' },
   });
   if (!res.ok) {
-    let msg = `Falha ao exportar relatório em ${format.toUpperCase()}.`;
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) msg = data.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(msg);
+    const fallback = `Falha ao exportar relatório em ${format.toUpperCase()}.`;
+    const data = await parseApiJson<{ error?: string }>(res, fallback);
+    throw new Error(data.error || fallback);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

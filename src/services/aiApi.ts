@@ -7,6 +7,7 @@ import {
 } from '../types/ai';
 
 import { auth } from './firebase';
+import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -24,7 +25,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 async function parse<T>(res: Response, fallbackMessage: string): Promise<T> {
-  const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
+  const data = await parseApiJson<T>(res, fallbackMessage);
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || fallbackMessage);
   }
@@ -76,11 +77,10 @@ export async function testAIProvider(id: AIProviderId) {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     connection?: AIProviderPublicConfig['connection'];
-    error?: string;
-  };
+  }>(res, 'Falha ao testar a conexão com o provedor.');
   if (!res.ok || !data.connection) {
     throw new Error(data.error || 'Falha ao testar a conexão com o provedor.');
   }

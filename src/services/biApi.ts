@@ -8,21 +8,17 @@ import {
   BiWidgetSpec,
 } from '../types/platform';
 
+import { parseApiJson } from './apiResponse';
+
 const HEADERS = {
   'Content-Type': 'application/json',
   'X-Requested-With': 'XMLHttpRequest',
 };
 
 async function readJson<T>(res: Response, fallbackMsg: string): Promise<T> {
-  const text = await res.text();
-  let data: (T & { ok?: boolean; error?: string }) | null = null;
-  try {
-    data = JSON.parse(text || '{}');
-  } catch {
-    throw new Error(fallbackMsg);
-  }
-  if (!res.ok || !data || data.ok === false) {
-    throw new Error(data?.error || fallbackMsg);
+  const data = await parseApiJson<T>(res, fallbackMsg);
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || fallbackMsg);
   }
   return data;
 }

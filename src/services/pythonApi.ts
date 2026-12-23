@@ -1,4 +1,5 @@
 import { GeneratedPythonCode, PythonLabRunRecord } from '../types/platform';
+import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -14,12 +15,11 @@ export async function validatePythonCode(code: string): Promise<{
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ code }),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     valid?: boolean;
     violations?: string[];
-    error?: string;
-  };
+  }>(res, 'Falha ao validar código Python.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Falha ao validar código Python.');
   }
@@ -40,11 +40,10 @@ export async function executePythonInSandbox(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     run?: PythonLabRunRecord;
-    error?: string;
-  };
+  }>(res, 'Falha ao executar código no sandbox Python.');
   if (!res.ok || !data.ok || !data.run) {
     throw new Error(data.error || 'Falha ao executar código no sandbox Python.');
   }
@@ -61,11 +60,10 @@ export async function generatePythonCodeWithAi(params: {
     headers: { ...BASE_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     generated?: GeneratedPythonCode;
-    error?: string;
-  };
+  }>(res, 'Falha ao gerar código Python com IA.');
   if (!res.ok || !data.ok || !data.generated) {
     throw new Error(data.error || 'Falha ao gerar código Python com IA.');
   }
@@ -78,11 +76,10 @@ export async function fetchPythonHistory(): Promise<PythonLabRunRecord[]> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     ok: boolean;
     history?: PythonLabRunRecord[];
-    error?: string;
-  };
+  }>(res, 'Erro ao carregar histórico Python.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao carregar histórico Python.');
   }
@@ -95,7 +92,7 @@ export async function deletePythonHistoryItem(id: string): Promise<void> {
     credentials: 'include',
     headers: BASE_HEADERS,
   });
-  const data = (await res.json()) as { ok: boolean; error?: string };
+  const data = await parseApiJson<{ ok: boolean }>(res, 'Erro ao excluir registro.');
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao excluir registro.');
   }
