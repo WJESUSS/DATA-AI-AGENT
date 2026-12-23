@@ -6,30 +6,33 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocFromServer,
-  getDocs,
-  getFirestore,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
+import type { Firestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { ThemeMode } from '../types/platform';
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+type FirestoreSdk = typeof import('firebase/firestore');
+
+interface FirestoreClient {
+  sdk: FirestoreSdk;
+  db: Firestore;
+}
+
+let firestoreClientPromise: Promise<FirestoreClient> | null = null;
+
+function getFirestoreClient(): Promise<FirestoreClient> {
+  if (!firestoreClientPromise) {
+    firestoreClientPromise = import('firebase/firestore').then((sdk) => ({
+      sdk,
+      db: sdk.getFirestore(app, firebaseConfig.firestoreDatabaseId),
+    }));
+  }
+  return firestoreClientPromise;
+}
 
 /**
  * Header Authorization com o ID Token da conta logada (vazio quando anônimo).
@@ -104,7 +107,8 @@ export function handleFirestoreError(
 
 export async function testConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    const { sdk, db } = await getFirestoreClient();
+    await sdk.getDocFromServer(sdk.doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
@@ -181,8 +185,13 @@ function sanitizeDocId(raw: string): string {
 }
 
 function timestampToIso(value: unknown): string {
-  if (value instanceof Timestamp) {
-    return value.toDate().toISOString();
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as { toDate?: unknown }).toDate === 'function'
+  ) {
+    return (value as { toDate: () => Date }).toDate().toISOString();
   }
   if (typeof value === 'string') return value;
   return new Date().toISOString();
@@ -192,7 +201,8 @@ export async function fetchUserProfile(uid: string): Promise<CloudUserProfile | 
   const safeUid = sanitizeDocId(uid);
   const path = `users/${safeUid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', safeUid));
+    const { sdk, db } = await getFirestoreClient();
+    const snap = await sdk.getDoc(sdk.doc(db, 'users', safeUid));
     if (!snap.exists()) return null;
     const data = snap.data();
     return {
@@ -219,7 +229,8 @@ export async function upsertUserProfile(
 ): Promise<CloudUserProfile> {
   const safeUid = sanitizeDocId(user.uid);
   const path = `users/${safeUid}`;
-  const ref = doc(db, 'users', safeUid);
+  const { sdk, db } = await getFirestoreClient();
+  const ref = sdk.doc(db, 'users', safeUid);
 
   const nextDisplayName = clampString(
     patch.displayName ?? existing?.displayName ?? user.displayName ?? 'Analista de Dados',
@@ -265,7 +276,7 @@ export async function upsertUserProfile(
         return existing;
       }
 
-      await updateDoc(ref, {
+      await sdk.updateDoc(ref, {
         displayName: nextDisplayName,
         email: nextEmail,
         role: nextRole,
@@ -273,7 +284,7 @@ export async function upsertUserProfile(
         theme: nextTheme,
         defaultChartType: nextChart,
         autoSaveHistory: nextAutoSave,
-        updatedAt: serverTimestamp(),
+        updatedAt: sdk.serverTimestamp(),
       });
 
       return {
@@ -289,7 +300,7 @@ export async function upsertUserProfile(
       };
     }
 
-    await setDoc(ref, {
+    await sdk.setDoc(ref, {
       uid: safeUid,
       displayName: nextDisplayName,
       email: nextEmail,
@@ -298,8 +309,8 @@ export async function upsertUserProfile(
       theme: nextTheme,
       defaultChartType: nextChart,
       autoSaveHistory: nextAutoSave,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt: sdk.serverTimestamp(),
+      updatedAt: sdk.serverTimestamp(),
     });
 
     const nowIso = new Date().toISOString();
@@ -324,12 +335,13 @@ export async function listWorkspaceItems(uid: string): Promise<CloudWorkspaceIte
   const safeUid = sanitizeDocId(uid);
   const path = `users/${safeUid}/workspaceItems`;
   try {
-    const q = query(
-      collection(db, 'users', safeUid, 'workspaceItems'),
-      where('ownerId', '==', safeUid),
-      limit(50)
+    const { sdk, db } = await getFirestoreClient();
+    const q = sdk.query(
+      sdk.collection(db, 'users', safeUid, 'workspaceItems'),
+      sdk.where('ownerId', '==', safeUid),
+      sdk.limit(50)
     );
-    const snap = await getDocs(q);
+    const snap = await sdk.getDocs(q);
     const items: CloudWorkspaceItem[] = snap.docs.map((docSnap) => {
       const data = docSnap.data();
       return {
@@ -363,14 +375,15 @@ export async function saveWorkspaceItem(
   const route = clampString(input.route, 1, 40, 'overview');
 
   try {
-    await setDoc(doc(db, 'users', safeUid, 'workspaceItems', itemId), {
+    const { sdk, db } = await getFirestoreClient();
+    await sdk.setDoc(sdk.doc(db, 'users', safeUid, 'workspaceItems', itemId), {
       ownerId: safeUid,
       kind: input.kind,
       title,
       summary,
       route,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdAt: sdk.serverTimestamp(),
+      updatedAt: sdk.serverTimestamp(),
     });
     const nowIso = new Date().toISOString();
     return {
@@ -393,7 +406,8 @@ export async function deleteWorkspaceItem(uid: string, itemId: string): Promise<
   const safeItemId = sanitizeDocId(itemId);
   const path = `users/${safeUid}/workspaceItems/${safeItemId}`;
   try {
-    await deleteDoc(doc(db, 'users', safeUid, 'workspaceItems', safeItemId));
+    const { sdk, db } = await getFirestoreClient();
+    await sdk.deleteDoc(sdk.doc(db, 'users', safeUid, 'workspaceItems', safeItemId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

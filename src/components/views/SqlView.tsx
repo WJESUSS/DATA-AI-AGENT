@@ -175,7 +175,7 @@ export const SqlView: React.FC = () => {
     }
   }, [sourceKey, backendDatasets, connections.length]);
 
-  const loadSchema = useCallback(async () => {
+  const loadSchema = useCallback(async (signal?: AbortSignal) => {
     if (!sourceKey && backendDatasets.length === 0) {
       setSchemaInfo(null);
       return;
@@ -187,7 +187,9 @@ export const SqlView: React.FC = () => {
         sourceType: parsedSource.sourceType,
         sourceId: parsedSource.sourceId || undefined,
         onlyAuthorized: true,
+        signal,
       });
+      if (signal?.aborted) return;
       setSchemaInfo(res.schemaInfo);
       const firstTable = res.schemaInfo.tables[0];
       if (firstTable) {
@@ -203,19 +205,23 @@ export const SqlView: React.FC = () => {
         });
       }
     } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return;
       setSchemaError(
         err instanceof Error ? err.message : 'Erro ao inspecionar schema da fonte selecionada.'
       );
       setSchemaInfo(null);
     } finally {
-      setSchemaLoading(false);
+      if (!signal?.aborted) setSchemaLoading(false);
     }
   }, [sourceKey, parsedSource, backendDatasets.length]);
 
   useEffect(() => {
-    if (sourceKey) {
-      loadSchema();
-    }
+    if (!sourceKey) return;
+    const controller = new AbortController();
+    void loadSchema(controller.signal);
+    return () => {
+      controller.abort();
+    };
   }, [sourceKey, loadSchema]);
 
   const handleGenerateWithAi = async (e: React.FormEvent) => {

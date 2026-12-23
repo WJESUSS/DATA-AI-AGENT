@@ -49,6 +49,8 @@ import {
 } from './server/authGuard.ts';
 import { getSanitizedPythonEnv, parsePythonStderr } from './server/pythonEnv.ts';
 import { createSlidingRateLimiter } from './server/rateLimiter.ts';
+import { PythonWorkerPool } from './server/pythonWorkerPool.ts';
+import { SqliteResultCache, stableCacheStringify } from './server/resultCache.ts';
 import { createPersistenceFromEnv } from './server/persistence/index.ts';
 import { configureSessionMetadataCache } from './server/persistence/sessionCache.ts';
 import {
@@ -70,6 +72,11 @@ import {
   detectPythonRuntime,
   SANDBOX_CSV_DEST,
 } from './server/security/sandboxRunner.ts';
+import {
+  createPrecompressedStatic,
+  jsonCompressionMiddleware,
+  staticCacheHeaders,
+} from './server/httpCompression.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -108,6 +115,44 @@ const DB_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'db_engine.py');
 const PYTHON_SANDBOX_SCRIPT = path.resolve(__dirname, 'python', 'python_sandbox.py');
 const BI_ENGINE_SCRIPT = path.resolve(__dirname, 'python', 'bi_engine.py');
 const REPORT_EXPORTER_SCRIPT = path.resolve(__dirname, 'python', 'report_exporter.py');
+
+const pythonWorkers = new PythonWorkerPool('python3', getSanitizedPythonEnv());
+pythonWorkers.register('processor', PYTHON_SCRIPT, { maxWorkers: 2 });
+pythonWorkers.register('db', DB_ENGINE_SCRIPT, { maxWorkers: 2 });
+pythonWorkers.register('bi', BI_ENGINE_SCRIPT, { maxWorkers: 2 });
+pythonWorkers.register('report', REPORT_EXPORTER_SCRIPT, { maxWorkers: 2 });
+const resultCache = new SqliteResultCache(
+  process.env.RESULT_CACHE_PATH?.trim() || path.resolve(__dirname, 'data', 'result-cache.sqlite')
+);
+const BI_CACHE_TTL_MS = 5 * 60 * 1000;
+const BI_INSIGHTS_CACHE_TTL_MS = 30 * 60 * 1000;
+const BI_SCENARIO_CACHE_TTL_MS = 60 * 1000;
+const DB_SCHEMA_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function fileSignature(filePath: string): string {
+  try {
+    const st = fs.statSync(filePath, { bigint: true });
+    return `${st.mtimeNs}:${st.size}:${st.ino}`;
+  } catch {
+    return 'missing';
+  }
+}
+
+function hashCacheKey(prefix: string, value: unknown): string {
+  return `${prefix}:${crypto.createHash('sha256').update(stableCacheStringify(value)).digest('hex')}`;
+}
+
+process.once('exit', () => {
+  pythonWorkers.shutdown();
+  resultCache.close();
+});
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    pythonWorkers.shutdown();
+    resultCache.close();
+    process.exit(0);
+  });
+}
 const ALLOWED_EXTS = new Set(['.csv', '.xlsx', '.xls']);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -294,35 +339,20 @@ interface PythonResponse {
   [key: string]: unknown;
 }
 
-function runPythonProcessor(
+async function runPythonProcessor(
   action: 'ingest' | 'reprofile' | 'preview_transform' | 'apply_transform' | 'reset_original',
   payload: Record<string, unknown>
 ): Promise<PythonResponse> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      'python3',
-      [PYTHON_SCRIPT, '--action', action],
-      { timeout: 60_000, maxBuffer: 25 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(new Error(parsePythonStderr(stderr, 'Falha ao processar arquivo com Python/Pandas.')));
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout) as PythonResponse;
-          if (!parsed.ok) {
-            reject(new Error(parsed.error || 'Erro retornado pelo motor Pandas.'));
-            return;
-          }
-          resolve(parsed);
-        } catch {
-          reject(new Error('Resposta inválida do motor Python/Pandas.'));
-        }
-      }
-    );
-    child.stdin?.write(JSON.stringify(payload));
-    child.stdin?.end();
-  });
+  const parsed = await pythonWorkers.call<PythonResponse>(
+    'processor',
+    { ...payload, action },
+    60_000,
+    'O processamento do arquivo excedeu o tempo limite.'
+  );
+  if (!parsed.ok) {
+    throw new Error(parsed.error || 'Erro retornado pelo motor Pandas.');
+  }
+  return parsed;
 }
 
 function formatBytes(bytes: number): string {
@@ -438,6 +468,7 @@ app.use((_req, res, next) => {
 });
 app.use(cookieParser());
 app.use(express.json({ limit: '5mb' }));
+app.use(jsonCompressionMiddleware);
 
 // Upload em memória com validação rigorosa de extensão e tamanho
 const upload = multer({
@@ -1464,49 +1495,52 @@ api.post('/agents/traces/:id/retry', async (req: SessionRequest, res) => {
 });
 
 /* ---------- Módulo de Banco de Dados e Consultas SQL (SQLAlchemy + PostgreSQL/Supabase) ---------- */
-function runDbEngine(payload: Record<string, unknown>, timeoutMs = 25_000): Promise<PythonResponse> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      'python3',
-      [DB_ENGINE_SCRIPT],
-      { timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          let message = 'Falha ao executar operação SQLAlchemy.';
-          let extra: Record<string, unknown> = {};
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-              extra = parsed;
-            } catch {
-              message = stderr.trim().slice(0, 350) || message;
-            }
-          }
-          const e = new Error(formatFriendlySqlError(message)) as Error & { validation?: unknown };
-          if (extra.validation) e.validation = extra.validation;
-          reject(e);
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout) as PythonResponse;
-          if (!parsed.ok) {
-            reject(
-              new Error(
-                formatFriendlySqlError(parsed.error || 'Erro retornado pelo motor SQLAlchemy.')
-              )
-            );
-            return;
-          }
-          resolve(parsed);
-        } catch {
-          reject(new Error('Resposta inválida do motor SQLAlchemy.'));
-        }
-      }
+async function runDbEngine(
+  payload: Record<string, unknown>,
+  timeoutMs = 25_000
+): Promise<PythonResponse> {
+  const action = String(payload.action || '');
+  const datasetCsvMap = payload.datasetCsvMap;
+  let cacheKey: string | null = null;
+  if (
+    action === 'inspect_schema' &&
+    payload.sourceMode === 'dataset' &&
+    datasetCsvMap &&
+    typeof datasetCsvMap === 'object'
+  ) {
+    const map = datasetCsvMap as Record<string, string>;
+    cacheKey = hashCacheKey('db:schema', {
+      dataset: Object.keys(map)
+        .sort()
+        .map((table) => [table, map[table], fileSignature(map[table])]),
+      allowedTables: payload.allowedTables ?? null,
+      filterToAllowed: Boolean(payload.filterToAllowed),
+    });
+    const cached = resultCache.get<PythonResponse>(cacheKey);
+    if (cached) return cached;
+  }
+
+  let parsed: PythonResponse;
+  try {
+    parsed = await pythonWorkers.call<PythonResponse>(
+      'db',
+      payload,
+      timeoutMs,
+      'A operação SQLAlchemy excedeu o tempo limite de execução. Tente novamente ou reduza o volume de dados.'
     );
-    child.stdin?.write(JSON.stringify(payload));
-    child.stdin?.end();
-  });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Falha ao executar operação SQLAlchemy.';
+    throw new Error(formatFriendlySqlError(message));
+  }
+  if (!parsed.ok) {
+    const error = new Error(
+      formatFriendlySqlError(parsed.error || 'Erro retornado pelo motor SQLAlchemy.')
+    ) as Error & { validation?: unknown };
+    if (parsed.validation) error.validation = parsed.validation;
+    throw error;
+  }
+  if (cacheKey) resultCache.set(cacheKey, parsed, DB_SCHEMA_CACHE_TTL_MS);
+  return parsed;
 }
 
 function sanitizeDbPermissions(raw: unknown): DbConnectionPermissions {
@@ -2781,37 +2815,44 @@ api.delete('/python/history/:id', (req: SessionRequest, res) => {
 });
 
 /* ---------- Módulo Business Intelligence (Dashboard Inteligente) ---------- */
-function runBiEngine(
+async function runBiEngine(
   action: 'overview' | 'chart' | 'decompose' | 'insights' | 'scenario',
   payload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      'python3',
-      [BI_ENGINE_SCRIPT, '--action', action],
-      { timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(
-            new Error(parsePythonStderr(stderr, 'Falha ao calcular visualizações com Python/Pandas.'))
-          );
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout) as { ok?: boolean; result?: Record<string, unknown>; error?: string };
-          if (!parsed.ok || !parsed.result) {
-            reject(new Error(parsed.error || 'Erro retornado pelo motor de BI.'));
-            return;
-          }
-          resolve(parsed.result);
-        } catch {
-          reject(new Error('Resposta inválida do motor de BI Python.'));
-        }
-      }
-    );
-    child.stdin?.write(JSON.stringify(payload));
-    child.stdin?.end();
-  });
+  const currentCsv = typeof payload.currentCsv === 'string' ? payload.currentCsv : '';
+  let cacheKey: string | null = null;
+  if (currentCsv) {
+    const { currentCsv: _csvPath, ...cachePayload } = payload;
+    cacheKey = hashCacheKey(`bi:${action}`, {
+      path: currentCsv,
+      signature: fileSignature(currentCsv),
+      payload: cachePayload,
+    });
+    const cached = resultCache.get<Record<string, unknown>>(cacheKey);
+    if (cached) return cached;
+  }
+
+  const parsed = await pythonWorkers.call<{
+    ok?: boolean;
+    result?: Record<string, unknown>;
+    error?: string;
+  }>(
+    'bi',
+    { ...payload, action },
+    30_000,
+    'O cálculo de BI excedeu o tempo limite. Reduza o volume de dados ou simplifique a consulta.'
+  );
+  if (!parsed.ok || !parsed.result) {
+    throw new Error(parsed.error || 'Erro retornado pelo motor de BI.');
+  }
+  const ttlMs =
+    action === 'insights'
+      ? BI_INSIGHTS_CACHE_TTL_MS
+      : action === 'scenario'
+        ? BI_SCENARIO_CACHE_TTL_MS
+        : BI_CACHE_TTL_MS;
+  if (cacheKey) resultCache.set(cacheKey, parsed.result, ttlMs);
+  return parsed.result;
 }
 
 function readBiDashboards(sessionId: string): Record<string, unknown>[] {
@@ -2926,7 +2967,7 @@ api.post('/bi/insights', async (req: SessionRequest, res) => {
 
     const cacheKey = crypto
       .createHash('sha256')
-      .update(fs.readFileSync(currentCsv))
+      .update(fileSignature(currentCsv))
       .update(JSON.stringify({ config, filters }))
       .digest('hex');
 
@@ -3285,35 +3326,25 @@ function buildFactualNarrative(
   };
 }
 
-function runReportExporter(
+async function runReportExporter(
   format: 'pdf' | 'xlsx',
   reportPayload: Record<string, unknown>,
   outputPath: string
 ): Promise<{ ok: boolean; sizeBytes: number }> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      'python3',
-      [REPORT_EXPORTER_SCRIPT, '--format', format, '--output', outputPath],
-      { timeout: 35_000, maxBuffer: 8 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(
-            new Error(
-              parsePythonStderr(stderr, `Falha ao exportar relatório em ${format.toUpperCase()}.`)
-            )
-          );
-          return;
-        }
-        try {
-          resolve(JSON.parse(stdout) as { ok: boolean; sizeBytes: number });
-        } catch {
-          reject(new Error('Resposta inválida do exportador de relatórios.'));
-        }
-      }
-    );
-    child.stdin?.write(JSON.stringify(reportPayload));
-    child.stdin?.end();
-  });
+  const parsed = await pythonWorkers.call<{
+    ok?: boolean;
+    sizeBytes?: number;
+    error?: string;
+  }>(
+    'report',
+    { ...reportPayload, _workerFormat: format, _workerOutput: outputPath },
+    35_000,
+    'A geração do relatório excedeu o tempo limite.'
+  );
+  if (!parsed.ok) {
+    throw new Error(parsed.error || `Falha ao exportar relatório em ${format.toUpperCase()}.`);
+  }
+  return { ok: true, sizeBytes: Number(parsed.sizeBytes || 0) };
 }
 
 api.get('/reports', (req: SessionRequest, res) => {
@@ -3570,14 +3601,25 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    const precompressed = createPrecompressedStatic(distDir);
+    precompressed.warm();
+    app.use(precompressed.middleware);
+    app.use(
+      express.static(distDir, {
+        setHeaders: staticCacheHeaders(distDir),
+      })
+    );
+    app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      if (precompressed.sendIndex(req, res)) return;
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`DATA AI AGENT server running on http://0.0.0.0:${PORT}`);
+    pythonWorkers.prewarm('db', 1);
+    pythonWorkers.prewarm('bi', 1);
   });
 }
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -138,29 +138,34 @@ export const DashboardsView: React.FC = () => {
     return f;
   }, [config, overview?.activeConfig, periodFrom, periodTo, selectedCategory, selectedRegion]);
 
+  const overviewDatasetRef = useRef<string | null>(null);
+
   const loadOverview = useCallback(
-    async (dsId: string, cfg: BiConfig, flt: BiFilters) => {
+    async (dsId: string, cfg: BiConfig, flt: BiFilters, signal?: AbortSignal) => {
       if (!dsId) return;
       setLoading(true);
       setError(null);
       try {
-        const res = await fetchBiOverview({ datasetId: dsId, config: cfg, filters: flt });
+        const res = await fetchBiOverview({ datasetId: dsId, config: cfg, filters: flt, signal });
+        if (signal?.aborted) return;
         setOverview(res.overview);
       } catch (err) {
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return;
         setError(err instanceof Error ? err.message : 'Erro ao atualizar indicadores reais.');
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
     },
     []
   );
 
-  // Recarrega visão geral quando muda base, config ou filtros
+  // Recarrega visão geral quando muda base, config ou filtros (com debounce/abort)
   useEffect(() => {
     if (!selectedDatasetId) {
       setOverview(null);
       return;
     }
+    const controller = new AbortController();
     const flt: BiFilters = {
       dateCol: config.dateCol,
       categoryCol: config.categoryCol,
@@ -170,7 +175,18 @@ export const DashboardsView: React.FC = () => {
       ...(selectedCategory ? { categories: [selectedCategory] } : {}),
       ...(selectedRegion ? { regions: [selectedRegion] } : {}),
     };
-    void loadOverview(selectedDatasetId, config, flt);
+    const immediate = overviewDatasetRef.current !== selectedDatasetId;
+    const timer = window.setTimeout(
+      () => {
+        overviewDatasetRef.current = selectedDatasetId;
+        void loadOverview(selectedDatasetId, config, flt, controller.signal);
+      },
+      immediate ? 0 : 180
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [selectedDatasetId, config, periodFrom, periodTo, selectedCategory, selectedRegion, loadOverview]);
 
   // Carrega dashboards personalizados da sessão
@@ -197,7 +213,7 @@ export const DashboardsView: React.FC = () => {
 
   // Recalcula widgets do dashboard personalizado com dados reais e filtros ativos
   const refreshCustomWidgets = useCallback(
-    async (dash: BiSavedDashboard | null, flt: BiFilters) => {
+    async (dash: BiSavedDashboard | null, flt: BiFilters, signal?: AbortSignal) => {
       if (!dash || dash.widgets.length === 0) {
         setWidgetPayloads({});
         return;
@@ -211,15 +227,18 @@ export const DashboardsView: React.FC = () => {
               datasetId: dash.datasetId,
               spec: w,
               filters: dash.datasetId === selectedDatasetId ? flt : {},
+              signal,
             });
-            next[w.id] = payload;
+            if (!signal?.aborted) next[w.id] = payload;
           } catch (err) {
+            if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return;
             next[w.id] = {
               error: err instanceof Error ? err.message : 'Falha ao calcular widget.',
             };
           }
         })
       );
+      if (signal?.aborted) return;
       setWidgetPayloads(next);
       setWidgetLoading(false);
     },
@@ -227,9 +246,15 @@ export const DashboardsView: React.FC = () => {
   );
 
   useEffect(() => {
-    if (tab === 'custom' && activeDashboard) {
-      void refreshCustomWidgets(activeDashboard, activeFilters);
-    }
+    if (tab !== 'custom' || !activeDashboard) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void refreshCustomWidgets(activeDashboard, activeFilters, controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [tab, activeDashboard, activeFilters, refreshCustomWidgets]);
 
   const handleDatasetChange = (nextId: string) => {

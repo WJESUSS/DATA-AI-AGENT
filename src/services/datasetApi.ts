@@ -7,7 +7,7 @@ import {
   TransformPreviewResult,
 } from '../types/platform';
 import { getIdTokenHeader } from './firebase';
-import { ensureCsrfToken } from './httpClient';
+import { clearGetResponseCache, ensureCsrfToken } from './httpClient';
 import { parseApiJson } from './apiResponse';
 
 const BASE_HEADERS = {
@@ -115,6 +115,7 @@ export function uploadDatasetWithProgress(
           error?: string;
         };
         if (xhr.status >= 200 && xhr.status < 300 && parsed.ok && parsed.dataset) {
+          clearGetResponseCache();
           onProgress(100, 'processing');
           resolve(parsed.dataset);
         } else {

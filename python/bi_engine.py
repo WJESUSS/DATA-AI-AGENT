@@ -16,6 +16,7 @@ Sem dados fictícios: tudo é calculado sobre o current.csv efetivamente process
 import argparse
 import json
 import math
+import os
 import sys
 import warnings
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +28,26 @@ from scipy import stats as scipy_stats
 from data_processor import clean_json_value, compute_profile, normalize_numeric_series, read_current_csv
 
 warnings.filterwarnings("ignore")
+
+_DF_CACHE: Dict[str, Tuple[Tuple[int, int], pd.DataFrame]] = {}
+_DF_CACHE_MAX = 4
+
+
+def load_current_csv_cached(path: str) -> pd.DataFrame:
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return read_current_csv(path)
+    entry = _DF_CACHE.get(path)
+    if entry and entry[0] == sig:
+        return entry[1].copy()
+    df = read_current_csv(path)
+    while len(_DF_CACHE) >= _DF_CACHE_MAX and path not in _DF_CACHE:
+        oldest = next(iter(_DF_CACHE))
+        _DF_CACHE.pop(oldest, None)
+    _DF_CACHE[path] = (sig, df)
+    return df.copy()
 
 REVENUE_HINTS = (
     "faturamento", "receita", "revenue", "valor", "total", "venda", "vendas",
@@ -1959,7 +1980,7 @@ def main() -> None:
     if not current_csv:
         raise ValueError("Caminho da base (currentCsv) não informado.")
 
-    df = read_current_csv(current_csv)
+    df = load_current_csv_cached(current_csv)
     if args.action == "overview":
         result = action_overview(df, payload)
     elif args.action == "decompose":
@@ -1979,8 +2000,16 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(1)
+    if "--worker" in sys.argv:
+        from worker_loop import run_worker
+
+        def _worker_argv(payload: Dict[str, Any]) -> List[str]:
+            return [sys.argv[0], "--action", str(payload.get("action") or "overview")]
+
+        run_worker(_worker_argv, main)
+    else:
+        try:
+            main()
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+            sys.exit(1)

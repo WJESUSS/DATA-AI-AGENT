@@ -9,6 +9,7 @@ DATA AI AGENT — Motor real de banco de dados e consultas SQL (SQLAlchemy + Pos
 
 import ipaddress
 import json
+import os
 import re
 import socket
 import sqlite3
@@ -36,6 +37,46 @@ warnings.filterwarnings("ignore")
 
 MAX_ROWS_ABSOLUTE = 500
 MAX_TIMEOUT_SEC = 15
+_WORKER_MODE = False
+_SQLITE_ENGINE_CACHE: Dict[str, Tuple[Tuple[Any, ...], sqlalchemy.engine.Engine]] = {}
+_SQLITE_ENGINE_CACHE_MAX = 4
+
+
+def _dataset_map_signature(dataset_map: Dict[str, str]) -> Tuple[Tuple[Any, ...], ...]:
+    items: List[Tuple[Any, ...]] = []
+    for name, csv_path in sorted(dataset_map.items()):
+        try:
+            st = os.stat(csv_path)
+            items.append((name, csv_path, st.st_mtime_ns, st.st_size))
+        except OSError:
+            items.append((name, csv_path, None, None))
+    return tuple(items)
+
+
+def _get_cached_sqlite_engine(dataset_map: Dict[str, str]) -> Tuple[sqlalchemy.engine.Engine, bool]:
+    if not _WORKER_MODE:
+        return build_sqlite_session_engine(dataset_map), False
+    sig = _dataset_map_signature(dataset_map)
+    cache_key = json.dumps(sig, ensure_ascii=False, sort_keys=True)
+    cached = _SQLITE_ENGINE_CACHE.get(cache_key)
+    if cached and cached[0] == sig:
+        return cached[1], True
+    if cached:
+        try:
+            cached[1].dispose()
+        except Exception:
+            pass
+        _SQLITE_ENGINE_CACHE.pop(cache_key, None)
+    engine = build_sqlite_session_engine(dataset_map)
+    while len(_SQLITE_ENGINE_CACHE) >= _SQLITE_ENGINE_CACHE_MAX:
+        old_key = next(iter(_SQLITE_ENGINE_CACHE))
+        old_engine = _SQLITE_ENGINE_CACHE.pop(old_key)[1]
+        try:
+            old_engine.dispose()
+        except Exception:
+            pass
+    _SQLITE_ENGINE_CACHE[cache_key] = (sig, engine)
+    return engine, True
 
 
 def _strip_driver_noise(message: str, secret: str = "") -> str:
@@ -431,12 +472,13 @@ def main() -> None:
         max_rows = max(1, min(int(payload.get("maxRows") or 100), MAX_ROWS_ABSOLUTE))
 
         engine: sqlalchemy.engine.Engine
+        engine_cached = False
         schema_name: Optional[str] = None
         if source_mode == "dataset":
             dataset_map = payload.get("datasetCsvMap") or {}
             if not isinstance(dataset_map, dict) or not dataset_map:
                 raise ValueError("Nenhuma base de dados carregada na sessão para consulta SQL.")
-            engine = build_sqlite_session_engine(dataset_map)
+            engine, engine_cached = _get_cached_sqlite_engine(dataset_map)
         else:
             conn_cfg = payload.get("connection") or {}
             secret_to_mask = str(conn_cfg.get("password") or "")
@@ -608,7 +650,8 @@ def main() -> None:
 
             raise ValueError(f"Ação não suportada: {action}")
         finally:
-            engine.dispose()
+            if not engine_cached:
+                engine.dispose()
     except Exception as exc:
         safe_msg = sanitize_error_message(str(exc), secret_to_mask)
         print(json.dumps({"ok": False, "error": safe_msg}, ensure_ascii=False), file=sys.stderr)
@@ -616,4 +659,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if "--worker" in sys.argv:
+        from worker_loop import run_worker
+
+        _WORKER_MODE = True
+        run_worker(lambda _payload: [sys.argv[0], "--worker"], main)
+    else:
+        main()

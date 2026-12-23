@@ -2,9 +2,9 @@
 import "dotenv/config";
 import crypto7 from "node:crypto";
 import { execFile as execFile3 } from "node:child_process";
-import fs12 from "node:fs";
+import fs14 from "node:fs";
 import os from "node:os";
-import path12 from "node:path";
+import path14 from "node:path";
 import { fileURLToPath } from "node:url";
 import cookieParser from "cookie-parser";
 import express from "express";
@@ -1400,8 +1400,8 @@ var FULL_CAPABILITIES = [
   "vision",
   "long_context"
 ];
-function joinProviderUrl(baseUrl, path13) {
-  return `${baseUrl.replace(/\/$/, "")}${path13}`;
+function joinProviderUrl(baseUrl, path15) {
+  return `${baseUrl.replace(/\/$/, "")}${path15}`;
 }
 function normalizeTokenUsage(input, output, total) {
   const inputTokens = Number(input ?? 0);
@@ -4244,20 +4244,295 @@ function formatFriendlySqlError(rawMessage) {
   return cleanupTechnicalTrace(raw) || DEFAULT_SQL_ERROR_MESSAGE;
 }
 
+// server/pythonWorkerPool.ts
+import { spawn } from "node:child_process";
+var PythonWorkerPool = class {
+  constructor(pythonPath, env) {
+    this.pythonPath = pythonPath;
+    this.env = env;
+    this.pools = /* @__PURE__ */ new Map();
+  }
+  register(key, scriptPath, options = {}) {
+    if (this.pools.has(key)) return;
+    this.pools.set(key, {
+      scriptPath,
+      args: options.args ?? ["--worker"],
+      maxWorkers: Math.max(1, options.maxWorkers ?? 2),
+      slots: [],
+      queue: []
+    });
+  }
+  call(key, payload, timeoutMs, timeoutMessage = "A opera\xE7\xE3o Python excedeu o tempo limite.") {
+    const pool = this.pools.get(key);
+    if (!pool) return Promise.reject(new Error(`Worker Python n\xE3o registrado: ${key}`));
+    return new Promise((resolve, reject) => {
+      pool.queue.push({
+        payload,
+        resolve,
+        reject,
+        timer: null,
+        timeoutMs,
+        timeoutMessage
+      });
+      this.pump(pool);
+    });
+  }
+  prewarm(key, count = 1) {
+    const pool = this.pools.get(key);
+    if (!pool) return;
+    const target = Math.min(pool.maxWorkers, Math.max(1, count));
+    while (pool.slots.length < target) {
+      this.spawnSlot(pool);
+    }
+  }
+  shutdown() {
+    for (const pool of this.pools.values()) {
+      for (const task of pool.queue.splice(0)) {
+        if (task.timer) clearTimeout(task.timer);
+        task.reject(new Error("Servidor encerrando workers Python."));
+      }
+      for (const slot of pool.slots.splice(0)) {
+        slot.dead = true;
+        if (slot.current) {
+          if (slot.current.timer) clearTimeout(slot.current.timer);
+          slot.current.reject(new Error("Servidor encerrando workers Python."));
+          slot.current = null;
+        }
+        try {
+          slot.child.kill("SIGKILL");
+        } catch {
+        }
+      }
+    }
+  }
+  spawnSlot(pool) {
+    const child = spawn(this.pythonPath, [pool.scriptPath, ...pool.args], {
+      env: this.env,
+      stdio: ["pipe", "pipe", "pipe"]
+    });
+    const slot = {
+      child,
+      buffer: "",
+      stderr: "",
+      current: null,
+      dead: false
+    };
+    pool.slots.push(slot);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      slot.buffer += chunk;
+      let newlineIndex = slot.buffer.indexOf("\n");
+      while (newlineIndex !== -1) {
+        const line = slot.buffer.slice(0, newlineIndex).trim();
+        slot.buffer = slot.buffer.slice(newlineIndex + 1);
+        if (line) this.handleResponse(pool, slot, line);
+        newlineIndex = slot.buffer.indexOf("\n");
+      }
+      if (slot.buffer.length > 32 * 1024 * 1024) {
+        this.killSlot(pool, slot, new Error("Resposta do worker Python excedeu o limite permitido."));
+      }
+    });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      slot.stderr = (slot.stderr + chunk).slice(-8e3);
+    });
+    child.on("error", (err) => {
+      this.killSlot(pool, slot, new Error(`Falha ao iniciar worker Python: ${err.message}`));
+    });
+    child.on("exit", () => {
+      this.removeSlot(pool, slot);
+      if (slot.current) {
+        const task = slot.current;
+        slot.current = null;
+        if (task.timer) clearTimeout(task.timer);
+        task.reject(new Error(this.errorMessageFromStderr(slot.stderr, "Worker Python encerrou inesperadamente.")));
+      }
+      this.pump(pool);
+    });
+    return slot;
+  }
+  pump(pool) {
+    while (pool.queue.length > 0) {
+      let slot = pool.slots.find((candidate) => !candidate.dead && !candidate.current);
+      if (!slot && pool.slots.length < pool.maxWorkers) {
+        slot = this.spawnSlot(pool);
+      }
+      if (!slot) return;
+      const task = pool.queue.shift();
+      this.dispatch(pool, slot, task);
+    }
+  }
+  dispatch(pool, slot, task) {
+    slot.current = task;
+    slot.stderr = "";
+    task.timer = setTimeout(() => {
+      if (slot.current !== task) return;
+      slot.current = null;
+      task.reject(new Error(task.timeoutMessage));
+      this.killSlot(pool, slot, null);
+      this.pump(pool);
+    }, task.timeoutMs);
+    try {
+      slot.child.stdin.write(`${JSON.stringify(task.payload)}
+`, (err) => {
+        if (err && slot.current === task) {
+          slot.current = null;
+          if (task.timer) clearTimeout(task.timer);
+          task.reject(new Error(`Falha ao enviar requisi\xE7\xE3o ao worker Python: ${err.message}`));
+          this.killSlot(pool, slot, null);
+          this.pump(pool);
+        }
+      });
+    } catch (err) {
+      slot.current = null;
+      if (task.timer) clearTimeout(task.timer);
+      task.reject(err instanceof Error ? err : new Error("Falha ao enviar requisi\xE7\xE3o ao worker Python."));
+      this.killSlot(pool, slot, null);
+      this.pump(pool);
+    }
+  }
+  handleResponse(pool, slot, line) {
+    const task = slot.current;
+    if (!task) return;
+    slot.current = null;
+    if (task.timer) clearTimeout(task.timer);
+    try {
+      task.resolve(JSON.parse(line));
+    } catch {
+      task.reject(new Error("Resposta inv\xE1lida do worker Python."));
+    }
+    this.pump(pool);
+  }
+  killSlot(pool, slot, error) {
+    this.removeSlot(pool, slot);
+    slot.dead = true;
+    if (slot.current) {
+      const task = slot.current;
+      slot.current = null;
+      if (task.timer) clearTimeout(task.timer);
+      task.reject(error ?? new Error("Worker Python encerrado."));
+    }
+    try {
+      slot.child.kill("SIGKILL");
+    } catch {
+    }
+  }
+  removeSlot(pool, slot) {
+    const idx = pool.slots.indexOf(slot);
+    if (idx !== -1) pool.slots.splice(idx, 1);
+  }
+  errorMessageFromStderr(stderr, fallback) {
+    return parsePythonStderr(stderr, fallback);
+  }
+};
+
+// server/resultCache.ts
+import fs6 from "node:fs";
+import path6 from "node:path";
+import { DatabaseSync } from "node:sqlite";
+var SqliteResultCache = class {
+  constructor(dbPath) {
+    this.dbPath = dbPath;
+    this.db = null;
+    this.failed = false;
+    this.writes = 0;
+  }
+  ensureDb() {
+    if (this.db) return this.db;
+    if (this.failed) return null;
+    try {
+      fs6.mkdirSync(path6.dirname(this.dbPath), { recursive: true });
+      const db = new DatabaseSync(this.dbPath);
+      db.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        CREATE TABLE IF NOT EXISTS result_cache (
+          cache_key TEXT PRIMARY KEY,
+          value_json TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_result_cache_expires ON result_cache(expires_at);
+      `);
+      this.db = db;
+      this.prune();
+      return db;
+    } catch (err) {
+      this.failed = true;
+      console.warn("[cache] SQLite indispon\xEDvel; operando sem cache persistente:", err);
+      return null;
+    }
+  }
+  get(key) {
+    const db = this.ensureDb();
+    if (!db) return null;
+    try {
+      const row = db.prepare("SELECT value_json, expires_at FROM result_cache WHERE cache_key = ?").get(key);
+      if (!row) return null;
+      if (Number(row.expires_at) <= Date.now()) {
+        db.prepare("DELETE FROM result_cache WHERE cache_key = ?").run(key);
+        return null;
+      }
+      return JSON.parse(String(row.value_json));
+    } catch {
+      return null;
+    }
+  }
+  set(key, value, ttlMs) {
+    const db = this.ensureDb();
+    if (!db) return;
+    try {
+      const now = Date.now();
+      db.prepare(
+        `INSERT INTO result_cache (cache_key, value_json, expires_at, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           value_json = excluded.value_json,
+           expires_at = excluded.expires_at,
+           created_at = excluded.created_at`
+      ).run(key, JSON.stringify(value), now + ttlMs, now);
+      this.writes += 1;
+      if (this.writes % 100 === 0) this.prune();
+    } catch (err) {
+      console.warn("[cache] Falha ao gravar cache SQLite:", err);
+    }
+  }
+  prune() {
+    if (!this.db) return;
+    try {
+      this.db.prepare("DELETE FROM result_cache WHERE expires_at <= ?").run(Date.now());
+    } catch {
+    }
+  }
+  close() {
+    try {
+      this.db?.close();
+    } catch {
+    }
+    this.db = null;
+  }
+};
+function stableCacheStringify(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableCacheStringify).join(",")}]`;
+  const obj = value;
+  return `{${Object.keys(obj).sort().map((key) => `${JSON.stringify(key)}:${stableCacheStringify(obj[key])}`).join(",")}}`;
+}
+
 // server/persistence/index.ts
-import path8 from "node:path";
-import fs9 from "node:fs";
+import path9 from "node:path";
+import fs10 from "node:fs";
 
 // server/persistence/fileMetadataStore.ts
-import fs7 from "node:fs/promises";
-import path6 from "node:path";
+import fs8 from "node:fs/promises";
+import path7 from "node:path";
 
 // server/persistence/fsHealth.ts
-import fs6 from "node:fs/promises";
+import fs7 from "node:fs/promises";
 async function checkDirectoryHealth(rootDir, backend) {
   try {
-    await fs6.mkdir(rootDir, { recursive: true });
-    await fs6.access(rootDir);
+    await fs7.mkdir(rootDir, { recursive: true });
+    await fs7.access(rootDir);
     return { ok: true, backend, detail: rootDir };
   } catch (err) {
     return {
@@ -4278,11 +4553,11 @@ var FileMetadataStore = class {
     const ws = assertSafeSegment(workspaceId, "workspace");
     const ns = assertSafeSegment(namespace, "namespace");
     const recordId = assertSafeSegment(id, "registro");
-    return path6.join(this.rootDir, ws, ns, `${recordId}.json`);
+    return path7.join(this.rootDir, ws, ns, `${recordId}.json`);
   }
   async get(namespace, id, workspaceId = DEFAULT_WORKSPACE_ID) {
     try {
-      const raw = await fs7.readFile(this.recordPath(workspaceId, namespace, id), "utf-8");
+      const raw = await fs8.readFile(this.recordPath(workspaceId, namespace, id), "utf-8");
       return JSON.parse(raw);
     } catch (err) {
       if (err.code === "ENOENT") return null;
@@ -4291,7 +4566,7 @@ var FileMetadataStore = class {
   }
   async set(namespace, id, payload, workspaceId = DEFAULT_WORKSPACE_ID) {
     const target = this.recordPath(workspaceId, namespace, id);
-    await fs7.mkdir(path6.dirname(target), { recursive: true });
+    await fs8.mkdir(path7.dirname(target), { recursive: true });
     const existing = await this.get(namespace, id, workspaceId);
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const record = {
@@ -4303,17 +4578,17 @@ var FileMetadataStore = class {
       updatedAt: now
     };
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs7.writeFile(tmp, JSON.stringify(record, null, 2), "utf-8");
-    await fs7.rename(tmp, target);
+    await fs8.writeFile(tmp, JSON.stringify(record, null, 2), "utf-8");
+    await fs8.rename(tmp, target);
     return record;
   }
   async list(namespace, workspaceId = DEFAULT_WORKSPACE_ID) {
     const ws = assertSafeSegment(workspaceId, "workspace");
     const ns = assertSafeSegment(namespace, "namespace");
-    const dir = path6.join(this.rootDir, ws, ns);
+    const dir = path7.join(this.rootDir, ws, ns);
     let files;
     try {
-      files = await fs7.readdir(dir);
+      files = await fs8.readdir(dir);
     } catch (err) {
       if (err.code === "ENOENT") return [];
       throw err;
@@ -4328,7 +4603,7 @@ var FileMetadataStore = class {
   }
   async delete(namespace, id, workspaceId = DEFAULT_WORKSPACE_ID) {
     try {
-      await fs7.unlink(this.recordPath(workspaceId, namespace, id));
+      await fs8.unlink(this.recordPath(workspaceId, namespace, id));
       return true;
     } catch (err) {
       if (err.code === "ENOENT") return false;
@@ -4504,8 +4779,8 @@ var PostgresMetadataStore = class {
 };
 
 // server/persistence/objectStorage.ts
-import fs8 from "node:fs/promises";
-import path7 from "node:path";
+import fs9 from "node:fs/promises";
+import path8 from "node:path";
 var LocalObjectStorage = class {
   constructor(rootDir) {
     this.rootDir = rootDir;
@@ -4513,23 +4788,23 @@ var LocalObjectStorage = class {
   }
   objectPath(key) {
     const safeKey = assertSafeObjectKey(key);
-    const target = path7.resolve(this.rootDir, safeKey);
-    const root = path7.resolve(this.rootDir);
-    if (!target.startsWith(root + path7.sep)) {
+    const target = path8.resolve(this.rootDir, safeKey);
+    const root = path8.resolve(this.rootDir);
+    if (!target.startsWith(root + path8.sep)) {
       throw new Error("Acesso negado ao objeto.");
     }
     return target;
   }
   async put(key, data) {
     const target = this.objectPath(key);
-    await fs8.mkdir(path7.dirname(target), { recursive: true });
+    await fs9.mkdir(path8.dirname(target), { recursive: true });
     const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs8.writeFile(tmp, data);
-    await fs8.rename(tmp, target);
+    await fs9.writeFile(tmp, data);
+    await fs9.rename(tmp, target);
   }
   async get(key) {
     try {
-      return await fs8.readFile(this.objectPath(key));
+      return await fs9.readFile(this.objectPath(key));
     } catch (err) {
       if (err.code === "ENOENT") return null;
       throw err;
@@ -4537,7 +4812,7 @@ var LocalObjectStorage = class {
   }
   async delete(key) {
     try {
-      await fs8.unlink(this.objectPath(key));
+      await fs9.unlink(this.objectPath(key));
       return true;
     } catch (err) {
       if (err.code === "ENOENT") return false;
@@ -4545,23 +4820,23 @@ var LocalObjectStorage = class {
     }
   }
   async list(prefix = "") {
-    const root = path7.resolve(this.rootDir);
+    const root = path8.resolve(this.rootDir);
     const cleanPrefix = prefix.replace(/^\/+|\/+$/g, "");
-    const start = cleanPrefix ? path7.resolve(root, assertSafeObjectKey(cleanPrefix)) : root;
+    const start = cleanPrefix ? path8.resolve(root, assertSafeObjectKey(cleanPrefix)) : root;
     if (!start.startsWith(root)) throw new Error("Acesso negado ao prefixo de objetos.");
     const found = [];
     const walk = async (dir) => {
       let entries;
       try {
-        entries = await fs8.readdir(dir, { withFileTypes: true });
+        entries = await fs9.readdir(dir, { withFileTypes: true });
       } catch (err) {
         if (err.code === "ENOENT") return;
         throw err;
       }
       for (const entry of entries) {
-        const full = path7.join(dir, entry.name);
+        const full = path8.join(dir, entry.name);
         if (entry.isDirectory()) await walk(full);
-        else found.push(path7.relative(root, full).split(path7.sep).join("/"));
+        else found.push(path8.relative(root, full).split(path8.sep).join("/"));
       }
     };
     await walk(start);
@@ -4690,13 +4965,13 @@ function readSslCa(value) {
   if (!raw) return void 0;
   if (raw.includes("-----BEGIN CERTIFICATE-----")) return raw;
   try {
-    return fs9.readFileSync(raw, "utf-8");
+    return fs10.readFileSync(raw, "utf-8");
   } catch {
     return void 0;
   }
 }
 function createPersistenceFromEnv(env = process.env) {
-  const localRoot = env.DATA_LOCAL_ROOT?.trim() || path8.resolve(process.cwd(), "data");
+  const localRoot = env.DATA_LOCAL_ROOT?.trim() || path9.resolve(process.cwd(), "data");
   const databaseUrl = (env.SUPABASE_DB_URL || env.DATABASE_URL || "").trim();
   const supabaseUrl = (env.SUPABASE_URL || "").trim();
   const serviceRoleKey = (env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
@@ -4708,7 +4983,7 @@ function createPersistenceFromEnv(env = process.env) {
       sslRejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false",
       sslCa
     });
-    const objects = supabaseUrl && serviceRoleKey ? new SupabaseObjectStorage({ url: supabaseUrl, serviceRoleKey, bucket }) : new LocalObjectStorage(path8.join(localRoot, "objects"));
+    const objects = supabaseUrl && serviceRoleKey ? new SupabaseObjectStorage({ url: supabaseUrl, serviceRoleKey, bucket }) : new LocalObjectStorage(path9.join(localRoot, "objects"));
     return {
       mode: supabaseUrl && serviceRoleKey ? "supabase" : "postgres",
       metadata,
@@ -4717,8 +4992,8 @@ function createPersistenceFromEnv(env = process.env) {
   }
   return {
     mode: "local",
-    metadata: new FileMetadataStore(path8.join(localRoot, "metadata")),
-    objects: new LocalObjectStorage(path8.join(localRoot, "objects"))
+    metadata: new FileMetadataStore(path9.join(localRoot, "metadata")),
+    objects: new LocalObjectStorage(path9.join(localRoot, "objects"))
   };
 }
 
@@ -5082,8 +5357,8 @@ var CorrectionMemory = class {
 };
 
 // server/persistence/legacyMigration.ts
-import fs10 from "node:fs/promises";
-import path9 from "node:path";
+import fs11 from "node:fs/promises";
+import path10 from "node:path";
 var LEGACY_FILES = {
   "chats.json": "chats",
   "traces.json": "traces",
@@ -5096,7 +5371,7 @@ var LEGACY_FILES = {
 async function migrateLegacySessionFiles(store, sessionsRoot) {
   let entries;
   try {
-    entries = await fs10.readdir(sessionsRoot, { withFileTypes: true });
+    entries = await fs11.readdir(sessionsRoot, { withFileTypes: true });
   } catch {
     return { sessions: 0, records: 0 };
   }
@@ -5107,10 +5382,10 @@ async function migrateLegacySessionFiles(store, sessionsRoot) {
     sessions += 1;
     const sessionId = entry.name;
     for (const [fileName, namespace] of Object.entries(LEGACY_FILES)) {
-      const filePath = path9.join(sessionsRoot, sessionId, fileName);
+      const filePath = path10.join(sessionsRoot, sessionId, fileName);
       let raw;
       try {
-        raw = await fs10.readFile(filePath, "utf-8");
+        raw = await fs11.readFile(filePath, "utf-8");
       } catch {
         continue;
       }
@@ -5129,7 +5404,7 @@ async function migrateLegacySessionFiles(store, sessionsRoot) {
 // server/persistence/sessionFileSync.ts
 import crypto6 from "node:crypto";
 import fsp from "node:fs/promises";
-import path10 from "node:path";
+import path11 from "node:path";
 var CONTENT_TYPES = {
   ".csv": "text/csv",
   ".json": "application/json",
@@ -5139,18 +5414,18 @@ var CONTENT_TYPES = {
 };
 var TEMP_FILE_MARKER = ".tmp-";
 function contentTypeFor(filePath) {
-  const ext = path10.extname(filePath).toLowerCase();
+  const ext = path11.extname(filePath).toLowerCase();
   return CONTENT_TYPES[ext] ?? "application/octet-stream";
 }
 function isNotFoundError(err) {
   return err?.code === "ENOENT";
 }
 async function writeFileAtomic(target, data) {
-  const dir = path10.dirname(target);
+  const dir = path11.dirname(target);
   await fsp.mkdir(dir, { recursive: true });
-  const tempPath = path10.join(
+  const tempPath = path11.join(
     dir,
-    `.${path10.basename(target)}${TEMP_FILE_MARKER}${crypto6.randomBytes(6).toString("hex")}`
+    `.${path11.basename(target)}${TEMP_FILE_MARKER}${crypto6.randomBytes(6).toString("hex")}`
   );
   try {
     await fsp.writeFile(tempPath, data);
@@ -5166,7 +5441,7 @@ var SessionFileSync = class {
     this.hydrated = /* @__PURE__ */ new Set();
     this.manifest = /* @__PURE__ */ new Map();
     this.queues = /* @__PURE__ */ new Map();
-    this.rootDir = path10.resolve(dataRoot);
+    this.rootDir = path11.resolve(dataRoot);
   }
   runExclusive(sessionId, task) {
     const previous = this.queues.get(sessionId) ?? Promise.resolve();
@@ -5182,8 +5457,8 @@ var SessionFileSync = class {
     if (!/^[a-zA-Z0-9_-]{1,120}$/.test(sessionId)) {
       throw new Error("Identificador de sess\xE3o inv\xE1lido.");
     }
-    const dir = path10.resolve(this.rootDir, sessionId);
-    if (!dir.startsWith(this.rootDir + path10.sep)) {
+    const dir = path11.resolve(this.rootDir, sessionId);
+    if (!dir.startsWith(this.rootDir + path11.sep)) {
       throw new Error("Acesso negado ao diret\xF3rio da sess\xE3o.");
     }
     return dir;
@@ -5209,7 +5484,7 @@ var SessionFileSync = class {
       throw err;
     }
     for (const entry of entries) {
-      const full = path10.join(dir, entry.name);
+      const full = path11.join(dir, entry.name);
       if (entry.isDirectory()) files.push(...await this.walk(full));
       else if (!entry.name.includes(TEMP_FILE_MARKER)) files.push(full);
     }
@@ -5223,8 +5498,8 @@ var SessionFileSync = class {
       for (const key of keys) {
         const relative = key.slice(sessionId.length + 1);
         if (!relative) continue;
-        const target = path10.join(dir, ...relative.split("/"));
-        if (!target.startsWith(dir + path10.sep)) continue;
+        const target = path11.join(dir, ...relative.split("/"));
+        if (!target.startsWith(dir + path11.sep)) continue;
         const existingSig = await this.tryStatSignature(target);
         if (existingSig !== null) {
           this.manifest.set(key, existingSig);
@@ -5246,7 +5521,7 @@ var SessionFileSync = class {
       const remote = new Set(await this.objects.list(sessionId));
       const present = /* @__PURE__ */ new Set();
       for (const absolute of localFiles) {
-        const relative = path10.relative(dir, absolute).split(path10.sep).join("/");
+        const relative = path11.relative(dir, absolute).split(path11.sep).join("/");
         const key = `${sessionId}/${relative}`;
         present.add(key);
         const signature = await this.tryStatSignature(absolute);
@@ -5268,8 +5543,8 @@ var SessionFileSync = class {
 
 // server/security/sandboxRunner.ts
 import { execFileSync } from "node:child_process";
-import fs11 from "node:fs";
-import path11 from "node:path";
+import fs12 from "node:fs";
+import path12 from "node:path";
 var BASE_RO_PATHS = ["/usr", "/usr/local", "/lib", "/lib64", "/bin", "/sbin"];
 var SANDBOX_SCRIPT_DEST = "/sandbox/python_sandbox.py";
 var SANDBOX_CSV_DEST = "/data/current.csv";
@@ -5317,13 +5592,13 @@ function detectPythonRuntime() {
 function buildSandboxCommand(config) {
   const mounts = [];
   const addMount = (target) => {
-    if (!target || !fs11.existsSync(target)) return;
+    if (!target || !fs12.existsSync(target)) return;
     if (mounts.includes(target)) return;
     mounts.push(target);
   };
   for (const base of BASE_RO_PATHS) addMount(base);
   addMount(config.pythonPrefix);
-  addMount(path11.dirname(config.pythonExecutable));
+  addMount(path12.dirname(config.pythonExecutable));
   for (const extra of config.extraReadOnlyPaths ?? []) addMount(extra);
   const args = ["--unshare-all", "--die-with-parent", "--new-session"];
   for (const mount of mounts) {
@@ -5331,19 +5606,244 @@ function buildSandboxCommand(config) {
   }
   args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--chdir", "/tmp");
   args.push("--dir", "/sandbox", "--dir", "/data");
-  if (fs11.existsSync(path11.dirname(config.scriptPath))) {
-    args.push("--ro-bind", path11.dirname(config.scriptPath), "/sandbox");
+  if (fs12.existsSync(path12.dirname(config.scriptPath))) {
+    args.push("--ro-bind", path12.dirname(config.scriptPath), "/sandbox");
   }
-  if (config.csvPath && fs11.existsSync(config.csvPath)) {
+  if (config.csvPath && fs12.existsSync(config.csvPath)) {
     args.push("--ro-bind", config.csvPath, SANDBOX_CSV_DEST);
   }
   args.push(config.pythonExecutable, SANDBOX_SCRIPT_DEST);
   return { command: "bwrap", args };
 }
 
+// server/httpCompression.ts
+import fs13 from "node:fs";
+import path13 from "node:path";
+import zlib from "node:zlib";
+function pickEncoding(header) {
+  if (!header) return null;
+  const accepted = /* @__PURE__ */ new Map();
+  for (const part of header.split(",")) {
+    const [rawToken, ...params] = part.trim().toLowerCase().split(";");
+    const token = rawToken.trim();
+    if (!token) continue;
+    let q = 1;
+    for (const param of params) {
+      const [key, value] = param.trim().split("=");
+      if (key === "q") {
+        const parsed = Number(value);
+        q = Number.isFinite(parsed) ? parsed : 0;
+      }
+    }
+    if (q > 0) accepted.set(token, q);
+  }
+  const br = accepted.get("br");
+  const gzip = accepted.get("gzip");
+  if (br === void 0 && gzip === void 0) return null;
+  if (br !== void 0 && gzip !== void 0) return br >= gzip ? "br" : "gzip";
+  return br !== void 0 ? "br" : "gzip";
+}
+function compressBuffer(buffer, encoding) {
+  if (encoding === "br") {
+    return zlib.brotliCompressSync(buffer, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 }
+    });
+  }
+  return zlib.gzipSync(buffer, { level: 9 });
+}
+var COMPRESSIBLE_EXTS = /* @__PURE__ */ new Set([
+  ".js",
+  ".mjs",
+  ".css",
+  ".html",
+  ".htm",
+  ".svg",
+  ".json",
+  ".xml",
+  ".txt"
+]);
+var STATIC_CONTENT_TYPES = {
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".svg": "image/svg+xml; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".wasm": "application/wasm"
+};
+function isCompressibleFile(filePath) {
+  return COMPRESSIBLE_EXTS.has(path13.extname(filePath).toLowerCase());
+}
+function staticContentType(filePath) {
+  return STATIC_CONTENT_TYPES[path13.extname(filePath).toLowerCase()] || "application/octet-stream";
+}
+function jsonCompressionMiddleware(req, res, next) {
+  const encoding = pickEncoding(req.headers["accept-encoding"]);
+  if (!encoding || req.method === "HEAD") {
+    next();
+    return;
+  }
+  const originalJson = res.json.bind(res);
+  res.json = ((body) => {
+    if (res.headersSent || body === void 0) {
+      return originalJson(body);
+    }
+    let buffer;
+    try {
+      buffer = Buffer.from(JSON.stringify(body));
+    } catch {
+      return originalJson(body);
+    }
+    if (buffer.length < 1024) {
+      return originalJson(body);
+    }
+    const compressed = compressBuffer(buffer, encoding);
+    res.setHeader("Content-Encoding", encoding);
+    res.setHeader("Vary", "Accept-Encoding");
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Length", String(compressed.length));
+    res.end(compressed);
+    return res;
+  });
+  next();
+}
+function createPrecompressedStatic(distDir) {
+  const cache = /* @__PURE__ */ new Map();
+  const addFile = (relativePath) => {
+    const absolutePath = path13.join(distDir, relativePath);
+    if (!isCompressibleFile(relativePath)) return;
+    try {
+      const stat = fs13.statSync(absolutePath);
+      if (!stat.isFile() || stat.size > 20 * 1024 * 1024) return;
+      const raw = fs13.readFileSync(absolutePath);
+      cache.set(relativePath, {
+        br: compressBuffer(raw, "br"),
+        gzip: compressBuffer(raw, "gzip"),
+        size: raw.length,
+        mtimeMs: stat.mtimeMs
+      });
+    } catch {
+    }
+  };
+  const walk = (dir, prefix = "") => {
+    let entries;
+    try {
+      entries = fs13.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path13.join(dir, entry.name), rel);
+      else if (entry.isFile()) addFile(rel);
+    }
+  };
+  const warm = () => {
+    cache.clear();
+    walk(distDir);
+  };
+  const resolveRelative = (pathname) => {
+    let relative;
+    if (pathname === "/" || pathname === "/index.html") {
+      relative = "index.html";
+    } else if (!path13.extname(pathname)) {
+      return null;
+    } else {
+      relative = pathname.replace(/^\/+/, "");
+    }
+    const resolved = path13.resolve(distDir, relative);
+    if (resolved !== distDir && !resolved.startsWith(`${distDir}${path13.sep}`)) return null;
+    return relative;
+  };
+  const serve = (req, res, relative, encoding) => {
+    let entry = cache.get(relative);
+    if (!entry) {
+      addFile(relative);
+      entry = cache.get(relative);
+    }
+    if (!entry) return false;
+    const body = encoding === "br" ? entry.br : entry.gzip;
+    const isHashedAsset = relative.startsWith("assets/");
+    res.setHeader("Content-Encoding", encoding);
+    res.setHeader("Vary", "Accept-Encoding");
+    res.setHeader("Content-Type", staticContentType(relative));
+    res.setHeader("Content-Length", String(body.length));
+    res.setHeader("Cache-Control", isHashedAsset ? "public, max-age=31536000, immutable" : "no-cache");
+    res.status(200);
+    if (req.method === "HEAD") {
+      res.end();
+      return true;
+    }
+    res.end(body);
+    return true;
+  };
+  const middleware = (req, res, next) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+    if (req.headers.range) {
+      next();
+      return;
+    }
+    const encoding = pickEncoding(req.headers["accept-encoding"]);
+    if (!encoding) {
+      next();
+      return;
+    }
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.originalUrl, "http://localhost").pathname);
+    } catch {
+      next();
+      return;
+    }
+    const relative = resolveRelative(pathname);
+    if (!relative) {
+      next();
+      return;
+    }
+    if (serve(req, res, relative, encoding)) return;
+    next();
+  };
+  const sendIndex = (req, res) => {
+    const encoding = pickEncoding(req.headers["accept-encoding"]);
+    if (!encoding) return false;
+    return serve(req, res, "index.html", encoding);
+  };
+  return { warm, middleware, sendIndex };
+}
+function staticCacheHeaders(distDir) {
+  return (res, filePath) => {
+    const relative = path13.relative(distDir, filePath).split(path13.sep).join("/");
+    if (relative.startsWith("assets/")) {
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    } else if (relative.endsWith(".html")) {
+      res.setHeader("Cache-Control", "no-cache");
+    } else {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+    }
+    if (isCompressibleFile(relative)) {
+      res.setHeader("Vary", "Accept-Encoding");
+    }
+  };
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path12.dirname(__filename);
+var __dirname = path14.dirname(__filename);
 var PORT = Number(process.env.PORT || 3e3);
 var IS_PROD = process.env.NODE_ENV === "production";
 var SESSION_COOKIE = "data_ai_sid";
@@ -5363,19 +5863,53 @@ if (!IS_PROD && (!envSessionSecret || !envDbEncryptionKey)) {
     "[seguran\xE7a] SESSION_SECRET ou DB_ENCRYPTION_KEY ausente em desenvolvimento; usando chave ef\xEAmera em mem\xF3ria."
   );
 }
-var DATA_ROOT = path12.resolve(__dirname, "data", "sessions");
+var DATA_ROOT = path14.resolve(__dirname, "data", "sessions");
 var persistence = createPersistenceFromEnv();
 var sessionMetadataCache = configureSessionMetadataCache(persistence.metadata);
 var metricStore = new MetricStore(persistence.metadata);
 var correctionMemory = new CorrectionMemory(persistence.metadata);
 var sessionFileSync = persistence.mode === "local" ? null : new SessionFileSync(persistence.objects, DATA_ROOT);
-var PYTHON_SCRIPT = path12.resolve(__dirname, "python", "data_processor.py");
-var ANALYTICS_TOOLS_SCRIPT = path12.resolve(__dirname, "python", "analytics_tools.py");
-var SQL_ENGINE_SCRIPT = path12.resolve(__dirname, "python", "sql_engine.py");
-var DB_ENGINE_SCRIPT = path12.resolve(__dirname, "python", "db_engine.py");
-var PYTHON_SANDBOX_SCRIPT = path12.resolve(__dirname, "python", "python_sandbox.py");
-var BI_ENGINE_SCRIPT = path12.resolve(__dirname, "python", "bi_engine.py");
-var REPORT_EXPORTER_SCRIPT = path12.resolve(__dirname, "python", "report_exporter.py");
+var PYTHON_SCRIPT = path14.resolve(__dirname, "python", "data_processor.py");
+var ANALYTICS_TOOLS_SCRIPT = path14.resolve(__dirname, "python", "analytics_tools.py");
+var SQL_ENGINE_SCRIPT = path14.resolve(__dirname, "python", "sql_engine.py");
+var DB_ENGINE_SCRIPT = path14.resolve(__dirname, "python", "db_engine.py");
+var PYTHON_SANDBOX_SCRIPT = path14.resolve(__dirname, "python", "python_sandbox.py");
+var BI_ENGINE_SCRIPT = path14.resolve(__dirname, "python", "bi_engine.py");
+var REPORT_EXPORTER_SCRIPT = path14.resolve(__dirname, "python", "report_exporter.py");
+var pythonWorkers = new PythonWorkerPool("python3", getSanitizedPythonEnv());
+pythonWorkers.register("processor", PYTHON_SCRIPT, { maxWorkers: 2 });
+pythonWorkers.register("db", DB_ENGINE_SCRIPT, { maxWorkers: 2 });
+pythonWorkers.register("bi", BI_ENGINE_SCRIPT, { maxWorkers: 2 });
+pythonWorkers.register("report", REPORT_EXPORTER_SCRIPT, { maxWorkers: 2 });
+var resultCache = new SqliteResultCache(
+  process.env.RESULT_CACHE_PATH?.trim() || path14.resolve(__dirname, "data", "result-cache.sqlite")
+);
+var BI_CACHE_TTL_MS = 5 * 60 * 1e3;
+var BI_INSIGHTS_CACHE_TTL_MS = 30 * 60 * 1e3;
+var BI_SCENARIO_CACHE_TTL_MS = 60 * 1e3;
+var DB_SCHEMA_CACHE_TTL_MS = 10 * 60 * 1e3;
+function fileSignature(filePath) {
+  try {
+    const st = fs14.statSync(filePath, { bigint: true });
+    return `${st.mtimeNs}:${st.size}:${st.ino}`;
+  } catch {
+    return "missing";
+  }
+}
+function hashCacheKey(prefix, value) {
+  return `${prefix}:${crypto7.createHash("sha256").update(stableCacheStringify(value)).digest("hex")}`;
+}
+process.once("exit", () => {
+  pythonWorkers.shutdown();
+  resultCache.close();
+});
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.once(signal, () => {
+    pythonWorkers.shutdown();
+    resultCache.close();
+    process.exit(0);
+  });
+}
 var ALLOWED_EXTS = /* @__PURE__ */ new Set([".csv", ".xlsx", ".xls"]);
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,64}$/;
@@ -5390,7 +5924,7 @@ if (SANDBOX_ISOLATION === "ast-only") {
 }
 var chatRateBuckets = /* @__PURE__ */ new Map();
 var chatActiveRequests = /* @__PURE__ */ new Set();
-fs12.mkdirSync(DATA_ROOT, { recursive: true });
+fs14.mkdirSync(DATA_ROOT, { recursive: true });
 function signSessionId(sid) {
   const sig = crypto7.createHmac("sha256", SESSION_SECRET).update(sid).digest("base64url");
   return `${sid}.${sig}`;
@@ -5502,11 +6036,11 @@ function resolveSessionDir(sessionId) {
   if (!SAFE_ID_RE.test(sessionId)) {
     throw new Error("Sess\xE3o inv\xE1lida.");
   }
-  const dir = path12.resolve(DATA_ROOT, sessionId);
-  if (!dir.startsWith(DATA_ROOT + path12.sep)) {
+  const dir = path14.resolve(DATA_ROOT, sessionId);
+  if (!dir.startsWith(DATA_ROOT + path14.sep)) {
     throw new Error("Acesso negado ao diret\xF3rio da sess\xE3o.");
   }
-  fs12.mkdirSync(dir, { recursive: true });
+  fs14.mkdirSync(dir, { recursive: true });
   return dir;
 }
 function resolveDatasetDir(sessionId, datasetId) {
@@ -5514,38 +6048,23 @@ function resolveDatasetDir(sessionId, datasetId) {
     throw new Error("Identificador de base inv\xE1lido.");
   }
   const sessionDir = resolveSessionDir(sessionId);
-  const dir = path12.resolve(sessionDir, datasetId);
-  if (!dir.startsWith(sessionDir + path12.sep)) {
+  const dir = path14.resolve(sessionDir, datasetId);
+  if (!dir.startsWith(sessionDir + path14.sep)) {
     throw new Error("Acesso negado \xE0 base de dados.");
   }
   return dir;
 }
-function runPythonProcessor(action, payload) {
-  return new Promise((resolve, reject) => {
-    const child = execFile3(
-      "python3",
-      [PYTHON_SCRIPT, "--action", action],
-      { timeout: 6e4, maxBuffer: 25 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(new Error(parsePythonStderr(stderr, "Falha ao processar arquivo com Python/Pandas.")));
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout);
-          if (!parsed.ok) {
-            reject(new Error(parsed.error || "Erro retornado pelo motor Pandas."));
-            return;
-          }
-          resolve(parsed);
-        } catch {
-          reject(new Error("Resposta inv\xE1lida do motor Python/Pandas."));
-        }
-      }
-    );
-    child.stdin?.write(JSON.stringify(payload));
-    child.stdin?.end();
-  });
+async function runPythonProcessor(action, payload) {
+  const parsed = await pythonWorkers.call(
+    "processor",
+    { ...payload, action },
+    6e4,
+    "O processamento do arquivo excedeu o tempo limite."
+  );
+  if (!parsed.ok) {
+    throw new Error(parsed.error || "Erro retornado pelo motor Pandas.");
+  }
+  return parsed;
 }
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -5553,7 +6072,7 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2).replace(".", ",")} MB`;
 }
 function safeBaseName(originalName) {
-  const withoutExt = path12.basename(originalName, path12.extname(originalName));
+  const withoutExt = path14.basename(originalName, path14.extname(originalName));
   return withoutExt.replace(/[\r\n\0<>:"/\\|?*]+/g, " ").trim().slice(0, 120) || "Base importada";
 }
 var ALLOWED_MISSING_ACTIONS = /* @__PURE__ */ new Set([
@@ -5601,16 +6120,16 @@ function sanitizePlan(raw) {
   };
 }
 function readDatasetMeta(datasetDir) {
-  const metaPath = path12.join(datasetDir, "metadata.json");
-  if (!fs12.existsSync(metaPath)) return null;
+  const metaPath = path14.join(datasetDir, "metadata.json");
+  if (!fs14.existsSync(metaPath)) return null;
   try {
-    return JSON.parse(fs12.readFileSync(metaPath, "utf-8"));
+    return JSON.parse(fs14.readFileSync(metaPath, "utf-8"));
   } catch {
     return null;
   }
 }
 function writeDatasetMeta(datasetDir, meta) {
-  fs12.writeFileSync(path12.join(datasetDir, "metadata.json"), JSON.stringify(meta, null, 2), "utf-8");
+  fs14.writeFileSync(path14.join(datasetDir, "metadata.json"), JSON.stringify(meta, null, 2), "utf-8");
 }
 var app = express();
 app.set("trust proxy", 1);
@@ -5625,11 +6144,12 @@ app.use((_req, res, next) => {
 });
 app.use(cookieParser());
 app.use(express.json({ limit: "5mb" }));
+app.use(jsonCompressionMiddleware);
 var upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
-    const ext = path12.extname(file.originalname || "").toLowerCase();
+    const ext = path14.extname(file.originalname || "").toLowerCase();
     if (!ALLOWED_EXTS.has(ext)) {
       cb(new Error("Formato inv\xE1lido. Envie apenas arquivos CSV, XLSX ou XLS."));
       return;
@@ -5701,11 +6221,11 @@ api.use("/datasets/upload", uploadRouteLimiter);
 api.get("/datasets", (req, res) => {
   try {
     const sessionDir = resolveSessionDir(req.sessionId);
-    const entries = fs12.readdirSync(sessionDir, { withFileTypes: true });
+    const entries = fs14.readdirSync(sessionDir, { withFileTypes: true });
     const list = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
-      const meta = readDatasetMeta(path12.join(sessionDir, entry.name));
+      const meta = readDatasetMeta(path14.join(sessionDir, entry.name));
       if (meta && meta.sessionId === req.sessionId) {
         list.push(meta);
       }
@@ -5728,7 +6248,7 @@ api.post("/datasets/upload", (req, res) => {
       return;
     }
     const originalName = req.file.originalname;
-    const ext = path12.extname(originalName).toLowerCase();
+    const ext = path14.extname(originalName).toLowerCase();
     if (!ALLOWED_EXTS.has(ext)) {
       res.status(400).json({ ok: false, error: "Formato inv\xE1lido. Utilize CSV, XLSX ou XLS." });
       return;
@@ -5750,11 +6270,11 @@ api.post("/datasets/upload", (req, res) => {
     let datasetDir = "";
     try {
       datasetDir = resolveDatasetDir(req.sessionId, datasetId);
-      fs12.mkdirSync(datasetDir, { recursive: true });
-      const rawPath = path12.join(datasetDir, `upload${ext}`);
-      const originalCsv = path12.join(datasetDir, "original.csv");
-      const currentCsv = path12.join(datasetDir, "current.csv");
-      fs12.writeFileSync(rawPath, req.file.buffer);
+      fs14.mkdirSync(datasetDir, { recursive: true });
+      const rawPath = path14.join(datasetDir, `upload${ext}`);
+      const originalCsv = path14.join(datasetDir, "original.csv");
+      const currentCsv = path14.join(datasetDir, "current.csv");
+      fs14.writeFileSync(rawPath, req.file.buffer);
       const sheetName = typeof req.body?.sheetName === "string" && req.body.sheetName.trim() ? req.body.sheetName.trim().slice(0, 120) : void 0;
       const pyResult = await runPythonProcessor("ingest", {
         rawPath,
@@ -5771,7 +6291,7 @@ api.post("/datasets/upload", (req, res) => {
         id: datasetId,
         sessionId: req.sessionId,
         name: customName,
-        originalFileName: path12.basename(originalName).slice(0, 180),
+        originalFileName: path14.basename(originalName).slice(0, 180),
         description: customDesc,
         sourceType: ext.slice(1),
         sizeBytes: req.file.size,
@@ -5784,8 +6304,8 @@ api.post("/datasets/upload", (req, res) => {
       writeDatasetMeta(datasetDir, meta);
       res.status(201).json({ ok: true, dataset: meta });
     } catch (err) {
-      if (datasetDir && fs12.existsSync(datasetDir)) {
-        fs12.rmSync(datasetDir, { recursive: true, force: true });
+      if (datasetDir && fs14.existsSync(datasetDir)) {
+        fs14.rmSync(datasetDir, { recursive: true, force: true });
       }
       res.status(400).json({
         ok: false,
@@ -5843,12 +6363,12 @@ api.post("/datasets/:id/sheet", async (req, res) => {
       res.status(400).json({ ok: false, error: "Informe o nome da planilha." });
       return;
     }
-    const rawPath = path12.join(dir, `upload.${meta.sourceType}`);
+    const rawPath = path14.join(dir, `upload.${meta.sourceType}`);
     const pyResult = await runPythonProcessor("ingest", {
       rawPath,
       ext: `.${meta.sourceType}`,
-      originalCsv: path12.join(dir, "original.csv"),
-      currentCsv: path12.join(dir, "current.csv"),
+      originalCsv: path14.join(dir, "original.csv"),
+      currentCsv: path14.join(dir, "current.csv"),
       sheetName
     });
     meta.profile = pyResult.profile;
@@ -5873,7 +6393,7 @@ api.post("/datasets/:id/transform/preview", async (req, res) => {
     }
     const plan = sanitizePlan(req.body?.plan);
     const pyResult = await runPythonProcessor("preview_transform", {
-      currentCsv: path12.join(dir, "current.csv"),
+      currentCsv: path14.join(dir, "current.csv"),
       plan
     });
     res.json(pyResult);
@@ -5894,7 +6414,7 @@ api.post("/datasets/:id/transform/apply", async (req, res) => {
     }
     const plan = sanitizePlan(req.body?.plan);
     const pyResult = await runPythonProcessor("apply_transform", {
-      currentCsv: path12.join(dir, "current.csv"),
+      currentCsv: path14.join(dir, "current.csv"),
       plan
     });
     const before = pyResult.before;
@@ -5939,8 +6459,8 @@ api.post("/datasets/:id/reset", async (req, res) => {
       return;
     }
     const pyResult = await runPythonProcessor("reset_original", {
-      originalCsv: path12.join(dir, "original.csv"),
-      currentCsv: path12.join(dir, "current.csv")
+      originalCsv: path14.join(dir, "original.csv"),
+      currentCsv: path14.join(dir, "current.csv")
     });
     meta.profile = pyResult.profile;
     meta.treatmentHistory = [];
@@ -5962,8 +6482,8 @@ api.get("/datasets/:id/export", (req, res) => {
       res.status(404).json({ ok: false, error: "Base n\xE3o encontrada." });
       return;
     }
-    const currentCsv = path12.join(dir, "current.csv");
-    if (!fs12.existsSync(currentCsv)) {
+    const currentCsv = path14.join(dir, "current.csv");
+    if (!fs14.existsSync(currentCsv)) {
       res.status(404).json({ ok: false, error: "Arquivo processado n\xE3o encontrado." });
       return;
     }
@@ -5983,7 +6503,7 @@ api.delete("/datasets/:id", (req, res) => {
       res.status(404).json({ ok: false, error: "Base n\xE3o encontrada." });
       return;
     }
-    fs12.rmSync(dir, { recursive: true, force: true });
+    fs14.rmSync(dir, { recursive: true, force: true });
     res.json({ ok: true });
   } catch {
     res.status(400).json({ ok: false, error: "Falha ao remover base." });
@@ -6118,7 +6638,7 @@ api.post("/chat", async (req, res) => {
           sizeLabel: meta.sizeLabel,
           geminiContext: meta.profile.geminiContext || {}
         };
-        currentCsvPath = path12.join(dir, "current.csv");
+        currentCsvPath = path14.join(dir, "current.csv");
       }
     }
     const sessions = readSessionChats(sessionId);
@@ -6247,7 +6767,7 @@ function loadSessionDatasetForAgent(sessionId, requestedDatasetId) {
       sizeLabel: meta.sizeLabel,
       geminiContext: meta.profile.geminiContext || {}
     },
-    currentCsvPath: path12.join(dir, "current.csv")
+    currentCsvPath: path14.join(dir, "current.csv")
   };
 }
 api.get("/agents/status", (_req, res) => {
@@ -6482,49 +7002,41 @@ api.post("/agents/traces/:id/retry", async (req, res) => {
     chatActiveRequests.delete(sessionId);
   }
 });
-function runDbEngine(payload, timeoutMs = 25e3) {
-  return new Promise((resolve, reject) => {
-    const child = execFile3(
-      "python3",
-      [DB_ENGINE_SCRIPT],
-      { timeout: timeoutMs, maxBuffer: 20 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          let message = "Falha ao executar opera\xE7\xE3o SQLAlchemy.";
-          let extra = {};
-          if (stderr) {
-            try {
-              const parsed = JSON.parse(stderr.trim());
-              if (parsed?.error) message = String(parsed.error);
-              extra = parsed;
-            } catch {
-              message = stderr.trim().slice(0, 350) || message;
-            }
-          }
-          const e = new Error(formatFriendlySqlError(message));
-          if (extra.validation) e.validation = extra.validation;
-          reject(e);
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout);
-          if (!parsed.ok) {
-            reject(
-              new Error(
-                formatFriendlySqlError(parsed.error || "Erro retornado pelo motor SQLAlchemy.")
-              )
-            );
-            return;
-          }
-          resolve(parsed);
-        } catch {
-          reject(new Error("Resposta inv\xE1lida do motor SQLAlchemy."));
-        }
-      }
+async function runDbEngine(payload, timeoutMs = 25e3) {
+  const action = String(payload.action || "");
+  const datasetCsvMap = payload.datasetCsvMap;
+  let cacheKey = null;
+  if (action === "inspect_schema" && payload.sourceMode === "dataset" && datasetCsvMap && typeof datasetCsvMap === "object") {
+    const map = datasetCsvMap;
+    cacheKey = hashCacheKey("db:schema", {
+      dataset: Object.keys(map).sort().map((table) => [table, map[table], fileSignature(map[table])]),
+      allowedTables: payload.allowedTables ?? null,
+      filterToAllowed: Boolean(payload.filterToAllowed)
+    });
+    const cached = resultCache.get(cacheKey);
+    if (cached) return cached;
+  }
+  let parsed;
+  try {
+    parsed = await pythonWorkers.call(
+      "db",
+      payload,
+      timeoutMs,
+      "A opera\xE7\xE3o SQLAlchemy excedeu o tempo limite de execu\xE7\xE3o. Tente novamente ou reduza o volume de dados."
     );
-    child.stdin?.write(JSON.stringify(payload));
-    child.stdin?.end();
-  });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Falha ao executar opera\xE7\xE3o SQLAlchemy.";
+    throw new Error(formatFriendlySqlError(message));
+  }
+  if (!parsed.ok) {
+    const error = new Error(
+      formatFriendlySqlError(parsed.error || "Erro retornado pelo motor SQLAlchemy.")
+    );
+    if (parsed.validation) error.validation = parsed.validation;
+    throw error;
+  }
+  if (cacheKey) resultCache.set(cacheKey, parsed, DB_SCHEMA_CACHE_TTL_MS);
+  return parsed;
 }
 function sanitizeDbPermissions(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
@@ -6560,17 +7072,17 @@ function safeTableIdentifier(name) {
 }
 function buildSessionDatasetCsvMap(sessionId, singleDatasetId) {
   const sessionDir = resolveSessionDir(sessionId);
-  const entries = fs12.readdirSync(sessionDir, { withFileTypes: true });
+  const entries = fs14.readdirSync(sessionDir, { withFileTypes: true });
   const csvMap = {};
   const labelMap = {};
   const usedNames = /* @__PURE__ */ new Set();
   for (const entry of entries) {
     if (!entry.isDirectory() || !SAFE_ID_RE.test(entry.name)) continue;
     if (singleDatasetId && entry.name !== singleDatasetId) continue;
-    const dir = path12.join(sessionDir, entry.name);
-    const csvPath = path12.join(dir, "current.csv");
+    const dir = path14.join(sessionDir, entry.name);
+    const csvPath = path14.join(dir, "current.csv");
     const meta = readDatasetMeta(dir);
-    if (!meta || meta.sessionId !== sessionId || !fs12.existsSync(csvPath)) continue;
+    if (!meta || meta.sessionId !== sessionId || !fs14.existsSync(csvPath)) continue;
     let tblName = safeTableIdentifier(meta.name);
     let suffix = 2;
     while (usedNames.has(tblName)) {
@@ -7531,7 +8043,7 @@ api.post("/python/execute", async (req, res) => {
       const dir = resolveDatasetDir(sessionId, datasetId);
       const meta = readDatasetMeta(dir);
       if (meta && meta.sessionId === sessionId) {
-        currentCsv = path12.join(dir, "current.csv");
+        currentCsv = path14.join(dir, "current.csv");
         datasetName = meta.name;
       }
     }
@@ -7625,34 +8137,31 @@ api.delete("/python/history/:id", (req, res) => {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Erro ao excluir item." });
   }
 });
-function runBiEngine(action, payload) {
-  return new Promise((resolve, reject) => {
-    const child = execFile3(
-      "python3",
-      [BI_ENGINE_SCRIPT, "--action", action],
-      { timeout: 3e4, maxBuffer: 16 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(
-            new Error(parsePythonStderr(stderr, "Falha ao calcular visualiza\xE7\xF5es com Python/Pandas."))
-          );
-          return;
-        }
-        try {
-          const parsed = JSON.parse(stdout);
-          if (!parsed.ok || !parsed.result) {
-            reject(new Error(parsed.error || "Erro retornado pelo motor de BI."));
-            return;
-          }
-          resolve(parsed.result);
-        } catch {
-          reject(new Error("Resposta inv\xE1lida do motor de BI Python."));
-        }
-      }
-    );
-    child.stdin?.write(JSON.stringify(payload));
-    child.stdin?.end();
-  });
+async function runBiEngine(action, payload) {
+  const currentCsv = typeof payload.currentCsv === "string" ? payload.currentCsv : "";
+  let cacheKey = null;
+  if (currentCsv) {
+    const { currentCsv: _csvPath, ...cachePayload } = payload;
+    cacheKey = hashCacheKey(`bi:${action}`, {
+      path: currentCsv,
+      signature: fileSignature(currentCsv),
+      payload: cachePayload
+    });
+    const cached = resultCache.get(cacheKey);
+    if (cached) return cached;
+  }
+  const parsed = await pythonWorkers.call(
+    "bi",
+    { ...payload, action },
+    3e4,
+    "O c\xE1lculo de BI excedeu o tempo limite. Reduza o volume de dados ou simplifique a consulta."
+  );
+  if (!parsed.ok || !parsed.result) {
+    throw new Error(parsed.error || "Erro retornado pelo motor de BI.");
+  }
+  const ttlMs = action === "insights" ? BI_INSIGHTS_CACHE_TTL_MS : action === "scenario" ? BI_SCENARIO_CACHE_TTL_MS : BI_CACHE_TTL_MS;
+  if (cacheKey) resultCache.set(cacheKey, parsed.result, ttlMs);
+  return parsed.result;
 }
 function readBiDashboards(sessionId) {
   return sessionMetadataCache.get(sessionId, "bi_dashboards", []);
@@ -7665,9 +8174,9 @@ function resolveCurrentCsvForBi(sessionId, datasetId) {
     throw new Error("Selecione uma base de dados importada v\xE1lida.");
   }
   const dir = resolveDatasetDir(sessionId, datasetId);
-  const currentCsv = path12.join(dir, "current.csv");
+  const currentCsv = path14.join(dir, "current.csv");
   const meta = readDatasetMeta(dir);
-  if (!meta || meta.sessionId !== sessionId || !fs12.existsSync(currentCsv)) {
+  if (!meta || meta.sessionId !== sessionId || !fs14.existsSync(currentCsv)) {
     throw new Error("Base de dados n\xE3o encontrada nesta sess\xE3o.");
   }
   const profile = meta.profile;
@@ -7745,7 +8254,7 @@ api.post("/bi/insights", async (req, res) => {
     const { currentCsv, datasetMeta } = resolveCurrentCsvForBi(req.sessionId, datasetId);
     const config = req.body?.config && typeof req.body.config === "object" ? req.body.config : {};
     const filters = req.body?.filters && typeof req.body.filters === "object" ? req.body.filters : {};
-    const cacheKey = crypto7.createHash("sha256").update(fs12.readFileSync(currentCsv)).update(JSON.stringify({ config, filters })).digest("hex");
+    const cacheKey = crypto7.createHash("sha256").update(fileSignature(currentCsv)).update(JSON.stringify({ config, filters })).digest("hex");
     const cache = sessionMetadataCache.get(
       req.sessionId,
       "insights",
@@ -8033,31 +8542,17 @@ function buildFactualNarrative(datasetInfo, overview) {
     dataLimitations: rowCount < 30 ? `Amostra reduzida (${rowCount} registros): os resultados devem ser interpretados como ind\xEDcios preliminares.` : !trend.available ? "Aus\xEAncia de s\xE9rie temporal suficiente impede avaliar sazonalidade ou tend\xEAncias de per\xEDodo." : "An\xE1lise restrita \xE0s colunas dispon\xEDveis na base importada; fatores externos n\xE3o est\xE3o inclu\xEDdos."
   };
 }
-function runReportExporter(format, reportPayload, outputPath) {
-  return new Promise((resolve, reject) => {
-    const child = execFile3(
-      "python3",
-      [REPORT_EXPORTER_SCRIPT, "--format", format, "--output", outputPath],
-      { timeout: 35e3, maxBuffer: 8 * 1024 * 1024, env: getSanitizedPythonEnv() },
-      (err, stdout, stderr) => {
-        if (err) {
-          reject(
-            new Error(
-              parsePythonStderr(stderr, `Falha ao exportar relat\xF3rio em ${format.toUpperCase()}.`)
-            )
-          );
-          return;
-        }
-        try {
-          resolve(JSON.parse(stdout));
-        } catch {
-          reject(new Error("Resposta inv\xE1lida do exportador de relat\xF3rios."));
-        }
-      }
-    );
-    child.stdin?.write(JSON.stringify(reportPayload));
-    child.stdin?.end();
-  });
+async function runReportExporter(format, reportPayload, outputPath) {
+  const parsed = await pythonWorkers.call(
+    "report",
+    { ...reportPayload, _workerFormat: format, _workerOutput: outputPath },
+    35e3,
+    "A gera\xE7\xE3o do relat\xF3rio excedeu o tempo limite."
+  );
+  if (!parsed.ok) {
+    throw new Error(parsed.error || `Falha ao exportar relat\xF3rio em ${format.toUpperCase()}.`);
+  }
+  return { ok: true, sizeBytes: Number(parsed.sizeBytes || 0) };
 }
 api.get("/reports", (req, res) => {
   try {
@@ -8092,8 +8587,8 @@ api.post("/reports/generate", async (req, res) => {
   try {
     const dir = resolveDatasetDir(sessionId, datasetId);
     const meta = readDatasetMeta(dir);
-    const currentCsv = path12.join(dir, "current.csv");
-    if (!meta || meta.sessionId !== sessionId || !fs12.existsSync(currentCsv)) {
+    const currentCsv = path14.join(dir, "current.csv");
+    if (!meta || meta.sessionId !== sessionId || !fs14.existsSync(currentCsv)) {
       res.status(404).json({ ok: false, error: "Base de dados n\xE3o encontrada nesta sess\xE3o." });
       return;
     }
@@ -8209,23 +8704,23 @@ api.get("/reports/:id/export", async (req, res) => {
     res.status(404).json({ ok: false, error: "Relat\xF3rio n\xE3o encontrado." });
     return;
   }
-  const tmpDir = fs12.mkdtempSync(path12.join(os.tmpdir(), "dataai_rep_"));
+  const tmpDir = fs14.mkdtempSync(path14.join(os.tmpdir(), "dataai_rep_"));
   const ext = format === "xlsx" ? "xlsx" : "pdf";
-  const outPath = path12.join(tmpDir, `relatorio.${ext}`);
+  const outPath = path14.join(tmpDir, `relatorio.${ext}`);
   const safeFileName = String(report.title || "relatorio").toLowerCase().replace(/[^a-z0-9-_]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "relatorio";
   try {
     await runReportExporter(format, report, outPath);
     const contentType = format === "xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf";
     res.setHeader("Content-Type", contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${safeFileName}.${ext}"`);
-    res.send(fs12.readFileSync(outPath));
+    res.send(fs14.readFileSync(outPath));
   } catch (err) {
     res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : "Erro ao exportar relat\xF3rio."
     });
   } finally {
-    fs12.rmSync(tmpDir, { recursive: true, force: true });
+    fs14.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 api.delete("/reports/:id", (req, res) => {
@@ -8275,14 +8770,25 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path12.resolve(__dirname, "dist");
-    app.use(express.static(distDir));
-    app.get("*", (_req, res) => {
-      res.sendFile(path12.join(distDir, "index.html"));
+    const distDir = path14.resolve(__dirname, "dist");
+    const precompressed = createPrecompressedStatic(distDir);
+    precompressed.warm();
+    app.use(precompressed.middleware);
+    app.use(
+      express.static(distDir, {
+        setHeaders: staticCacheHeaders(distDir)
+      })
+    );
+    app.get("*", (req, res) => {
+      res.setHeader("Cache-Control", "no-cache");
+      if (precompressed.sendIndex(req, res)) return;
+      res.sendFile(path14.join(distDir, "index.html"));
     });
   }
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`DATA AI AGENT server running on http://0.0.0.0:${PORT}`);
+    pythonWorkers.prewarm("db", 1);
+    pythonWorkers.prewarm("bi", 1);
   });
 }
 startServer().catch((err) => {

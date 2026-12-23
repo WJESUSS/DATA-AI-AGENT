@@ -136,13 +136,13 @@ const WorkspaceContent: React.FC = () => {
           tabIndex={-1}
           className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto focus:outline-none"
         >
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="sync" initial={false}>
             <motion.div
               key={activeRoute === 'multi_ai' ? 'ai_center' : activeRoute}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
             >
               <ErrorBoundary
                 key={activeRoute === 'multi_ai' ? 'ai_center' : activeRoute}

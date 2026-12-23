@@ -870,8 +870,16 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
-        sys.exit(1)
+    if "--worker" in sys.argv:
+        from worker_loop import run_worker
+
+        def _worker_argv(payload: Dict[str, Any]) -> List[str]:
+            return [sys.argv[0], "--action", str(payload.get("action") or "ingest")]
+
+        run_worker(_worker_argv, main)
+    else:
+        try:
+            main()
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+            sys.exit(1)

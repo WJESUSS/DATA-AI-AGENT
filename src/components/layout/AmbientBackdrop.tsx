@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { usePlatform } from '../../context/PlatformContext';
-import darkBackdrop from '../../assets/images/elegant_dark_backdrop_1797944086251.jpg';
-import lightBackdrop from '../../assets/images/elegant_light_backdrop_1797944087808.jpg';
+import darkBackdrop from '../../assets/images/elegant_dark_backdrop_1797944086251.webp';
+import lightBackdrop from '../../assets/images/elegant_light_backdrop_1797944087808.webp';
 
 /**
  * Fundo futurista azul-marinho profundo com halos ciano/azul/violeta
@@ -10,8 +10,8 @@ import lightBackdrop from '../../assets/images/elegant_light_backdrop_1797944087
 export const AmbientBackdrop: React.FC = () => {
   const { theme } = usePlatform();
   const isDark = theme === 'dark';
-  const [darkFailed, setDarkFailed] = useState(false);
-  const [lightFailed, setLightFailed] = useState(false);
+  const [failedTheme, setFailedTheme] = useState<Record<string, boolean>>({});
+  const activeBackdrop = isDark ? darkBackdrop : lightBackdrop;
 
   return (
     <div
@@ -20,26 +20,16 @@ export const AmbientBackdrop: React.FC = () => {
     >
       <div className="absolute inset-0 bg-canvas transition-colors duration-300" />
 
-      {!darkFailed && (
+      {!failedTheme[theme] && (
         <img
-          src={darkBackdrop}
+          key={theme}
+          src={activeBackdrop}
           alt=""
+          decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setDarkFailed(true)}
-          className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500 ease-out scale-[1.02] ${
-            isDark ? 'opacity-55' : 'opacity-0'
-          }`}
-        />
-      )}
-
-      {!lightFailed && (
-        <img
-          src={lightBackdrop}
-          alt=""
-          referrerPolicy="no-referrer"
-          onError={() => setLightFailed(true)}
-          className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500 ease-out scale-[1.02] ${
-            isDark ? 'opacity-0' : 'opacity-90'
+          onError={() => setFailedTheme((prev) => ({ ...prev, [theme]: true }))}
+          className={`absolute inset-0 w-full h-full object-cover object-center scale-[1.02] ${
+            isDark ? 'opacity-55' : 'opacity-90'
           }`}
         />
       )}

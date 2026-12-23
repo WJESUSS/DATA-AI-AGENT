@@ -12,6 +12,7 @@ import {
 
 import { parseApiJson } from './apiResponse';
 import { BASE_API_HEADERS as BASE_HEADERS, getAuthHeaders } from './httpClient';
+import { cachedQuery, invalidateQueryCache, stableQueryKey } from './queryCache';
 
 export interface CreateDbConnectionInput {
   name: string;
@@ -30,19 +31,21 @@ export interface CreateDbConnectionInput {
 }
 
 export async function listDbConnections(): Promise<PublicDbConnection[]> {
-  const res = await fetch('/api/db/connections', {
-    method: 'GET',
-    credentials: 'include',
-    headers: BASE_HEADERS,
-  });
-  const data = await parseApiJson<{
-    ok: boolean;
-    connections?: PublicDbConnection[];
-  }>(res, 'Erro ao carregar conexões de banco de dados.');
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error || 'Erro ao carregar conexões de banco de dados.');
-  }
-  return data.connections || [];
+  return cachedQuery('db:connections', async () => {
+      const res = await fetch('/api/db/connections', {
+        method: 'GET',
+        credentials: 'include',
+        headers: BASE_HEADERS,
+      });
+      const data = await parseApiJson<{
+        ok: boolean;
+        connections?: PublicDbConnection[];
+      }>(res, 'Erro ao carregar conexões de banco de dados.');
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Erro ao carregar conexões de banco de dados.');
+      }
+      return data.connections || [];
+  }, 30_000);
 }
 
 export async function createDbConnection(
@@ -62,6 +65,7 @@ export async function createDbConnection(
   if (!res.ok || !data.ok || !data.connection) {
     throw new Error(data.error || 'Erro ao cadastrar conexão.');
   }
+  invalidateQueryCache('db:connections');
   return data.connection;
 }
 
@@ -86,6 +90,7 @@ export async function testDbConnection(id: string): Promise<{
   if (!res.ok || !data.ok || !data.connection) {
     throw new Error(data.error || 'Falha ao testar conexão com o banco.');
   }
+  invalidateQueryCache('db:connections');
   return {
     connection: data.connection,
     latencyMs: data.latencyMs,
@@ -115,6 +120,7 @@ export async function updateDbConnectionPermissions(
   if (!res.ok || !data.ok || !data.connection) {
     throw new Error(data.error || 'Erro ao salvar permissões.');
   }
+  invalidateQueryCache('db:connections');
   return data.connection;
 }
 
@@ -128,32 +134,43 @@ export async function deleteDbConnection(id: string): Promise<void> {
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao remover conexão.');
   }
+  invalidateQueryCache('db:connections');
 }
 
 export async function inspectDbSchema(params: {
   sourceType: 'external' | 'dataset';
   sourceId?: string;
   onlyAuthorized?: boolean;
+  signal?: AbortSignal;
 }): Promise<{ schemaInfo: DatabaseSchemaInfo; connection?: PublicDbConnection }> {
-  const qs = new URLSearchParams({
-    sourceType: params.sourceType,
-    ...(params.sourceId ? { sourceId: params.sourceId } : {}),
-    ...(params.onlyAuthorized ? { onlyAuthorized: 'true' } : {}),
-  });
-  const res = await fetch(`/api/db/schema?${qs.toString()}`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: BASE_HEADERS,
-  });
-  const data = await parseApiJson<{
-    ok: boolean;
-    schemaInfo?: DatabaseSchemaInfo;
-    connection?: PublicDbConnection;
-  }>(res, 'Erro ao inspecionar estrutura das tabelas.');
-  if (!res.ok || !data.ok || !data.schemaInfo) {
-    throw new Error(data.error || 'Erro ao inspecionar estrutura das tabelas.');
-  }
-  return { schemaInfo: data.schemaInfo, connection: data.connection };
+  const { signal, ...cacheParams } = params;
+  return cachedQuery(
+    `db:schema:${stableQueryKey(cacheParams)}`,
+    async () => {
+      const qs = new URLSearchParams({
+        sourceType: params.sourceType,
+        ...(params.sourceId ? { sourceId: params.sourceId } : {}),
+        ...(params.onlyAuthorized ? { onlyAuthorized: 'true' } : {}),
+      });
+      const res = await fetch(`/api/db/schema?${qs.toString()}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: BASE_HEADERS,
+        signal,
+      });
+      const data = await parseApiJson<{
+        ok: boolean;
+        schemaInfo?: DatabaseSchemaInfo;
+        connection?: PublicDbConnection;
+      }>(res, 'Erro ao inspecionar estrutura das tabelas.');
+      if (!res.ok || !data.ok || !data.schemaInfo) {
+        throw new Error(data.error || 'Erro ao inspecionar estrutura das tabelas.');
+      }
+      if (params.sourceType === 'external') invalidateQueryCache('db:connections');
+      return { schemaInfo: data.schemaInfo, connection: data.connection };
+    },
+    120_000
+  );
 }
 
 export async function validateSqlQuery(params: {
@@ -205,6 +222,7 @@ export async function executeSqlQuery(params: {
     err.result = data.result;
     throw err;
   }
+  invalidateQueryCache('db:sql-history');
   return { result: data.result, warnings: data.warnings || [] };
 }
 
@@ -252,19 +270,21 @@ export async function explainSqlWithAiApi(params: {
 }
 
 export async function fetchSqlHistory(): Promise<SqlHistoryRecord[]> {
-  const res = await fetch('/api/db/sql/history', {
-    method: 'GET',
-    credentials: 'include',
-    headers: BASE_HEADERS,
-  });
-  const data = await parseApiJson<{
-    ok: boolean;
-    history?: SqlHistoryRecord[];
-  }>(res, 'Erro ao carregar histórico SQL.');
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error || 'Erro ao carregar histórico SQL.');
-  }
-  return data.history || [];
+  return cachedQuery('db:sql-history', async () => {
+      const res = await fetch('/api/db/sql/history', {
+        method: 'GET',
+        credentials: 'include',
+        headers: BASE_HEADERS,
+      });
+      const data = await parseApiJson<{
+        ok: boolean;
+        history?: SqlHistoryRecord[];
+      }>(res, 'Erro ao carregar histórico SQL.');
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Erro ao carregar histórico SQL.');
+      }
+      return data.history || [];
+  }, 30_000);
 }
 
 export async function deleteSqlHistoryItem(id: string): Promise<void> {
@@ -277,4 +297,5 @@ export async function deleteSqlHistoryItem(id: string): Promise<void> {
   if (!res.ok || !data.ok) {
     throw new Error(data.error || 'Erro ao excluir consulta do histórico.');
   }
+  invalidateQueryCache('db:sql-history');
 }

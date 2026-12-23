@@ -97,13 +97,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let active = true;
+    if (!user) {
+      setCloudOnline(true);
+      return () => {
+        active = false;
+      };
+    }
     void testConnection().then((ok) => {
       if (active) setCloudOnline(ok);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [user]);
 
   const hydrateFromCloud = useCallback(
     async (firebaseUser: User, applyToLocal: boolean) => {

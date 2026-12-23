@@ -22,20 +22,7 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { lazy, Suspense } from 'react';
 import { usePlatform } from '../../context/PlatformContext';
 import { fetchAgentTraces } from '../../services/agentsApi';
 import { fetchSqlHistory, listDbConnections } from '../../services/databaseApi';
@@ -44,8 +31,18 @@ import { listExecutiveReports } from '../../services/reportsApi';
 import { sendChatMessageToGemini } from '../../services/chatApi';
 import { ActivityItem, AnalysisTrace, ChatMessage, PublicDbConnection } from '../../types/platform';
 import { formatCompactNumber, formatNumber, formatRelativeTime } from '../../utils/formatters';
-import heroRobotBackdrop from '../../assets/images/ai_robot_hero_1798025438974.jpg';
-import robotAvatar from '../../assets/images/ai_robot_avatar_1798025440147.jpg';
+import heroRobotBackdrop from '../../assets/images/ai_robot_hero_1798025438974.webp';
+import robotAvatar from '../../assets/images/ai_robot_avatar_1798025440147.webp';
+
+const OverviewEvolutionChart = lazy(() =>
+  import('../charts/OverviewCharts').then((m) => ({ default: m.OverviewEvolutionChart }))
+);
+const OverviewCategoryDonut = lazy(() =>
+  import('../charts/OverviewCharts').then((m) => ({ default: m.OverviewCategoryDonut }))
+);
+const OverviewChatMiniBar = lazy(() =>
+  import('../charts/OverviewCharts').then((m) => ({ default: m.OverviewChatMiniBar }))
+);
 
 const ACTIVITY_LABELS: Record<string, string> = {
   analysis: 'Análise IA',
@@ -767,58 +764,9 @@ export const OverviewView: React.FC = () => {
 
                 {evolutionSeries.length > 0 ? (
                   <div className="h-[220px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
-                        data={evolutionSeries}
-                        margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
-                        accessibilityLayer
-                      >
-                        <defs>
-                          <linearGradient id="overviewCyanArea" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#00D9FF" stopOpacity={0.38} />
-                            <stop offset="95%" stopColor="#087BFF" stopOpacity={0.02} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          stroke="var(--chart-grid)"
-                          vertical={false}
-                        />
-                        <XAxis
-                          dataKey="label"
-                          stroke="var(--chart-axis)"
-                          fontSize={11}
-                          tickLine={false}
-                          axisLine={false}
-                        />
-                        <YAxis
-                          stroke="var(--chart-axis)"
-                          fontSize={11}
-                          tickLine={false}
-                          axisLine={false}
-                          tickFormatter={(v) => formatCompactNumber(Number(v))}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: 'var(--chart-tooltip-bg)',
-                            borderColor: 'var(--border-strong)',
-                            borderRadius: '12px',
-                            color: 'var(--text-primary)',
-                            fontSize: '12px',
-                          }}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="valor"
-                          name="Consultas / Valor"
-                          stroke="#00D9FF"
-                          strokeWidth={2.6}
-                          fill="url(#overviewCyanArea)"
-                          dot={{ r: 3.5, fill: '#00D9FF', stroke: 'var(--chart-dot-stroke)', strokeWidth: 2 }}
-                          activeDot={{ r: 5.5, fill: 'var(--chart-dot-stroke)', stroke: '#00D9FF', strokeWidth: 2.5 }}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                    <Suspense fallback={<div className="h-full w-full rounded-xl bg-fill-subtle/40 animate-pulse" />}>
+                      <OverviewEvolutionChart data={evolutionSeries} />
+                    </Suspense>
                   </div>
                 ) : (
                   <div className="h-[220px] rounded-xl border border-dashed border-line bg-surface-inset flex flex-col items-center justify-center text-center px-5 gap-3">
@@ -849,34 +797,9 @@ export const OverviewView: React.FC = () => {
                 {categoryBreakdown.length > 0 ? (
                   <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
                     <div className="relative w-[160px] h-[160px] shrink-0">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart accessibilityLayer>
-                          <Pie
-                            data={categoryBreakdown}
-                            dataKey="value"
-                            nameKey="label"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={48}
-                            outerRadius={72}
-                            paddingAngle={3}
-                            stroke="none"
-                          >
-                            {categoryBreakdown.map((entry) => (
-                              <Cell key={entry.label} fill={entry.color} />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              backgroundColor: 'var(--chart-tooltip-bg)',
-                              borderColor: 'rgba(139,53,255,0.45)',
-                              borderRadius: '10px',
-                              color: 'var(--text-primary)',
-                              fontSize: '12px',
-                            }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
+                      <Suspense fallback={<div className="h-full w-full rounded-full bg-fill-subtle/40 animate-pulse" />}>
+                        <OverviewCategoryDonut data={categoryBreakdown} />
+                      </Suspense>
                       <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center font-display text-lg font-extrabold text-ink tabular-nums">
                         {formatNumber(categoryBreakdown.reduce((acc, c) => acc + c.value, 0))}
                         <span className="text-[10px] font-medium text-ink-subtle">total</span>
@@ -1103,16 +1026,9 @@ export const OverviewView: React.FC = () => {
                               <p className="text-[11px] font-semibold text-ink mb-1.5">{chartAtt.title}</p>
                             )}
                             <div className="h-[110px] w-full">
-                              <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={pts} accessibilityLayer>
-                                  <XAxis dataKey="label" fontSize={10} stroke="#A8B7D0" tickLine={false} axisLine={false} />
-                                  <Bar dataKey="primary" radius={[4, 4, 0, 0]}>
-                                    {pts.map((_, i) => (
-                                      <Cell key={i} fill={i % 2 === 0 ? '#087BFF' : '#8B35FF'} />
-                                    ))}
-                                  </Bar>
-                                </BarChart>
-                              </ResponsiveContainer>
+                              <Suspense fallback={<div className="h-full w-full rounded-lg bg-fill-subtle/40 animate-pulse" />}>
+                                <OverviewChatMiniBar points={pts as { label?: string; primary?: number; [key: string]: unknown }[]} />
+                              </Suspense>
                             </div>
                           </div>
                         );
