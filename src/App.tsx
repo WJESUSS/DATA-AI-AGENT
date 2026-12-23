@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
 import { AuthProvider } from './context/AuthContext';
@@ -8,50 +8,51 @@ import { Header } from './components/layout/Header';
 import { NewAnalysisModal } from './components/modals/NewAnalysisModal';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { Panel, SkeletonLine, ToastContainer } from './components/ui/Primitives';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const OverviewView = lazy(() =>
+const OverviewView = lazyWithRetry(() =>
   import('./components/views/OverviewView').then((m) => ({ default: m.OverviewView }))
 );
-const AnalysisWorkspaceView = lazy(() =>
+const AnalysisWorkspaceView = lazyWithRetry(() =>
   import('./components/views/AnalysisWorkspaceView').then((m) => ({ default: m.AnalysisWorkspaceView }))
 );
-const ImportDataView = lazy(() =>
+const ImportDataView = lazyWithRetry(() =>
   import('./components/views/ImportDataView').then((m) => ({ default: m.ImportDataView }))
 );
-const DataExplorerView = lazy(() =>
+const DataExplorerView = lazyWithRetry(() =>
   import('./components/views/DataExplorerView').then((m) => ({ default: m.DataExplorerView }))
 );
-const DatabaseView = lazy(() =>
+const DatabaseView = lazyWithRetry(() =>
   import('./components/views/DatabaseView').then((m) => ({ default: m.DatabaseView }))
 );
-const ChatView = lazy(() =>
+const ChatView = lazyWithRetry(() =>
   import('./components/views/ChatView').then((m) => ({ default: m.ChatView }))
 );
-const AnalysisProcessView = lazy(() =>
+const AnalysisProcessView = lazyWithRetry(() =>
   import('./components/views/AnalysisProcessView').then((m) => ({ default: m.AnalysisProcessView }))
 );
-const SqlView = lazy(() =>
+const SqlView = lazyWithRetry(() =>
   import('./components/views/SqlView').then((m) => ({ default: m.SqlView }))
 );
-const PythonView = lazy(() =>
+const PythonView = lazyWithRetry(() =>
   import('./components/views/PythonView').then((m) => ({ default: m.PythonView }))
 );
-const DashboardsView = lazy(() =>
+const DashboardsView = lazyWithRetry(() =>
   import('./components/views/DashboardsView').then((m) => ({ default: m.DashboardsView }))
 );
-const ReportsView = lazy(() =>
+const ReportsView = lazyWithRetry(() =>
   import('./components/views/ReportsView').then((m) => ({ default: m.ReportsView }))
 );
-const HistoryView = lazy(() =>
+const HistoryView = lazyWithRetry(() =>
   import('./components/views/HistoryView').then((m) => ({ default: m.HistoryView }))
 );
-const SettingsView = lazy(() =>
+const SettingsView = lazyWithRetry(() =>
   import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
-const AICenterView = lazy(() =>
+const AICenterView = lazyWithRetry(() =>
   import('./components/views/AICenterView').then((m) => ({ default: m.AICenterView }))
 );
-const AIConfigView = lazy(() =>
+const AIConfigView = lazyWithRetry(() =>
   import('./components/views/AIConfigView').then((m) => ({ default: m.AIConfigView }))
 );
 
@@ -129,7 +130,12 @@ const WorkspaceContent: React.FC = () => {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             >
-              <Suspense fallback={<ViewFallback />}>{renderView()}</Suspense>
+              <ErrorBoundary
+                key={activeRoute === 'multi_ai' ? 'ai_center' : activeRoute}
+                variant="inline"
+              >
+                <Suspense fallback={<ViewFallback />}>{renderView()}</Suspense>
+              </ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </main>
