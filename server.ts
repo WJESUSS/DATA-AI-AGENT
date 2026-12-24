@@ -1701,6 +1701,15 @@ api.post('/db/connections', requireAdminForPrivilegedDbPermissions, async (req: 
       return;
     }
 
+    const existingConnections = readConnectionsFile(sessionDir);
+    const existingByName = existingConnections.find(
+      (c) => c.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (existingByName) {
+      res.json({ ok: true, connection: toPublicConnection(existingByName) });
+      return;
+    }
+
     const permissions = sanitizeDbPermissions(req.body?.permissions);
     const allowedTables = Array.isArray(req.body?.allowedTables)
       ? req.body.allowedTables.filter((t: unknown): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 200)

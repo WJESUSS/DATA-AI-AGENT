@@ -7166,6 +7166,14 @@ api.post("/db/connections", requireAdminForPrivilegedDbPermissions, async (req, 
       res.status(400).json({ ok: false, error: "Porta inv\xE1lida. Informe um valor entre 1 e 65535." });
       return;
     }
+    const existingConnections = readConnectionsFile(sessionDir);
+    const existingByName = existingConnections.find(
+      (c) => c.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (existingByName) {
+      res.json({ ok: true, connection: toPublicConnection(existingByName) });
+      return;
+    }
     const permissions = sanitizeDbPermissions(req.body?.permissions);
     const allowedTables = Array.isArray(req.body?.allowedTables) ? req.body.allowedTables.filter((t) => typeof t === "string" && t.trim().length > 0).slice(0, 200) : [];
     const now = (/* @__PURE__ */ new Date()).toISOString();
