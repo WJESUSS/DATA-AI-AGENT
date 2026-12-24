@@ -121,6 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCloudSyncing(true);
       setAuthError(null);
       try {
+        const itemsPromise = listWorkspaceItems(firebaseUser.uid);
         let profile = await fetchUserProfile(firebaseUser.uid);
         if (!profile) {
           const currentSettings = settingsRef.current;
@@ -151,7 +152,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
 
-        const items = await listWorkspaceItems(firebaseUser.uid);
+        const items = await itemsPromise;
 
         setCloudProfile(profile);
         setCloudItems(items);

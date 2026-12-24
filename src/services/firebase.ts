@@ -35,6 +35,14 @@ function getFirestoreClient(): Promise<FirestoreClient> {
 }
 
 /**
+ * Carrega antecipadamente o módulo firebase/firestore para que os dados da
+ * nuvem (perfil, workspace items) não fiquem bloqueados no primeiro acesso.
+ */
+export function preloadFirestore(): void {
+  void getFirestoreClient();
+}
+
+/**
  * Header Authorization com o ID Token da conta logada (vazio quando anônimo).
  * O backend usa o token para isolar os dados por uid.
  */
