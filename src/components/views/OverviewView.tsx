@@ -29,10 +29,38 @@ import { fetchSqlHistory, listDbConnections } from '../../services/databaseApi';
 import { fetchPythonHistory } from '../../services/pythonApi';
 import { listExecutiveReports } from '../../services/reportsApi';
 import { sendChatMessageToGemini } from '../../services/chatApi';
+import { loadFromStorage, saveToStorage } from '../../services/storage';
 import { ActivityItem, AnalysisTrace, ChatMessage, PublicDbConnection } from '../../types/platform';
 import { formatCompactNumber, formatNumber, formatRelativeTime } from '../../utils/formatters';
-import heroRobotBackdrop from '../../assets/images/orange_robot_hero_1798486772758.jpg';
-import robotAvatar from '../../assets/images/orange_robot_avatar_1798486773249.jpg';
+import heroRobotBackdrop from '../../assets/images/orange_robot_hero_1798486772758.webp';
+import robotAvatar from '../../assets/images/orange_robot_avatar_1798486773249.webp';
+
+interface OverviewLiveStats {
+  sqlCount: number;
+  aiTracesCount: number;
+  pythonCount: number;
+  reportsCount: number;
+  avgDurationSec: number;
+  loaded: boolean;
+}
+
+interface OverviewLiveCache {
+  stats: OverviewLiveStats;
+  activities: ActivityItem[];
+  dbConnections: PublicDbConnection[];
+  traces: AnalysisTrace[];
+  cachedAt: string;
+}
+
+const OVERVIEW_CACHE_KEY = 'overview_live_cache';
+const EMPTY_LIVE_STATS: OverviewLiveStats = {
+  sqlCount: 0,
+  aiTracesCount: 0,
+  pythonCount: 0,
+  reportsCount: 0,
+  avgDurationSec: 0,
+  loaded: false,
+};
 
 const OverviewEvolutionChart = lazy(() =>
   import('../charts/OverviewCharts').then((m) => ({ default: m.OverviewEvolutionChart }))
@@ -211,17 +239,20 @@ export const OverviewView: React.FC = () => {
   const [period, setPeriod] = useState<PeriodKey>('7d');
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
-  const [dbConnections, setDbConnections] = useState<PublicDbConnection[]>([]);
-  const [traces, setTraces] = useState<AnalysisTrace[]>([]);
-  const [liveStats, setLiveStats] = useState({
-    sqlCount: 0,
-    aiTracesCount: 0,
-    pythonCount: 0,
-    reportsCount: 0,
-    avgDurationSec: 0,
-    loaded: false,
-  });
-  const [liveActivities, setLiveActivities] = useState<ActivityItem[]>([]);
+  const initialCache = useMemo(
+    () => loadFromStorage<OverviewLiveCache | null>(OVERVIEW_CACHE_KEY, null),
+    []
+  );
+  const [dbConnections, setDbConnections] = useState<PublicDbConnection[]>(
+    () => initialCache?.dbConnections ?? []
+  );
+  const [traces, setTraces] = useState<AnalysisTrace[]>(() => initialCache?.traces ?? []);
+  const [liveStats, setLiveStats] = useState<OverviewLiveStats>(
+    () => initialCache?.stats ?? EMPTY_LIVE_STATS
+  );
+  const [liveActivities, setLiveActivities] = useState<ActivityItem[]>(
+    () => initialCache?.activities ?? []
+  );
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -229,73 +260,114 @@ export const OverviewView: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([
-      fetchSqlHistory(),
-      fetchAgentTraces(),
-      fetchPythonHistory(),
-      listExecutiveReports(),
-      listDbConnections(),
-    ]).then(([sqlRes, traceRes, pyRes, repRes, dbRes]) => {
-      if (!active) return;
-      const sqlList = sqlRes.status === 'fulfilled' ? sqlRes.value : [];
-      const traceList = traceRes.status === 'fulfilled' ? traceRes.value : [];
-      const pyList = pyRes.status === 'fulfilled' ? pyRes.value : [];
-      const repList = repRes.status === 'fulfilled' ? repRes.value : [];
-      const dbList = dbRes.status === 'fulfilled' ? dbRes.value : [];
+    const loadSummary = () => {
+      Promise.allSettled([
+        fetchSqlHistory(),
+        fetchAgentTraces(),
+        fetchPythonHistory(),
+        listExecutiveReports(),
+        listDbConnections(),
+      ]).then(([sqlRes, traceRes, pyRes, repRes, dbRes]) => {
+        if (!active) return;
+        const sqlList = sqlRes.status === 'fulfilled' ? sqlRes.value : [];
+        const traceList = traceRes.status === 'fulfilled' ? traceRes.value : [];
+        const pyList = pyRes.status === 'fulfilled' ? pyRes.value : [];
+        const repList = repRes.status === 'fulfilled' ? repRes.value : [];
+        const dbList = dbRes.status === 'fulfilled' ? dbRes.value : [];
 
-      setTraces(traceList);
-      setDbConnections(dbList);
+        const totalDur = traceList.reduce((acc, t) => acc + (t.totalDurationMs || 0), 0);
+        const avgSec = traceList.length > 0 ? totalDur / traceList.length / 1000 : 0;
 
-      const totalDur = traceList.reduce((acc, t) => acc + (t.totalDurationMs || 0), 0);
-      const avgSec = traceList.length > 0 ? totalDur / traceList.length / 1000 : 0;
+        const nextStats: OverviewLiveStats = {
+          sqlCount: sqlList.length,
+          aiTracesCount: traceList.length,
+          pythonCount: pyList.length,
+          reportsCount: repList.length,
+          avgDurationSec: avgSec,
+          loaded: true,
+        };
 
-      setLiveStats({
-        sqlCount: sqlList.length,
-        aiTracesCount: traceList.length,
-        pythonCount: pyList.length,
-        reportsCount: repList.length,
-        avgDurationSec: avgSec,
-        loaded: true,
+        const merged: ActivityItem[] = [
+          ...traceList.slice(0, 5).map((t) => ({
+            id: `ov_tr_${t.id}`,
+            type: 'analysis' as const,
+            title: t.question.slice(0, 64),
+            description: `${t.datasetName || 'Sessão'} · ${(t.totalDurationMs / 1000).toFixed(1)}s`,
+            timestamp: t.createdAt,
+            route: 'process' as const,
+          })),
+          ...sqlList.slice(0, 4).map((s) => ({
+            id: `ov_sql_${s.id}`,
+            type: 'sql' as const,
+            title: s.title || 'Consulta SQL executada',
+            description: `${s.sourceName} · ${s.rowCount} linha(s)`,
+            timestamp: s.executedAt,
+            route: 'sql' as const,
+          })),
+          ...pyList.slice(0, 3).map((p) => ({
+            id: `ov_py_${p.id}`,
+            type: 'python' as const,
+            title: p.title || 'Execução Python',
+            description: `${p.datasetName || 'Sem base'} · ${p.executionMs} ms`,
+            timestamp: p.executedAt,
+            route: 'python' as const,
+          })),
+          ...repList.slice(0, 3).map((r) => ({
+            id: `ov_rep_${r.id}`,
+            type: 'report' as const,
+            title: `Relatório: ${r.title}`,
+            description: `${r.datasetName} · ${r.category}`,
+            timestamp: r.createdAt,
+            route: 'reports' as const,
+          })),
+        ];
+
+        const compactTraces = traceList.slice(0, 7);
+        setTraces(compactTraces);
+        setDbConnections(dbList);
+        setLiveStats(nextStats);
+        setLiveActivities(merged);
+
+        // Só atualiza cache local se ao menos uma chamada retornou dados reais do servidor
+        const anyFulfilled =
+          sqlRes.status === 'fulfilled' ||
+          traceRes.status === 'fulfilled' ||
+          pyRes.status === 'fulfilled' ||
+          repRes.status === 'fulfilled' ||
+          dbRes.status === 'fulfilled';
+        if (anyFulfilled) {
+          saveToStorage<OverviewLiveCache>(OVERVIEW_CACHE_KEY, {
+            stats: nextStats,
+            activities: merged,
+            dbConnections: dbList,
+            traces: compactTraces.map((t) => ({ ...t, steps: [] })),
+            cachedAt: new Date().toISOString(),
+          });
+        }
       });
+    };
 
-      const merged: ActivityItem[] = [
-        ...traceList.slice(0, 5).map((t) => ({
-          id: `ov_tr_${t.id}`,
-          type: 'analysis' as const,
-          title: t.question.slice(0, 64),
-          description: `${t.datasetName || 'Sessão'} · ${(t.totalDurationMs / 1000).toFixed(1)}s`,
-          timestamp: t.createdAt,
-          route: 'process' as const,
-        })),
-        ...sqlList.slice(0, 4).map((s) => ({
-          id: `ov_sql_${s.id}`,
-          type: 'sql' as const,
-          title: s.title || 'Consulta SQL executada',
-          description: `${s.sourceName} · ${s.rowCount} linha(s)`,
-          timestamp: s.executedAt,
-          route: 'sql' as const,
-        })),
-        ...pyList.slice(0, 3).map((p) => ({
-          id: `ov_py_${p.id}`,
-          type: 'python' as const,
-          title: p.title || 'Execução Python',
-          description: `${p.datasetName || 'Sem base'} · ${p.executionMs} ms`,
-          timestamp: p.executedAt,
-          route: 'python' as const,
-        })),
-        ...repList.slice(0, 3).map((r) => ({
-          id: `ov_rep_${r.id}`,
-          type: 'report' as const,
-          title: `Relatório: ${r.title}`,
-          description: `${r.datasetName} · ${r.category}`,
-          timestamp: r.createdAt,
-          route: 'reports' as const,
-        })),
-      ];
-      setLiveActivities(merged);
-    });
+    // Agenda a busca secundária logo após o primeiro paint para resposta imediata no celular
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let timerId: number | undefined;
+    let idleId: number | undefined;
+    if (typeof win.requestIdleCallback === 'function') {
+      idleId = win.requestIdleCallback(loadSummary, { timeout: 500 });
+    } else {
+      timerId = window.setTimeout(loadSummary, 80);
+    }
+
     return () => {
       active = false;
+      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      }
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
     };
   }, []);
 

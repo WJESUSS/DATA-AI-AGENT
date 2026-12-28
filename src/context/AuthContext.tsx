@@ -8,7 +8,6 @@ import {
   saveWorkspaceItem,
   signInWithGooglePopup,
   signOutFirebase,
-  testConnection,
   upsertUserProfile,
   type CloudUserProfile,
   type CloudUserProfilePatch,
@@ -96,19 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   hasDemoRef.current = hasDemoData;
 
   useEffect(() => {
-    let active = true;
-    if (!user) {
-      setCloudOnline(true);
-      return () => {
-        active = false;
-      };
-    }
-    void testConnection().then((ok) => {
-      if (active) setCloudOnline(ok);
-    });
-    return () => {
-      active = false;
-    };
+    if (!user) setCloudOnline(true);
   }, [user]);
 
   const hydrateFromCloud = useCallback(
@@ -156,6 +143,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setCloudProfile(profile);
         setCloudItems(items);
+        setCloudOnline(true);
         setLastSyncedAt(new Date().toISOString());
 
         if (applyToLocal) {
@@ -177,6 +165,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }, 120);
         }
       } catch (error) {
+        setCloudOnline(false);
         setAuthError(
           error instanceof Error
             ? 'Não foi possível sincronizar seus dados na nuvem neste momento.'

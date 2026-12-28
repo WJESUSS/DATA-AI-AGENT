@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { usePlatform } from '../../context/PlatformContext';
-import darkBackdrop from '../../assets/images/orange_dark_backdrop_1798485733526.jpg';
+import darkBackdrop from '../../assets/images/orange_dark_backdrop_1798485733526.webp';
 import lightBackdrop from '../../assets/images/elegant_light_backdrop_1797944087808.webp';
 
 /**
  * Fundo executivo obsidiana com iluminação âmbar discreta no Dark Mode
  * e superfícies foscas quentes no Light Mode.
+ * Usa gradientes radiais puros (sem blur CSS) para manter fluidez no celular.
  */
 export const AmbientBackdrop: React.FC = () => {
   const { theme } = usePlatform();
@@ -34,22 +35,15 @@ export const AmbientBackdrop: React.FC = () => {
         />
       )}
 
-      {/* Halos quentes ultra-sutis para profundidade silenciosa */}
+      {/* Halos quentes ultra-sutis via radial-gradient puro (custo zero de blur na GPU) */}
       {isDark && (
-        <>
-          <div
-            className="absolute -top-[22%] left-[8%] w-[46vw] h-[46vw] max-w-[700px] max-h-[700px] rounded-full blur-[150px] opacity-[0.13]"
-            style={{
-              background: 'radial-gradient(circle, #FF8A00 0%, rgba(255,138,0,0) 70%)',
-            }}
-          />
-          <div
-            className="absolute top-[10%] right-[0%] w-[42vw] h-[42vw] max-w-[640px] max-h-[640px] rounded-full blur-[155px] opacity-[0.09]"
-            style={{
-              background: 'radial-gradient(circle, #FFC247 0%, rgba(255,194,71,0) 70%)',
-            }}
-          />
-        </>
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 46% 42% at 22% 4%, rgba(255,138,0,0.12) 0%, rgba(255,138,0,0) 70%), radial-gradient(ellipse 42% 38% at 88% 22%, rgba(255,194,71,0.08) 0%, rgba(255,194,71,0) 70%)',
+          }}
+        />
       )}
 
       {/* Scrim calibrado para máxima nitidez */}
