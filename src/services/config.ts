@@ -1,4 +1,4 @@
-import avatarDataAgent from '../assets/images/data-agente-128.png';
+import avatarDataAgent from '../assets/images/data-agente-orange-128.png';
 
 /**
  * Configuração de integração da plataforma DATA AI AGENT.
