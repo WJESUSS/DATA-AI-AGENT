@@ -173,7 +173,7 @@ export const MetricsGlossaryPanel: React.FC = () => {
             type="checkbox"
             checked={includeArchived}
             onChange={(e) => setIncludeArchived(e.target.checked)}
-            className="accent-[#3478F6]"
+            className="accent-[#FF8A00]"
           />
           Mostrar arquivadas
         </label>

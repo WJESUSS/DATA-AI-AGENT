@@ -2,7 +2,7 @@ import React, { Suspense } from 'react';
 import type { BiChartCardProps } from './BiChartCard';
 import { BiChartType } from '../../types/platform';
 
-export const BI_COLORS = ['#3478F6', '#8855FF', '#00D9FF', '#20D6A0', '#7651D6', '#5590FF'];
+export const BI_COLORS = ['#FF8A00', '#FFC247', '#60A5FA', '#22C55E', '#E07A00', '#A3A3A3'];
 
 export const BI_CHART_TYPE_LABELS: Record<BiChartType, string> = {
   bar: 'Barras',

@@ -19,8 +19,8 @@ import { ChartPoint } from '../../types/platform';
 import { usePlatform } from '../../context/PlatformContext';
 import { formatCompactNumber, formatNumber } from '../../utils/formatters';
 
-export const DARK_SERIES_COLORS = ['#4686FF', '#8B65F5', '#22D3EE', '#20D6A0', '#A78BFA', '#60A5FA'];
-export const LIGHT_SERIES_COLORS = ['#2F6FED', '#6D4CC9', '#0082A0', '#059669', '#7C3AED', '#3B82F6'];
+export const DARK_SERIES_COLORS = ['#FF8A00', '#FFC247', '#60A5FA', '#22C55E', '#A78BFA', '#A3A3A3'];
+export const LIGHT_SERIES_COLORS = ['#C96200', '#D98A00', '#2563EB', '#15803D', '#7C3AED', '#525252'];
 const SERIES_COLORS = DARK_SERIES_COLORS;
 
 export interface ChartTooltipPayloadItem {
@@ -46,7 +46,7 @@ export const ThemeChartTooltip: React.FC<{
             <span className="flex items-center gap-1.5 text-ink-muted">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color || '#3478F6' }}
+                style={{ backgroundColor: entry.color || '#FF8A00' }}
               />
               {entry.name}
             </span>
@@ -65,10 +65,10 @@ function useChartTheme() {
   const isDark = theme === 'dark';
   return {
     isDark,
-    gridColor: isDark ? 'rgba(170,179,208,0.10)' : 'rgba(23,28,50,0.08)',
-    axisColor: isDark ? '#94A3B8' : '#64748B',
-    dotStroke: isDark ? '#080D19' : '#FFFFFF',
-    cursorFill: isDark ? 'rgba(52,120,246,0.10)' : 'rgba(52,120,246,0.08)',
+    gridColor: isDark ? 'rgba(245,245,245,0.075)' : 'rgba(20,20,20,0.08)',
+    axisColor: isDark ? '#A3A3A3' : '#525252',
+    dotStroke: isDark ? '#171717' : '#FFFFFF',
+    cursorFill: isDark ? 'rgba(255,138,0,0.10)' : 'rgba(201,98,0,0.08)',
     colors: isDark ? DARK_SERIES_COLORS : LIGHT_SERIES_COLORS,
   };
 }
@@ -86,7 +86,7 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
   secondaryLabel,
   height = 260,
 }) => {
-  const { isDark, gridColor, axisColor, dotStroke } = useChartTheme();
+  const { isDark, gridColor, axisColor, dotStroke, colors } = useChartTheme();
   const gradId = React.useId().replace(/:/g, '');
   const gradId2 = `${gradId}_2`;
 
@@ -96,12 +96,12 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
         <AreaChart data={data} margin={{ top: 8, right: 12, left: -10, bottom: 0 }} accessibilityLayer>
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#3478F6" stopOpacity={isDark ? 0.34 : 0.24} />
-              <stop offset="95%" stopColor="#3478F6" stopOpacity={0} />
+              <stop offset="5%" stopColor={colors[0]} stopOpacity={isDark ? 0.34 : 0.24} />
+              <stop offset="95%" stopColor={colors[0]} stopOpacity={0} />
             </linearGradient>
             <linearGradient id={gradId2} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#8855FF" stopOpacity={isDark ? 0.30 : 0.22} />
-              <stop offset="95%" stopColor="#8855FF" stopOpacity={0} />
+              <stop offset="5%" stopColor={colors[2]} stopOpacity={isDark ? 0.26 : 0.18} />
+              <stop offset="95%" stopColor={colors[2]} stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
@@ -124,20 +124,20 @@ export const AnalyticsAreaChart: React.FC<ChartProps> = ({
             type="monotone"
             dataKey="primary"
             name={primaryLabel}
-            stroke="#3478F6"
+            stroke={colors[0]}
             strokeWidth={2.2}
             fill={`url(#${gradId})`}
-            activeDot={{ r: 4, fill: '#3478F6', stroke: dotStroke, strokeWidth: 2 }}
+            activeDot={{ r: 4, fill: colors[0], stroke: dotStroke, strokeWidth: 2 }}
           />
           {secondaryLabel && (
             <Area
               type="monotone"
               dataKey="secondary"
               name={secondaryLabel}
-              stroke="#8855FF"
+              stroke={colors[2]}
               strokeWidth={2.2}
               fill={`url(#${gradId2})`}
-              activeDot={{ r: 4, fill: '#8855FF', stroke: dotStroke, strokeWidth: 2 }}
+              activeDot={{ r: 4, fill: colors[2], stroke: dotStroke, strokeWidth: 2 }}
             />
           )}
         </AreaChart>
@@ -152,7 +152,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
   secondaryLabel,
   height = 260,
 }) => {
-  const { gridColor, axisColor, cursorFill } = useChartTheme();
+  const { gridColor, axisColor, cursorFill, colors } = useChartTheme();
 
   return (
     <div style={{ width: '100%', height }}>
@@ -177,7 +177,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
           <Bar
             dataKey="primary"
             name={primaryLabel}
-            fill="#3478F6"
+            fill={colors[0]}
             radius={[5, 5, 0, 0]}
             maxBarSize={42}
           />
@@ -185,7 +185,7 @@ export const AnalyticsBarChart: React.FC<ChartProps> = ({
             <Bar
               dataKey="secondary"
               name={secondaryLabel}
-              fill="#8855FF"
+              fill={colors[2]}
               radius={[5, 5, 0, 0]}
               maxBarSize={42}
             />

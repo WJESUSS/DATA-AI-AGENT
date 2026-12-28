@@ -834,7 +834,7 @@ export const ChatView: React.FC = () => {
                 e.preventDefault();
                 handleSend();
               }}
-              className="flex items-end gap-2.5 p-1.5 rounded-xl bg-surface-inset border border-line focus-within:border-brand-blue/55 focus-within:shadow-[0_0_24px_-10px_rgba(52,120,246,0.55)] transition-[border-color,box-shadow]"
+              className="flex items-end gap-2.5 p-1.5 rounded-xl bg-surface-inset border border-line focus-within:border-brand-orange/45 focus-within:ring-2 focus-within:ring-brand-orange/12 transition-[border-color,box-shadow]"
             >
               <textarea
                 rows={1}

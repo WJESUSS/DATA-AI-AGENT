@@ -53,9 +53,9 @@ export const Button: React.FC<ButtonProps> = ({
     'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/50 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.985]';
 
   const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-    primary: 'neon-btn font-semibold',
+    primary: 'neon-btn font-bold text-[#0B0B0B]',
     secondary:
-      'bg-card text-ink border border-line hover:bg-surface-hover hover:border-line-strong hover:shadow-[0_6px_18px_-10px_rgba(52,120,246,0.45)] backdrop-blur-md',
+      'bg-card text-ink border border-line hover:bg-surface-hover hover:border-line-strong backdrop-blur-md',
     ghost:
       'bg-transparent text-ink-muted hover:text-ink hover:bg-fill-subtle',
     danger:
@@ -190,7 +190,7 @@ export const StatCard: React.FC<{
           {value}
         </span>
         {delta && (
-          <span className="text-xs font-medium text-brand-blue tabular-nums whitespace-nowrap">
+          <span className="text-xs font-semibold text-brand-cyan tabular-nums whitespace-nowrap">
             {delta}
           </span>
         )}

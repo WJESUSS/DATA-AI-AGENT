@@ -60,20 +60,20 @@ export const BrandLogo: React.FC<{ compact?: boolean; stacked?: boolean }> = ({
     <div
       className={`${
         stacked ? 'w-11 h-11' : 'w-8 h-8'
-      } rounded-xl bg-gradient-to-br from-[#00D9FF]/20 via-[#087BFF]/25 to-[#8B35FF]/25 border border-[#00D9FF]/45 flex items-center justify-center shrink-0 shadow-[0_0_22px_-6px_rgba(0,217,255,0.6)]`}
+      } rounded-xl bg-gradient-to-br from-[#FF8A00]/16 via-[#FFB02E]/10 to-[#FFC247]/8 border border-[#FF8A00]/32 flex items-center justify-center shrink-0`}
     >
       <svg
-        width={stacked ? '26' : '18'}
-        height={stacked ? '26' : '18'}
+        width={stacked ? '24' : '17'}
+        height={stacked ? '24' : '17'}
         viewBox="0 0 32 32"
         fill="none"
         aria-hidden="true"
       >
         <defs>
           <linearGradient id="logoTriGrad" x1="4" y1="26" x2="28" y2="6" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#00D9FF" />
-            <stop offset="55%" stopColor="#087BFF" />
-            <stop offset="100%" stopColor="#8B35FF" />
+            <stop offset="0%" stopColor="#FF8A00" />
+            <stop offset="55%" stopColor="#FFB02E" />
+            <stop offset="100%" stopColor="#FFC247" />
           </linearGradient>
         </defs>
         <path
@@ -82,7 +82,7 @@ export const BrandLogo: React.FC<{ compact?: boolean; stacked?: boolean }> = ({
         />
         <path
           d="M11.5 22.5L20.5 18.5"
-          stroke="#020817"
+          stroke="#0E0E0E"
           strokeWidth="2.2"
           strokeLinecap="round"
         />
@@ -121,11 +121,11 @@ const SidebarNavItem: React.FC<{
   const Icon = item.icon;
   const isPrimary = variant === 'primary';
   const activeClass = isPrimary
-    ? 'bg-gradient-to-r from-[#DCEBFF] via-[#EAF2FF] to-[#F5F8FF] text-[#0B3B8C] font-semibold border border-[#087BFF]/40 shadow-[0_6px_18px_-12px_rgba(8,123,255,0.45)] dark:from-[#087BFF]/45 dark:via-[#087BFF]/22 dark:to-[#00D9FF]/10 dark:text-ink dark:border-[#00D9FF]/55 dark:shadow-[0_0_22px_-10px_rgba(0,217,255,0.65)]'
-    : 'bg-gradient-to-r from-[#E3EEFF] to-[#F1E9FF] text-[#0B3B8C] font-medium border border-[#087BFF]/35 dark:from-[#087BFF]/35 dark:to-[#8B35FF]/15 dark:text-ink dark:border-[#00D9FF]/45';
+    ? 'bg-gradient-to-r from-[#FF8A00]/14 via-[#FF8A00]/8 to-transparent text-[#9A4A00] font-semibold border border-[#C96200]/28 dark:from-[#FF8A00]/15 dark:via-[#FF8A00]/6 dark:to-transparent dark:text-ink dark:border-[#FF8A00]/32'
+    : 'bg-[#FF8A00]/10 text-[#9A4A00] font-medium border border-[#C96200]/22 dark:bg-[#FF8A00]/12 dark:text-ink dark:border-[#FF8A00]/26';
   const activeIconClass = isPrimary
-    ? 'text-[#0057C2] dark:text-white'
-    : 'text-[#0057C2] dark:text-brand-cyan';
+    ? 'text-[#C96200] dark:text-[#FF8A00]'
+    : 'text-[#C96200] dark:text-[#FFB02E]';
 
   return (
     <li>
@@ -143,6 +143,12 @@ const SidebarNavItem: React.FC<{
             : 'text-ink-muted hover:text-ink hover:bg-fill-hover border border-transparent'
         }`}
       >
+        {isActive && !collapsed && (
+          <span
+            aria-hidden="true"
+            className="absolute left-0 top-2 bottom-2 w-[2.5px] rounded-full bg-[#C96200] dark:bg-[#FF8A00]"
+          />
+        )}
         <Icon
           aria-hidden="true"
           className={`${
@@ -267,15 +273,10 @@ export const Sidebar: React.FC = () => {
     <>
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 z-20 bg-sidebar backdrop-blur-2xl border-r border-line transition-[width] duration-200 ease-out shadow-[4px_0_32px_-16px_rgba(0,217,255,0.28)] ${
+        className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 z-20 bg-sidebar backdrop-blur-2xl border-r border-line transition-[width] duration-200 ease-out ${
           sidebarCollapsed ? 'w-[74px]' : 'w-[244px]'
         }`}
       >
-        {/* Top glowing edge line */}
-        <div
-          className="pointer-events-none absolute right-0 inset-y-0 w-px bg-gradient-to-b from-transparent via-[#00D9FF]/45 to-[#8B35FF]/40"
-          aria-hidden="true"
-        />
 
         <div
           className={`flex flex-col items-center border-b border-line shrink-0 relative ${
@@ -311,22 +312,18 @@ export const Sidebar: React.FC = () => {
           ) : (
             <>
               {/* Card de Plano / Recursos Pro */}
-              <div className="relative overflow-hidden rounded-2xl p-3.5 text-center border border-[#8B35FF]/45 bg-gradient-to-b from-[#087BFF]/18 via-[#10213D]/90 to-[#641BFF]/24 shadow-[0_0_24px_-10px_rgba(139,53,255,0.5)]">
-                <div
-                  className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-24 h-16 rounded-full bg-[#00D9FF]/25 blur-2xl"
-                  aria-hidden="true"
-                />
-                <Crown className="relative w-5 h-5 mx-auto text-[#FFB020] drop-shadow-[0_0_8px_rgba(255,176,32,0.65)]" />
-                <p className="relative mt-1.5 text-xs font-bold text-white">
+              <div className="relative overflow-hidden rounded-2xl p-3.5 text-center border border-line bg-surface-elevated/90 dark:bg-gradient-to-b dark:from-[#222222] dark:to-[#151515] dark:border-[#FF8A00]/22">
+                <Crown className="relative w-5 h-5 mx-auto text-[#C96200] dark:text-[#FFC247]" aria-hidden="true" />
+                <p className="relative mt-1.5 text-xs font-bold text-ink">
                   Plano Pro
                 </p>
-                <p className="relative mt-0.5 text-[11px] text-[#CBD8EE] leading-snug">
+                <p className="relative mt-0.5 text-[11px] text-ink-muted leading-snug">
                   Multi-IA, SQL, Python e BI integrados
                 </p>
                 <button
                   type="button"
                   onClick={() => setActiveRoute('ai_config')}
-                  className="relative mt-2.5 w-full h-8 rounded-xl bg-gradient-to-r from-[#00C4F5] via-[#087BFF] to-[#8B35FF] text-white text-[11.5px] font-semibold hover:brightness-110 transition-[filter] shadow-[0_6px_18px_-6px_rgba(8,123,255,0.6)] cursor-pointer"
+                  className="neon-btn relative mt-2.5 w-full h-8 rounded-xl text-[11.5px] font-bold text-[#0B0B0B] transition-[background,box-shadow] cursor-pointer"
                 >
                   Configurar IA
                 </button>
@@ -354,7 +351,7 @@ export const Sidebar: React.FC = () => {
                     </span>
                   )}
                   <span
-                    className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#00E5A0] border-2 border-[#061126] shadow-[0_0_6px_#00E5A0]"
+                    className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-status-success border-2 border-card"
                     aria-hidden="true"
                   />
                 </span>

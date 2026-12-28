@@ -13,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { usePlatform } from '../../context/PlatformContext';
 import { formatCompactNumber } from '../../utils/formatters';
 
 export interface OverviewEvolutionPoint {
@@ -20,52 +21,60 @@ export interface OverviewEvolutionPoint {
   valor: number;
 }
 
-export const OverviewEvolutionChart: React.FC<{ data: OverviewEvolutionPoint[] }> = ({ data }) => (
-  <ResponsiveContainer width="100%" height="100%">
-    <AreaChart data={data} margin={{ top: 10, right: 12, left: -16, bottom: 0 }} accessibilityLayer>
-      <defs>
-        <linearGradient id="overviewCyanArea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="5%" stopColor="#00D9FF" stopOpacity={0.38} />
-          <stop offset="95%" stopColor="#087BFF" stopOpacity={0.02} />
-        </linearGradient>
-      </defs>
-      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-      <XAxis
-        dataKey="label"
-        stroke="var(--chart-axis)"
-        fontSize={11}
-        tickLine={false}
-        axisLine={false}
-      />
-      <YAxis
-        stroke="var(--chart-axis)"
-        fontSize={11}
-        tickLine={false}
-        axisLine={false}
-        tickFormatter={(v) => formatCompactNumber(Number(v))}
-      />
-      <Tooltip
-        contentStyle={{
-          backgroundColor: 'var(--chart-tooltip-bg)',
-          borderColor: 'var(--border-strong)',
-          borderRadius: '12px',
-          color: 'var(--text-primary)',
-          fontSize: '12px',
-        }}
-      />
-      <Area
-        type="monotone"
-        dataKey="valor"
-        name="Consultas / Valor"
-        stroke="#00D9FF"
-        strokeWidth={2.6}
-        fill="url(#overviewCyanArea)"
-        dot={{ r: 3.5, fill: '#00D9FF', stroke: 'var(--chart-dot-stroke)', strokeWidth: 2 }}
-        activeDot={{ r: 5.5, fill: 'var(--chart-dot-stroke)', stroke: '#00D9FF', strokeWidth: 2.5 }}
-      />
-    </AreaChart>
-  </ResponsiveContainer>
-);
+export const OverviewEvolutionChart: React.FC<{ data: OverviewEvolutionPoint[] }> = ({ data }) => {
+  const { theme } = usePlatform();
+  const isDark = theme === 'dark';
+  const stroke = isDark ? '#FF8A00' : '#C96200';
+  const stopEnd = isDark ? '#FFC247' : '#E07A00';
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <AreaChart data={data} margin={{ top: 10, right: 12, left: -16, bottom: 0 }} accessibilityLayer>
+        <defs>
+          <linearGradient id="overviewOrangeArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={stroke} stopOpacity={isDark ? 0.28 : 0.2} />
+            <stop offset="95%" stopColor={stopEnd} stopOpacity={0.01} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+        <XAxis
+          dataKey="label"
+          stroke="var(--chart-axis)"
+          fontSize={11}
+          tickLine={false}
+          axisLine={false}
+        />
+        <YAxis
+          stroke="var(--chart-axis)"
+          fontSize={11}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={(v) => formatCompactNumber(Number(v))}
+        />
+        <Tooltip
+          contentStyle={{
+            backgroundColor: 'var(--chart-tooltip-bg)',
+            borderColor: 'var(--border-strong)',
+            borderRadius: '12px',
+            color: 'var(--text-primary)',
+            fontSize: '12px',
+            boxShadow: '0 12px 32px -12px rgba(0,0,0,0.45)',
+          }}
+        />
+        <Area
+          type="monotone"
+          dataKey="valor"
+          name="Consultas / Valor"
+          stroke={stroke}
+          strokeWidth={2}
+          fill="url(#overviewOrangeArea)"
+          dot={{ r: 3, fill: stroke, stroke: 'var(--chart-dot-stroke)', strokeWidth: 2 }}
+          activeDot={{ r: 5, fill: 'var(--chart-dot-stroke)', stroke, strokeWidth: 2.25 }}
+        />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+};
 
 export interface OverviewCategoryPoint {
   label: string;
@@ -82,7 +91,7 @@ export const OverviewCategoryDonut: React.FC<{ data: OverviewCategoryPoint[] }> 
         nameKey="label"
         cx="50%"
         cy="50%"
-        innerRadius={48}
+        innerRadius={50}
         outerRadius={72}
         paddingAngle={3}
         stroke="none"
@@ -94,10 +103,11 @@ export const OverviewCategoryDonut: React.FC<{ data: OverviewCategoryPoint[] }> 
       <Tooltip
         contentStyle={{
           backgroundColor: 'var(--chart-tooltip-bg)',
-          borderColor: 'rgba(139,53,255,0.45)',
+          borderColor: 'var(--border-strong)',
           borderRadius: '10px',
           color: 'var(--text-primary)',
           fontSize: '12px',
+          boxShadow: '0 12px 32px -12px rgba(0,0,0,0.45)',
         }}
       />
     </PieChart>
@@ -106,15 +116,22 @@ export const OverviewCategoryDonut: React.FC<{ data: OverviewCategoryPoint[] }> 
 
 export const OverviewChatMiniBar: React.FC<{
   points: { label?: string; primary?: number; [key: string]: unknown }[];
-}> = ({ points }) => (
-  <ResponsiveContainer width="100%" height="100%">
-    <BarChart data={points} accessibilityLayer>
-      <XAxis dataKey="label" fontSize={10} stroke="#A8B7D0" tickLine={false} axisLine={false} />
-      <Bar dataKey="primary" radius={[4, 4, 0, 0]}>
-        {points.map((_, i) => (
-          <Cell key={i} fill={i % 2 === 0 ? '#087BFF' : '#8B35FF'} />
-        ))}
-      </Bar>
-    </BarChart>
-  </ResponsiveContainer>
-);
+}> = ({ points }) => {
+  const { theme } = usePlatform();
+  const isDark = theme === 'dark';
+  const primary = isDark ? '#FF8A00' : '#C96200';
+  const secondary = isDark ? '#FFC247' : '#D98A00';
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={points} accessibilityLayer>
+        <XAxis dataKey="label" fontSize={10} stroke="var(--chart-axis)" tickLine={false} axisLine={false} />
+        <Bar dataKey="primary" radius={[4, 4, 0, 0]}>
+          {points.map((_, i) => (
+            <Cell key={i} fill={i % 2 === 0 ? primary : secondary} />
+          ))}
+        </Bar>
+      </BarChart>
+    </ResponsiveContainer>
+  );
+};

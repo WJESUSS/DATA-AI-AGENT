@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import robotAvatar from '../../assets/images/ai_robot_avatar_1798025440147.jpg';
+import robotAvatar from '../../assets/images/orange_ai_avatar_1798485732632.jpg';
 
 interface AIChatMessageProps {
   role: 'user' | 'assistant';
@@ -46,14 +46,14 @@ export const AIChatMessage: React.FC<AIChatMessageProps> = ({
   if (role === 'user') {
     return (
       <div className="flex justify-end items-start gap-2.5">
-        <div className="max-w-[84%] sm:max-w-[74%] rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed bg-[#1D4ED8] text-white border border-blue-400/45 shadow-[0_10px_26px_-12px_rgba(52,120,246,0.55)] dark:bg-gradient-to-br dark:from-[#163B8A] dark:to-[#1E3A8A] dark:border-brand-blue/55">
-          <div className="flex items-center justify-between gap-3 mb-1 text-[11px] text-blue-100/80">
-            <span className="font-semibold text-white">{authorLabel || 'Você'}</span>
+        <div className="max-w-[84%] sm:max-w-[74%] rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed bg-[#1F1F1F] text-[#F5F5F5] border border-[#FF8A00]/28 shadow-[0_8px_22px_-14px_rgba(0,0,0,0.45)] dark:bg-gradient-to-br dark:from-[#262626] dark:to-[#1A1A1A] dark:border-[#FF8A00]/32">
+          <div className="flex items-center justify-between gap-3 mb-1 text-[11px] text-[#A3A3A3]">
+            <span className="font-semibold text-[#F5F5F5]">{authorLabel || 'Você'}</span>
             <span className="tabular-nums">{timestampLabel}</span>
           </div>
           {children}
         </div>
-        <div className="w-8 h-8 rounded-full shrink-0 mt-0.5 overflow-hidden border border-brand-cyan/50 shadow-[0_0_12px_-4px_var(--brand-cyan-glow)] bg-brand-blue-soft flex items-center justify-center text-[11px] font-bold text-ink">
+        <div className="w-8 h-8 rounded-full shrink-0 mt-0.5 overflow-hidden border border-brand-orange/45 bg-surface-elevated flex items-center justify-center text-[11px] font-bold text-ink">
           {avatarUrl && !imgErr ? (
             <img
               src={avatarUrl}
@@ -74,7 +74,7 @@ export const AIChatMessage: React.FC<AIChatMessageProps> = ({
 
   return (
     <div className="flex justify-start items-start gap-3">
-      <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#00D9FF]/50 shrink-0 mt-0.5 shadow-[0_0_16px_-4px_rgba(0,217,255,0.6)]">
+      <div className="w-8 h-8 rounded-xl overflow-hidden border border-[#FF8A00]/45 shrink-0 mt-0.5 bg-[#0D0D0D] shadow-[0_4px_14px_-6px_rgba(255,138,0,0.45)]">
         <img
           src={robotAvatar}
           alt=""

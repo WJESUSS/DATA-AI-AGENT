@@ -73,7 +73,7 @@ export const DataChart: React.FC<DataChartProps> = ({
           <span className="flex items-center gap-2">
             <span
               className="w-2.5 h-0.5 rounded-full"
-              style={{ backgroundColor: type === 'line' ? '#3478F6' : colors[0] }}
+              style={{ backgroundColor: colors[0] }}
             />
             {primaryLabel}
           </span>

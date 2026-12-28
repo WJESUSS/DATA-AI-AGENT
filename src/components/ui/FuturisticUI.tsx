@@ -8,20 +8,20 @@ import { formatRelativeTime } from '../../utils/formatters';
 export type FuturisticAccent = 'cyan' | 'blue' | 'violet' | 'success' | 'amber' | 'neutral';
 
 const ACCENT_TOP_LINE: Record<FuturisticAccent, string> = {
-  cyan: 'from-brand-cyan/90 via-brand-blue/40 to-transparent',
-  blue: 'from-brand-blue/90 via-brand-purple/40 to-transparent',
-  violet: 'from-brand-purple/90 via-brand-blue/40 to-transparent',
-  success: 'from-status-success/90 via-brand-cyan/40 to-transparent',
-  amber: 'from-amber-400/90 via-orange-400/35 to-transparent',
-  neutral: 'from-line-strong/40 via-line to-transparent',
+  cyan: 'from-brand-orange/60 via-brand-gold/25 to-transparent',
+  blue: 'from-brand-orange-light/55 via-brand-gold/20 to-transparent',
+  violet: 'from-brand-gold/55 via-brand-orange/20 to-transparent',
+  success: 'from-status-success/55 via-transparent to-transparent',
+  amber: 'from-amber-400/55 via-orange-400/20 to-transparent',
+  neutral: 'from-line-strong/30 via-line to-transparent',
 };
 
 const ACCENT_CORNER_GLOW: Record<FuturisticAccent, string> = {
-  cyan: 'bg-brand-cyan/18',
-  blue: 'bg-brand-blue/18',
-  violet: 'bg-brand-purple/18',
-  success: 'bg-status-success/16',
-  amber: 'bg-amber-400/16',
+  cyan: 'bg-brand-orange/8',
+  blue: 'bg-brand-orange-light/8',
+  violet: 'bg-brand-gold/8',
+  success: 'bg-status-success/8',
+  amber: 'bg-amber-400/8',
   neutral: 'bg-transparent',
 };
 
@@ -97,7 +97,7 @@ export const NeonButton: React.FC<ActionBtnProps> = ({
 }) => (
   <button
     disabled={disabled || loading}
-    className={`neon-btn inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
+    className={`neon-btn inline-flex items-center justify-center gap-2 font-bold text-[#0B0B0B] rounded-xl transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
     {...props}
   >
     {loading && (
@@ -121,7 +121,7 @@ export const GradientButton: React.FC<ActionBtnProps> = ({
 }) => (
   <button
     disabled={disabled || loading}
-    className={`gradient-btn inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
+    className={`gradient-btn inline-flex items-center justify-center gap-2 font-bold text-[#0B0B0B] rounded-xl transition-[color,background-color,border-color,box-shadow,transform] duration-200 whitespace-nowrap shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple/60 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98] ${BTN_SIZES[size]} ${className}`}
     {...props}
   >
     {loading && (
@@ -136,11 +136,11 @@ export const GradientButton: React.FC<ActionBtnProps> = ({
 
 /* ---------- MetricCard ---------- */
 const METRIC_ICON_BG: Record<FuturisticAccent, string> = {
-  cyan: 'bg-brand-cyan/15 border-brand-cyan/45 text-brand-cyan shadow-[0_0_16px_-6px_var(--brand-cyan-glow)]',
-  blue: 'bg-brand-blue/15 border-brand-blue/45 text-brand-blue shadow-[0_0_16px_-6px_var(--brand-blue-glow)]',
-  violet: 'bg-brand-purple/15 border-brand-purple/45 text-brand-purple shadow-[0_0_16px_-6px_var(--brand-purple-glow)]',
-  success: 'bg-emerald-500/15 border-status-success/45 text-status-success shadow-[0_0_16px_-6px_rgba(32,214,160,0.4)]',
-  amber: 'bg-amber-500/15 border-amber-400/45 text-status-warning shadow-[0_0_16px_-6px_rgba(251,191,36,0.38)]',
+  cyan: 'bg-brand-orange/12 border-brand-orange/28 text-brand-orange',
+  blue: 'bg-brand-orange-light/12 border-brand-orange-light/28 text-brand-orange-light',
+  violet: 'bg-brand-gold/12 border-brand-gold/28 text-brand-gold',
+  success: 'bg-status-success/12 border-status-success/28 text-status-success',
+  amber: 'bg-amber-500/12 border-amber-400/28 text-status-warning',
   neutral: 'bg-fill-subtle border-line text-ink-muted',
 };
 
@@ -204,11 +204,11 @@ export const DatabaseStatus: React.FC<{
 }> = ({ status, label, detail, onClick }) => {
   const dotColor =
     status === 'connected'
-      ? 'bg-status-success shadow-[0_0_8px_var(--status-success)]'
+      ? 'bg-status-success'
       : status === 'processing'
-      ? 'bg-brand-cyan animate-pulse shadow-[0_0_8px_var(--brand-cyan)]'
+      ? 'bg-brand-orange animate-pulse'
       : status === 'error'
-      ? 'bg-status-danger shadow-[0_0_8px_var(--status-danger)]'
+      ? 'bg-status-danger'
       : 'bg-ink-subtle';
 
   const textColor =
@@ -282,7 +282,7 @@ export const ThemeSwitcher: React.FC<{
           <Moon
             aria-hidden="true"
             className={`relative z-10 w-3.5 h-3.5 transition-colors ${
-              isDark ? 'text-[#00D9FF]' : 'text-ink-subtle'
+              isDark ? 'text-[#FFB02E]' : 'text-ink-subtle'
             }`}
           />
           <motion.span
@@ -290,8 +290,8 @@ export const ThemeSwitcher: React.FC<{
             transition={{ type: 'spring', stiffness: 450, damping: 32 }}
             className={`absolute top-0 bottom-0 w-7 rounded-lg shadow-sm ${
               isDark
-                ? 'right-0 bg-[#087BFF]/30 border border-[#00D9FF]/50 shadow-[0_0_12px_-3px_rgba(0,217,255,0.6)]'
-                : 'left-0 bg-card border border-brand-blue/30'
+                ? 'right-0 bg-[#FF8A00]/16 border border-[#FF8A00]/42'
+                : 'left-0 bg-card border border-[#C96200]/28'
             }`}
           />
           <span className="sr-only">{isDark ? 'Modo escuro' : 'Modo claro'}</span>

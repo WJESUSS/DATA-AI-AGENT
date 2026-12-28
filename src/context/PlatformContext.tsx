@@ -360,7 +360,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     root.style.colorScheme = theme;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#020817' : '#F3F6FD');
+      ?.setAttribute('content', theme === 'dark' ? '#080808' : '#F6F6F4');
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {

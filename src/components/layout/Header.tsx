@@ -115,7 +115,7 @@ export const Header: React.FC = () => {
             }
             role="combobox"
             aria-autocomplete="list"
-            className="w-full h-10 pl-10 pr-20 rounded-xl bg-card/75 dark:bg-[#08152B]/80 border border-line hover:border-brand-cyan/35 focus:border-brand-cyan/60 focus:ring-2 focus:ring-brand-cyan/20 text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none backdrop-blur-md transition-[border-color,background-color,box-shadow]"
+            className="w-full h-10 pl-10 pr-20 rounded-xl bg-card/85 dark:bg-surface-inset/90 border border-line hover:border-brand-cyan/35 focus:border-brand-cyan/55 focus:ring-2 focus:ring-brand-cyan/15 text-[13px] text-ink placeholder:text-ink-subtle focus:outline-none backdrop-blur-md transition-[border-color,background-color,box-shadow]"
           />
           <kbd
             aria-hidden="true"
@@ -195,7 +195,7 @@ export const Header: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveRoute('database')}
-          className="gradient-btn inline-flex items-center justify-center gap-2 h-11 px-3 sm:h-9 sm:px-4 rounded-xl text-xs font-semibold text-white transition-[background,box-shadow] duration-200 cursor-pointer whitespace-nowrap shrink-0"
+          className="gradient-btn inline-flex items-center justify-center gap-2 h-11 px-3 sm:h-9 sm:px-4 rounded-xl text-xs font-bold text-[#0B0B0B] transition-[background,box-shadow] duration-200 cursor-pointer whitespace-nowrap shrink-0"
         >
           <Database className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Conectar Banco</span>

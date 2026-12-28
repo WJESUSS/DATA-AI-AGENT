@@ -46,16 +46,16 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'settings', label: 'Configurações', icon: Settings, group: 'sistema' },
 ];
 
-/* Logotipo geométrico "A" ciano → azul */
+/* Logotipo geométrico "A" laranja → dourado */
 export const BrandLogoMark: React.FC<{ size?: number }> = ({ size = 24 }) => {
   const id = React.useId().replace(/:/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true">
       <defs>
         <linearGradient id={`logoGrad_${id}`} x1="6" y1="30" x2="28" y2="6" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#00D9FF" />
-          <stop offset="55%" stopColor="#3478F6" />
-          <stop offset="100%" stopColor="#8855FF" />
+          <stop offset="0%" stopColor="#FF8A00" />
+          <stop offset="55%" stopColor="#FFB02E" />
+          <stop offset="100%" stopColor="#FFC247" />
         </linearGradient>
       </defs>
       <path
@@ -69,7 +69,7 @@ export const BrandLogoMark: React.FC<{ size?: number }> = ({ size = 24 }) => {
       />
       <path
         d="M15.4 26L18 20.8L20.6 26H15.4Z"
-        fill="#00D9FF"
+        fill="#FFB02E"
       />
     </svg>
   );
@@ -182,14 +182,14 @@ export const SidebarNavigation: React.FC<{
                           collapsed ? 'justify-center px-2' : 'px-3'
                         } ${
                           isActive
-                            ? 'bg-gradient-to-r from-[#E0EEFF] via-[#EAF3FF] to-[#F3F8FF] text-[#1D4ED8] font-semibold border border-[#3478F6]/35 shadow-[0_6px_18px_-10px_rgba(52,120,246,0.35)] dark:from-[#00A8D6]/35 dark:via-[#3478F6]/28 dark:to-[#3478F6]/10 dark:text-white dark:border-brand-cyan/50 dark:shadow-[0_0_24px_-10px_var(--brand-cyan-glow)]'
+                            ? 'bg-gradient-to-r from-[#FF8A00]/16 via-[#FF8A00]/10 to-transparent text-brand-cyan font-semibold border border-[#FF8A00]/35 dark:text-[#F5F5F5]'
                             : 'text-ink-muted hover:text-ink hover:bg-fill-subtle border border-transparent'
                         }`}
                       >
                         <Icon
                           className={`w-[17px] h-[17px] shrink-0 transition-colors ${
                             isActive
-                              ? 'text-[#2563EB] dark:text-brand-cyan'
+                              ? 'text-brand-cyan'
                               : 'text-ink-subtle group-hover:text-brand-cyan'
                           }`}
                         />
