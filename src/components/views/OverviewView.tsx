@@ -31,8 +31,8 @@ import { listExecutiveReports } from '../../services/reportsApi';
 import { sendChatMessageToGemini } from '../../services/chatApi';
 import { ActivityItem, AnalysisTrace, ChatMessage, PublicDbConnection } from '../../types/platform';
 import { formatCompactNumber, formatNumber, formatRelativeTime } from '../../utils/formatters';
-import heroRobotBackdrop from '../../assets/images/orange_hero_analytics_1798485732347.jpg';
-import robotAvatar from '../../assets/images/orange_ai_avatar_1798485732632.jpg';
+import heroRobotBackdrop from '../../assets/images/orange_robot_hero_1798486772758.jpg';
+import robotAvatar from '../../assets/images/orange_robot_avatar_1798486773249.jpg';
 
 const OverviewEvolutionChart = lazy(() =>
   import('../charts/OverviewCharts').then((m) => ({ default: m.OverviewEvolutionChart }))

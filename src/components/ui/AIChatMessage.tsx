@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import robotAvatar from '../../assets/images/orange_ai_avatar_1798485732632.jpg';
+import robotAvatar from '../../assets/images/orange_robot_avatar_1798486773249.jpg';
 
 interface AIChatMessageProps {
   role: 'user' | 'assistant';
